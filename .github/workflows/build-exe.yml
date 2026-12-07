@@ -11,6 +11,7 @@ on:
       - "installer/**"
       - "tests/exe_smoke.py"
       - "tests/setup_smoke.py"
+      - "tests/webview_smoke.py"
       - ".github/workflows/build-exe.yml"
   release:
     types: [published]   # publishing a release on the GitHub page builds the files and attaches them
@@ -47,18 +48,22 @@ jobs:
             echo "Tag ${GITHUB_REF#refs/tags/} does not match APP_VERSION $v in saia.py"; exit 1
           fi
 
-      - name: Install PyInstaller
-        run: python -m pip install --upgrade pip pyinstaller
+      - name: Install PyInstaller and pywebview
+        run: python -m pip install --upgrade pip pyinstaller pywebview playwright
 
       - name: Build SAIA.exe
         run: >
           pyinstaller --noconfirm --clean --onefile --windowed --name SAIA
           --icon web/saia.ico --version-file build/version.txt
           --add-data "web;web" --add-data "templates;templates"
-          --hidden-import saia_bridge saia.py
+          --hidden-import saia_bridge --hidden-import webview.platforms.winforms
+          --hidden-import webview.platforms.edgechromium saia.py
 
       - name: Smoke test
         run: python tests/exe_smoke.py dist/SAIA.exe
+
+      - name: App window test (WebView2)
+        run: python tests/webview_smoke.py dist/SAIA.exe
 
       - name: Upload SAIA.exe for signing
         if: env.SIGN == 'true'

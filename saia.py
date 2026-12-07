@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.2.0"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -93,6 +93,7 @@ DEFAULT_CONFIG = {
     "api_key_file": "",              # 키를 담은 파일(비우면 runtime\api_key.txt)
     "gate_url": "",
     "gates": [],
+    "app_window": "auto",   # 앱 창: auto(WebView2가 있으면 SAIA 자체 창, 없으면 브라우저 앱 창), webview, browser
     "update_check": True,   # 켤 때와 12시간마다 새 판이 나왔는지 본다(GitHub 릴리스)
     "update_url": "https://api.github.com/repos/cgsong82/saia/releases/latest",
     "relay_limit": 3,   # 사람 질문 하나에 에이전트가 다른 채팅에 일을 맡길 수 있는 횟수
@@ -3868,6 +3869,81 @@ def app_browser():
     return None
 
 
+WEBVIEW2_KEY = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+
+
+def webview2_installed():
+    """WebView2 런타임이 깔려 있는지(Microsoft가 안내하는 레지스트리 위치로 확인)."""
+    if not IS_WIN:
+        return False
+    import winreg
+    for root, sub in ((winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\" + WEBVIEW2_KEY), (winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\\" + WEBVIEW2_KEY),
+                      (winreg.HKEY_CURRENT_USER, "SOFTWARE\\" + WEBVIEW2_KEY)):
+        try:
+            with winreg.OpenKey(root, sub) as k:
+                v = str(winreg.QueryValueEx(k, "pv")[0] or "")
+                if v and v != "0.0.0.0":
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def app_window_mode():
+    """앱 창 방식: webview(SAIA.exe가 직접 띄우는 WebView2 창) 또는 browser(Edge·Chrome 앱 창)."""
+    pref = str(CFG.get("app_window") or "auto").lower()
+    if pref == "browser" or not IS_WIN:
+        return "browser"
+    try:
+        import webview  # noqa: F401   pywebview(SAIA.exe에는 들어 있고, 소스로 실행할 때는 따로 깔아야 한다)
+    except Exception:  # noqa: BLE001
+        if pref == "webview":
+            log("pywebview가 없어 브라우저 앱 창으로 엽니다(pip install pywebview)")
+        return "browser"
+    if not webview2_installed():
+        log("WebView2 런타임이 없어 브라우저 앱 창으로 엽니다")
+        return "browser"
+    return "webview"
+
+
+def _tune_webview(win):
+    """pywebview가 꺼 두는 기본 기능(오른쪽 클릭 메뉴, F5·Ctrl+F 같은 단축키)을 켠다. 창의 스레드에서 해야 한다."""
+    try:
+        from System import Func, Type
+        wv = win.native.webview
+
+        def apply():
+            st = wv.CoreWebView2.Settings
+            st.AreDefaultContextMenusEnabled = True
+            st.AreBrowserAcceleratorKeysEnabled = True
+        wv.Invoke(Func[Type](apply))
+    except Exception as e:  # noqa: BLE001
+        log(f"앱 창 설정을 바꾸지 못했습니다: {e}")
+
+
+def open_webview(url):
+    """SAIA.exe가 직접 띄우는 앱 창(WebView2). 창이 닫힐 때까지 돌아오지 않는다."""
+    import webview
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # 새 창과 바깥 링크는 평소 쓰는 브라우저로
+    webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
+    if os.environ.get("SAIA_WEBVIEW_DEBUG_PORT"):   # 자동 시험용
+        webview.settings["REMOTE_DEBUGGING_PORT"] = int(os.environ["SAIA_WEBVIEW_DEBUG_PORT"])
+    store = ROOT / "runtime" / "webview"
+    store.mkdir(parents=True, exist_ok=True)
+    win = webview.create_window(APP, url, width=1440, height=920, min_size=(900, 600), text_select=True, zoomable=True)
+    win.events.loaded += lambda *a: _tune_webview(win)
+
+    def watch():   # 업데이트를 설치하려고 끌 때 창을 닫는다
+        UPDATE_EXIT.wait()
+        try:
+            win.destroy()
+        except Exception:  # noqa: BLE001
+            pass
+    threading.Thread(target=watch, daemon=True).start()
+    webview.start(gui="edgechromium", private_mode=False, storage_path=str(store))
+
+
 def open_app_window(url):
     """앱 창을 연다. 이 앱 전용 브라우저 폴더를 써서 평소 쓰는 브라우저와 따로 돈다. 열지 못하면 None."""
     exe = app_browser()
@@ -4007,9 +4083,12 @@ def run_app():
         sys.stdout = sys.stderr = out
     port = int(CFG["port"])
     url = f"http://127.0.0.1:{port}"
+    mode = app_window_mode()
     running = probe(url)
     if running == APP:   # 이미 켜져 있으면 창만 하나 더 연다
-        if not open_app_window(url) and IS_WIN:
+        if mode == "webview":
+            open_webview(url)
+        elif not open_app_window(url) and IS_WIN:
             os.startfile(url)  # noqa: S606
         return
     if running is not None:
@@ -4023,9 +4102,22 @@ def run_app():
         return
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log(f"{APP} 앱: {url} (창: {mode})")
+    if mode == "webview":   # SAIA.exe가 직접 띄우는 창(WebView2). 창을 닫으면 끈다
+        APP_LOOP.set()
+        try:
+            open_webview(url)
+        except Exception as e:  # noqa: BLE001
+            log(f"WebView2 창을 열지 못해 브라우저 앱 창으로 엽니다: {e}")
+            mode = "browser"
+        else:
+            log(f"{APP} 창을 닫아 서버를 끕니다")
+            for c in list(CHATS.values()):
+                c.stop()
+            srv.shutdown()
+            return
     stop_icon = threading.Event()
     threading.Thread(target=keep_window_icon, args=(stop_icon,), daemon=True).start()
-    log(f"{APP} 앱: {url}")
     win = open_app_window(url)
     if not win and IS_WIN:
         os.startfile(url)  # noqa: S606   브라우저 탭으로 연다
