@@ -117,7 +117,8 @@ try:
     ua = pg.js("navigator.userAgent")
     assert "Edg/" in ua, ua
     assert pg.js("getComputedStyle(document.body).userSelect") != "none", "글자를 고를 수 없음"
-    assert pg.js("document.querySelector('#verSum').textContent") == "0.2.0", pg.js("document.querySelector('#verSum').textContent")
+    want = subprocess.run([str(app / "SAIA.exe"), "--version"], capture_output=True, text=True).stdout.split()[-1]
+    assert pg.js("document.querySelector('#verSum').textContent") == want, (pg.js("document.querySelector('#verSum').textContent"), want)
     pg.js("I18N.set('en'); true")   # 화면 설정이 다시 켜도 남는지 본다(언어를 바꾸면 화면을 다시 읽는다)
     time.sleep(2)
     pg = Page()
