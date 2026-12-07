@@ -7,7 +7,7 @@ This policy covers the Windows files that SAIA publishes on [GitHub Releases](ht
 
 ## Signing
 
-SAIA has applied for free code signing from the SignPath Foundation open source program. Once the application is approved, release files will carry this attribution:
+SAIA applied to the SignPath Foundation open source program in December 2026. The Foundation issues certificates to projects that already have wide public use, so SAIA will apply again once it is more widely used. If the Foundation approves a later application, release files will carry this attribution:
 
 > Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)
 

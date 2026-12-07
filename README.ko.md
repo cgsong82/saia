@@ -153,7 +153,7 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 
 ## 코드 서명 정책(Code signing policy)
 
-Windows용 릴리스 파일은 이 저장소의 소스로 GitHub Actions에서 만듭니다. 코드 서명은 [SignPath Foundation](https://signpath.org)의 오픈 소스 프로그램에 신청했습니다. 만드는 방법과 서명, 릴리스 승인자, SAIA가 네트워크로 보내는 정보는 [Code signing policy](CODE_SIGNING.md)(영문)에 적었습니다.
+Windows용 릴리스 파일은 이 저장소의 소스로 GitHub Actions에서 만듭니다. 릴리스 파일에는 아직 코드 서명이 없습니다. 만드는 방법과 서명, 릴리스 승인자, SAIA가 네트워크로 보내는 정보는 [Code signing policy](CODE_SIGNING.md)(영문)에 적었습니다.
 
 ## 라이선스
 
