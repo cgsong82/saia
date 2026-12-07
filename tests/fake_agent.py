@@ -158,10 +158,15 @@ def log_prompt(rid, sid):
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 
 
-def late_tail(sid):
-    """차례를 마쳤다고 알린 뒤에 뒤늦게 글과 도구를 더 보낸다(Claude Code가 뒤에서 검증을 돌릴 때처럼)."""
+def late_tail(sid, text=""):
+    """차례를 마쳤다고 알린 뒤에 뒤늦게 글과 도구를 더 보낸다(Claude Code가 뒤에서 검증을 돌릴 때처럼).
+    '늦은 파일'을 받으면 그 사이 결과 파일을 하나 만든다."""
     time.sleep(1)
     update(sid, {"sessionUpdate": "tool_call", "toolCallId": "late1", "title": "뒤에서 검증", "kind": "other", "status": "completed"})
+    if "늦은 파일" in text:
+        os.makedirs("results", exist_ok=True)
+        with open(os.path.join("results", "검증_결과.md"), "w", encoding="utf-8") as f:
+            f.write("# 검증 결과\n")
     for s in ("뒤늦은 ", "마무리 글"):
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": s}})
         time.sleep(0.3)
@@ -224,6 +229,15 @@ def run_prompt(rid, params):
         return log_prompt(rid, sid)
     if "맡겨" in text.split("\n")[-1] and SERVERS:
         return relay_prompt(rid, sid, text.split("\n")[-1])
+    if text.split("\n")[-1] == "파일 알려줘":   # 파일을 고치지 않고 앞서 만든 파일을 답에서 가리킨다(다시 시도한 답처럼)
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "ls1", "title": "결과 폴더 보기", "kind": "read", "status": "completed"})
+        for part in ("이미 만들어 둔 파일이 있습니다.\n\n**파일**\n\n- `results\\chart.html`를 열어 보세요.\n",
+                     "- 메모는 test.md에 없습니다.\n"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        if "--late" in sys.argv:
+            late_tail(sid, text)
+        return
     if "그림" in text:   # 에이전트가 자기 도구로 결과 파일을 직접 쓰는 경우
         os.makedirs("results", exist_ok=True)
         with open(os.path.join("results", "chart.html"), "w", encoding="utf-8") as f:
@@ -261,7 +275,7 @@ def run_prompt(rid, params):
                      "content": [{"type": "content", "content": {"type": "text", "text": "Workflow launched in background. Task ID: w1"}}]})
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
     if "--late" in sys.argv:
-        late_tail(sid)
+        late_tail(sid, text)
     if "--bg" in sys.argv:
         bg_tail(sid)
 

@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.2.4"
+APP_VERSION = "0.2.5"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -1640,6 +1640,50 @@ def changed_files(p, since, limit=20):
     return sorted(out, key=lambda x: -x["t"])[:limit]
 
 
+NAME_EDGE = r"[\w\u3131-\u318e\uac00-\ud7a3-]"   # 파일 이름 앞에 붙어 있으면 다른 이름의 일부로 보는 글자(영문, 숫자, 밑줄, 한글, 하이픈)
+NAME_END = r"[A-Za-z0-9_-]"   # 확장자 뒤에 이어지면 다른 이름으로 보는 글자(한글 조사는 이름 뒤에 바로 붙으므로 뺀다: 보고서.pdf를)
+
+
+def named_files(p, events, limit=12):
+    """답의 마지막 부분(마지막 도구 사용 뒤의 글)에 경로나 이름이 나온 과제 파일."""
+    tail = []
+    for e in events:
+        u = e.get("update") or {}
+        if e.get("kind") != "update":
+            continue
+        if u.get("sessionUpdate") == "tool_call":
+            tail = []
+        elif u.get("sessionUpdate") == "agent_message_chunk":
+            tail.append((u.get("content") or {}).get("text", ""))
+    text = "".join(tail).replace("\\", "/")
+    if not text.strip():
+        return []
+    root = Path(p["path"])
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
+        rel_dir = Path(dirpath).relative_to(root)
+        if len(rel_dir.parts) > 4:
+            dirnames[:] = []
+            continue
+        for fn in filenames:
+            if fn in SKIP_FILES or fn.startswith("~$") or (not rel_dir.parts and (fn in TEMPLATE_NAMES or fn.lower() in RULE_FILES)):
+                continue
+            rel = (rel_dir / fn).as_posix()
+            if fn not in text:
+                continue
+            hit = (re.search(rf"(?<!{NAME_EDGE}|\.){re.escape(rel)}(?!{NAME_END})", text) if rel != fn else None) or \
+                (len(fn) >= 8 and re.search(rf"(?<!{NAME_EDGE}|\.){re.escape(fn)}(?!{NAME_END})", text))
+            if hit:
+                try:
+                    st = (root / rel).stat()
+                except OSError:
+                    continue
+                out.append({"path": rel, "size": st.st_size, "t": st.st_mtime, "pos": hit.start()})
+    out.sort(key=lambda x: x.pop("pos"))   # 답에 나온 차례대로
+    return out[:limit]
+
+
 def safe_path(p, rel):
     folder = Path(p["path"]).resolve()
     f = (folder / rel).resolve()
@@ -1895,6 +1939,8 @@ class Chat:
         self.choices = {}          # 이 채팅에서 사람이 고른 설정 값
         self._opts_key = None
         self.late_timer = None     # 차례가 끝난 뒤 이어지는 일이 멈췄는지 재는 시계
+        self.late_since = None     # 차례가 끝난 뒤 이어진 일이 시작된 때(그동안 만든 파일에 단추를 붙이려고 잰다)
+        self.late_at = 0           # 그 일이 시작된 기록 위치
         self.open_calls = set()    # 아직 끝나지 않은 도구 호출(답을 기다리는 get_reply 등)
         self.bg_count = 0          # 에이전트가 하위 에이전트에 맡겨 두고 아직 끝나지 않은 일의 수(Claude의 백그라운드 작업 등)
         self.bg_timer = None
@@ -2302,6 +2348,8 @@ class Chat:
         if self.status == "background":   # 하위 에이전트의 일 하나가 끝나 에이전트가 이어서 일한다
             self.bg_count = max(0, self.bg_count - 1)
         self.set_status("working", "작업을 이어서 하는 중")
+        if self.late_since is None:
+            self.late_since, self.late_at = time.time(), len(self.events)
         self.emit("late_start")
         self._late_quiet()
 
@@ -2321,6 +2369,10 @@ class Chat:
         if self.status == "working" and not self.permissions:
             self.open_calls.clear()
             self.emit("turn_end", stop="late")
+            if self.late_since is not None:   # 답 뒤에 이어진 일에서 만든 파일에도 단추를 붙인다
+                since, at = self.late_since, self.late_at
+                self.late_since = None
+                self.emit_files(at, since - 1)
             self.settle()
 
     def settle(self):
@@ -2555,9 +2607,7 @@ class Chat:
                 stop = (res or {}).get("stopReason", "end_turn")
                 self.open_calls.clear()
                 self.emit("turn_end", stop=stop)
-                files = self.own_files(changed_files(self.project, t0), start_at, t0)
-                if files:
-                    self.emit("artifacts", files=files)
+                self.emit_files(start_at, t0)
                 self.settle()
                 relay_done(self, msg_id, turn_text() or f"(답 없이 끝남: {stop})")   # 쉬는 상태가 된 뒤에 답을 돌려준다
             except Exception as e:  # noqa: BLE001
@@ -2632,6 +2682,22 @@ class Chat:
         self.choices = dict(keep, **self.choices)   # 새 세션도 쓰던 모델·추론 수준·모드로 시작한다
         self._apply_choices(new_chat=False)
         self.emit("ready", gates=self.gate_count, chat_tool=True, session=self.session_id, venv=self.venv, note=note)
+
+    def emit_files(self, start_at, since):
+        """차례가 끝날 때 파일 단추를 붙인다. files는 이 차례에 만들거나 고친 파일(오른쪽 목록의 결과물),
+        named는 고치지 않았지만 답에 이름이 나온 과제 파일(다시 시도한 답이 앞서 만든 파일을 가리킬 때 등)이다."""
+        files = self.own_files(changed_files(self.project, since), start_at, since)
+        shown = set()
+        for e in reversed(self.events[:start_at]):   # 같은 차례에서 이미 단추를 붙인 파일(답 뒤에 이어진 일)은 다시 붙이지 않는다
+            if e.get("kind") == "user":
+                break
+            if e.get("kind") == "artifacts":
+                shown |= {f["path"] for f in (e.get("files") or []) + (e.get("named") or [])}
+        files = [f for f in files if f["path"] not in shown]
+        have = shown | {f["path"] for f in files}
+        named = [f for f in named_files(self.project, self.events[start_at:]) if f["path"] not in have]
+        if files or named:
+            self.emit("artifacts", files=files, named=named)
 
     def own_files(self, files, start_at, t0):
         """같은 과제의 다른 채팅이 이번 차례 동안 함께 일했으면, 이 채팅이 다룬 파일(도구 입력과 답에 이름이 나온 파일)만 남긴다."""

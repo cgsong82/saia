@@ -1,8 +1,8 @@
 ## What's new in {version}
 
-- A program that an organization builds from SAIA now uses its own name throughout: new projects go to a folder named after it (for example `kira-work` instead of `saia-work`), and messages name its own settings file.
-- Such a program no longer picks the SAIA installer when its update address points at SAIA releases. An organization can leave the update address empty; the update button then says where to get new versions.
-- 0.2.3 fixed the "Failed to load Python DLL" message that could appear when SAIA reopened after an update.
+- File buttons in a chat now also appear for project files that the answer names, even when the turn did not change them. Before, a retried answer that pointed to files made earlier showed no buttons, so the buttons seemed to disappear from that turn.
+- Files that the agent makes after its answer, while it keeps working in the background, now get buttons when that work ends.
+- Since 0.2.4, a program that an organization builds from SAIA uses its own name for the default project folder and in its messages.
 
 ## Install
 

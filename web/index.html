@@ -399,7 +399,7 @@ function chatModel(c){
     else if(e.kind==="user"){turnText=[];uat++;const nver=(V.alts[uat]||[]).length+1,sv=(c._ver||{})[uat];
       push({k:"user",t:e.text,from:e.meta&&e.meta.from,note:e.meta&&e.meta.note,byAgent:e.meta&&e.meta.by_agent,files:(e.meta&&e.meta.files)||[],
             at:uat,time:e.t,nver,cur:sv!=null&&sv<nver-1?sv+1:nver,old:V.old.has(e)})}
-    else if(e.kind==="artifacts") push({k:"files",files:e.files||[]});
+    else if(e.kind==="artifacts"&&((e.files||[]).length||(e.named||[]).length)) push({k:"files",files:(e.files||[]).concat(e.named||[])});   // named: 고치지 않았지만 답에 이름이 나온 파일
     else if(e.kind==="late_start") push({k:"sys",t:"답을 마친 뒤 에이전트가 작업을 이어서 하고 있습니다"});
     else if(e.kind==="status"&&e.status==="background") push({k:"sys",t:e.detail||"하위 에이전트가 작업하고 있습니다"});
     else if(e.kind==="status"&&e.status==="idle"&&e.detail) push({k:"sys",t:e.detail});
