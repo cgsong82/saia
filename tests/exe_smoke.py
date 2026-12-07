@@ -40,6 +40,7 @@ r = subprocess.run([str(app / "SAIA.exe"), "--pick-folder", "", "t"], capture_ou
 assert r.stdout.decode().startswith("tk "), (r.returncode, r.stdout, r.stderr)   # 폴더 고르기 창(tkinter)이 함께 묶였다
 print("폴더 고르기 창:", r.stdout.decode().strip())
 
+b = None
 srv = subprocess.Popen([str(app / "SAIA.exe"), "--no-browser"])
 try:
     for _ in range(120):   # 한 파일 exe는 처음에 풀어 놓는 데 시간이 걸린다
@@ -68,10 +69,12 @@ try:
                                "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}) + "\n").encode())
     b.stdin.flush()
     line = b.stdout.readline()
-    b.kill()
     msg = json.loads(line)
     assert msg.get("id") == 0 and ("error" in msg or "result" in msg), msg
     print("다리:", json.dumps(msg, ensure_ascii=False)[:160])
 finally:
-    srv.kill()
+    # 파일 하나짜리 exe는 풀어 놓은 파이썬을 자식 프로세스로 띄우므로, 자식까지 함께 끈다
+    for proc in (x for x in (srv, b) if x):
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+    srv.wait(30)
 print("SAIA.exe 점검 통과")

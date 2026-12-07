@@ -25,6 +25,8 @@ def uninstall_entry():
         return None
 
 
+left = subprocess.run(["tasklist", "/FI", "IMAGENAME eq SAIA.exe", "/NH"], capture_output=True, text=True).stdout
+assert "SAIA.exe" not in left, "앞 단계의 SAIA.exe가 아직 켜져 있음:\n" + left
 r = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/DIR={app}",
                     "/LOG=" + str(app.parent / "install.log")], timeout=300)
 assert r.returncode == 0, ("install", r.returncode, (app.parent / "install.log").read_text(errors="replace")[-2000:])
