@@ -40,8 +40,24 @@ assert Path(entry["InstallLocation"].rstrip("\\")) == app, entry
 assert menu.is_file(), menu
 print("설치:", entry["DisplayName"], entry["DisplayVersion"], "/ 시작 메뉴 바로가기 있음 /", out)
 
+# 업데이트 단추와 같은 방식(/SILENT /SAIARESTART=1)으로 다시 설치하면 끝난 뒤 SAIA가 다시 켜진다
+r = subprocess.run([str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SAIARESTART=1", f"/DIR={app}"], timeout=300)
+assert r.returncode == 0, ("update install", r.returncode)
+started = False
+for _ in range(30):
+    if "SAIA.exe" in subprocess.run(["tasklist", "/FI", "IMAGENAME eq SAIA.exe", "/NH"], capture_output=True, text=True).stdout:
+        started = True
+        break
+    time.sleep(1)
+assert started, "업데이트 설치 뒤 SAIA가 다시 켜지지 않음"
+subprocess.run(["taskkill", "/IM", "SAIA.exe", "/T", "/F"], capture_output=True)
+subprocess.run(["taskkill", "/IM", "msedge.exe", "/T", "/F"], capture_output=True)   # 앱 창
+time.sleep(3)
+assert uninstall_entry()["DisplayVersion"] == version
+print("업데이트처럼 다시 설치: 끝난 뒤 SAIA가 다시 켜짐")
+
 # 앱이 쓰는 파일(설정, 로그인)이 있어도 조용한 제거는 설치한 파일만 지운다
-(app / "runtime").mkdir()
+(app / "runtime").mkdir(exist_ok=True)
 (app / "runtime" / "keep.txt").write_text("x", encoding="utf-8")
 r = subprocess.run([str(app / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=300)
 assert r.returncode == 0, ("uninstall", r.returncode)

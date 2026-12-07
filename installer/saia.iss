@@ -67,8 +67,15 @@ Name: "{autodesktop}\SAIA"; Filename: "{app}\SAIA.exe"; WorkingDir: "{app}"; Tas
 
 [Run]
 Filename: "{app}\SAIA.exe"; Description: "{cm:LaunchProgram,SAIA}"; Flags: nowait postinstall skipifsilent
+; SAIA's update button runs setup with /SILENT /SAIARESTART=1 and expects SAIA to open again afterwards.
+Filename: "{app}\SAIA.exe"; Flags: nowait; Check: RestartAfterUpdate
 
 [Code]
+function RestartAfterUpdate(): Boolean;
+begin
+  Result := WizardSilent() and (ExpandConstant('{param:SAIARESTART|0}') = '1');
+end;
+
 function NodeInstalled(): Boolean;
 var
   Path: String;

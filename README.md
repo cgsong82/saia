@@ -36,7 +36,7 @@ You can install SAIA as a Windows program or run it from source with Python.
 3. Start SAIA from the Start menu or the desktop shortcut.
 4. Open "Models" at the bottom left and press "Install" to install the connectors in a new window. When it finishes, press "Check again" and sign in to Claude and Codex.
 
-SAIA keeps its settings, sign-ins and records in the install folder. To remove SAIA, open Settings, Apps, Installed apps and uninstall SAIA. The uninstaller asks whether to delete the settings and sign-in data as well. Files in your project folders stay.
+"Version" at the bottom left shows the installed version. When a new version is out, it shows "New version" and a button that downloads the new installer, closes SAIA, installs the update and opens SAIA again. Settings and sign-ins are kept. SAIA keeps its settings, sign-ins and records in the install folder. To remove SAIA, open Settings, Apps, Installed apps and uninstall SAIA. The uninstaller asks whether to delete the settings and sign-in data as well. Files in your project folders stay.
 
 Each release also includes `SAIA.exe`, the same program as a single file, for those who prefer not to install. Put it in a folder of its own; it keeps its settings next to the file.
 
@@ -86,7 +86,7 @@ New settings apply to chats that you open after saving. When you open a local mo
 - Files that an agent creates appear as file buttons under the answer. The right panel shows HTML, image, PDF, Markdown and CSV files directly. For slides (pptx), Hangul documents (hwpx) and Word documents (docx), it shows the PDF with the same name, if there is one.
 - Agents write the work log with the `add_worklog` tool, and SAIA fills in the date, time and author.
 - "Models" at the bottom left shows how many models are connected. Its window lists "Connected models", which are ready to use, and "Models that need setup", which still need sign-in or settings. For each model, it shows whether the model is installed and signed in, and the account usage for Claude and Codex. Models that are not installed or have no server address do not appear in the new chat window.
-- "My tools" installs skills (a folder with SKILL.md, a `.skill` file or a `.zip` file) for each agent. Installed tools apply to chats that you open afterwards.
+- "My tools" installs skills (a folder with SKILL.md, a `.skill` file or a `.zip` file) and adds MCP servers for each agent. For an MCP server, paste its address (`https://…`), the command that starts it (for example `uvx korean-stat-mcp`), or the settings JSON from the server's guide, and add keys on the extra settings line (`KOSIS_API_KEY=…` or `Authorization: Bearer …`). SAIA tests the connection and shows how many tools it found. Keys stay in the SAIA folder on your PC. Installed tools apply to chats that you open afterwards.
 - SAIA creates one Python virtual environment for each project (`runtime\venvs`) and points the agents' `python` and `pip` to it.
 - Chats that you did not close come back after you restart SAIA. When you send a message, the chat starts again and continues the earlier conversation.
 - "한 / EN" at the top right switches the screen between Korean and English. At first, SAIA follows the browser language. Projects created on the English screen get English rule files (`templates\project-en`).

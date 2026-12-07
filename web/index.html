@@ -64,6 +64,10 @@ body.resizing{cursor:col-resize;user-select:none}
 .mstat{width:100%;display:flex;align-items:center;gap:8px;text-align:left}
 .mstat .sum{margin-left:auto;font-size:11.5px;color:var(--muted)}
 .mstat .tico{width:7px;display:inline-flex;justify-content:center;font-size:11px;color:var(--muted)}
+.mstat .sum.new{color:var(--accent);font-weight:600}
+.upd .row{display:flex;gap:8px;font-size:13px;margin:4px 0}.upd .row b{min-width:84px;font-weight:600}
+.upd .notes{max-height:300px;overflow:auto;border:1px solid var(--line);border-radius:var(--r);padding:8px 12px;margin-top:8px;font-size:12.5px}
+.upd .opt{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12.5px;cursor:pointer}.upd .opt input{width:auto;margin:0;accent-color:var(--accent)}
 .tsec{font-size:12px;color:var(--muted);margin:10px 0 4px}
 .trow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start;padding:8px 4px;border-top:1px solid var(--line);font-size:12.5px}
 .trow .nm{font-weight:600}.trow .ds{color:var(--muted);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -77,6 +81,9 @@ body.resizing{cursor:col-resize;user-select:none}
 .ags .note{color:var(--muted);font-size:11.5px}
 .tadd{border:1px dashed var(--line2);border-radius:var(--r);padding:10px 12px;margin-top:10px}
 .tadd .pick{margin-top:6px}
+.tadd textarea{width:100%;margin-top:6px;font:inherit;font-size:12.5px;resize:vertical}
+.trow .ok{color:var(--ok,#2e7d32);font-size:12px}.trow .badge{font-size:10.5px;font-weight:600;border:1px solid var(--line2);border-radius:4px;padding:0 4px;color:var(--muted)}
+.trow .tbtns{display:flex;flex-direction:column;gap:4px}
 .chips2{display:flex;flex-wrap:wrap;gap:6px}.chips2 span{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:1px 9px;color:var(--muted)}
 .dlg.wide{width:560px}
 .mrows{display:flex;flex-direction:column;gap:2px;margin-top:4px}
@@ -312,7 +319,8 @@ html[lang=en] .dlg .hint{word-break:normal;overflow-wrap:anywhere}
   <div class="side-head"><span>과제</span><button class="ghost" id="btnNew" title="새 과제">＋ 새 과제</button></div>
   <div class="plist" id="plist"></div>
   <div class="side-foot"><button class="ghost mstat" id="btnTools" title="공용 도구와 내가 설치한 도구(스킬) 보기·설치"><span class="tico">⚒</span>내 도구<span class="sum" id="toolSum"></span></button>
-    <button class="ghost mstat" id="btnModels" title="모델 연결과 로그인 상태 보기"></button></div>
+    <button class="ghost mstat" id="btnModels" title="모델 연결과 로그인 상태 보기"></button>
+    <button class="ghost mstat" id="btnVer" title="버전과 새 버전 확인"><span class="tico">ⓘ</span>버전<span class="sum" id="verSum"></span></button></div>
 </aside>
 <main id="main"></main>
 
@@ -499,40 +507,94 @@ async function loadTools(){try{S.tools=await api("/api/tools")}catch(e){S.tools=
   const d=$("#tdlg");if(d)fillTools(d);
   const p=curProject();if(p&&S.tab[p.id]==="home"&&$("#view .newchat"))renderHome(p)}   // 도구를 바꾸면 새 채팅 창의 ⚠ 표시도 바로 고친다
 function agBtns(t,ags,sel,label){return `<div class="ags"><span class="lb">${label}</span>${ags.map(a=>`<label title="${esc(a.shared?"__APP__ 밖 Antigravity와 함께 쓰는 스킬 폴더에 설치됩니다":"__APP__ 전용 스킬 폴더에 설치됩니다")}"><input type="checkbox" data-ag="${a.id}" ${t?`data-tool="${esc(t)}"`:""} ${sel.includes(a.id)?"checked":""}>${esc(a.name)}${a.shared?'<span class="note">(Antigravity와 함께 씀)</span>':""}</label>`).join("")}</div>`}
+function mcpBtns(t,ags,sel,label){return `<div class="ags"><span class="lb">${label}</span>${ags.map(a=>`<label><input type="checkbox" data-mag="${a.id}" ${t?`data-tool="${esc(t)}"`:""} ${sel.includes(a.id)?"checked":""}>${esc(a.name)}</label>`).join("")}</div>`}
+function mcpCheck(c){if(!c||c.ok===undefined)return"";return c.ok?`<div class="ok">✓ <span>${esc(c.detail)}</span></div>`:c.ok===false?`<div class="warn">⚠ <span>${esc(c.detail)}</span></div>`:`<div class="ds">${esc(c.detail)}</div>`}   // 번역은 글 마디별로 하므로 표시와 글을 나눈다
 function fillTools(d){
-  const T=S.tools,box=d.querySelector("#tbody");if(!T){box.innerHTML='<div class="hint">불러오는 중입니다</div>';return}
-  const pick=d._pick||(d._pick=T.agents.filter(a=>!a.shared).map(a=>a.id)),typed=(box.querySelector("#tpath")||{}).value||"";   // 다시 그려도 넣던 경로는 남긴다
+  const TL=S.tools,box=d.querySelector("#tbody");if(!TL){box.innerHTML='<div class="hint">불러오는 중입니다</div>';return}   // T(번역)와 겹치지 않게 TL로 쓴다
+  const pick=d._pick||(d._pick=TL.agents.filter(a=>!a.shared).map(a=>a.id)),mpick=d._mpick||(d._mpick=TL.mcp_agents.map(a=>a.id));
+  const keep={};["tpath","mname","mtext","mextra"].forEach(k=>{const x=box.querySelector("#"+k);keep[k]=x?x.value:""});   // 다시 그려도 넣던 값은 남긴다
   const sec=(k,name,n,note)=>`<div class="tsec fold" data-tsec="${k}"><span class="car">${S.toolSec[k]?"▾":"▸"}</span><span><b>${name}</b> ${n}개 · ${note}</span></div>`;   // 누르면 접고 편다
-  box.innerHTML=`${sec("common","공용 도구",T.common.length,"모든 채팅에 자동으로 붙습니다")}
-    ${S.toolSec.common?`<div class="chips2">${T.common.map(c=>`<span>${esc(c.name)}</span>`).join("")}</div>`:""}
-    ${sec("mine","내 도구",T.mine.length,"체크를 바꾸면 바로 설치하거나 제거합니다")}
-    ${!S.toolSec.mine?"":T.mine.length?T.mine.map(t=>`<div class="trow"><div><div class="nm">${esc(t.name)}</div><div class="ds" title="${esc(t.description)}">${esc(t.description||"(설명 없음)")}</div>
-      ${agBtns(t.name,T.agents,t.agents.filter(a=>!t.missing.includes(a)),"설치된 곳")}
-      ${t.missing.length?`<div class="warn">${t.missing.map(a=>esc((T.agents.find(x=>x.id===a)||{}).name||a)).join(", ")}의 스킬 폴더에서 사라졌습니다. 체크하면 다시 설치합니다</div>`:""}</div>
-      <button class="ghost" data-rm="${esc(t.name)}">제거</button></div>`).join(""):'<div class="hint">아직 설치한 도구가 없습니다.</div>'}
-    <div class="tadd"><b style="font-weight:600;font-size:12.5px">도구 설치</b>${agBtns("",T.agents,pick,"설치할 에이전트")}
+  const row=t=>t.kind==="mcp"?`<div class="trow"><div><div class="nm">${esc(t.name)} <span class="badge">MCP</span></div><div class="ds" title="${esc(t.where)}">${esc(t.where)}${t.env_names.length?` · ${esc(t.env_names.join(", "))}`:""}${t.header_names.length?` · ${esc(t.header_names.join(", "))}`:""}</div>
+      ${mcpCheck(t.check)}${mcpBtns(t.name,TL.mcp_agents,t.agents,"쓰는 에이전트")}</div>
+      <div class="tbtns"><button class="ghost" data-rechk="${esc(t.name)}">다시 확인</button><button class="ghost" data-rm="${esc(t.name)}" data-mcp="1">제거</button></div></div>`
+    :`<div class="trow"><div><div class="nm">${esc(t.name)}</div><div class="ds" title="${esc(t.description)}">${esc(t.description||"(설명 없음)")}</div>
+      ${agBtns(t.name,TL.agents,t.agents.filter(a=>!t.missing.includes(a)),"설치된 곳")}
+      ${t.missing.length?`<div class="warn">${t.missing.map(a=>esc((TL.agents.find(x=>x.id===a)||{}).name||a)).join(", ")}의 스킬 폴더에서 사라졌습니다. 체크하면 다시 설치합니다</div>`:""}</div>
+      <button class="ghost" data-rm="${esc(t.name)}">제거</button></div>`;
+  box.innerHTML=`${sec("common","공용 도구",TL.common.length,"모든 채팅에 자동으로 붙습니다")}
+    ${S.toolSec.common?`<div class="chips2">${TL.common.map(c=>`<span>${esc(c.name)}</span>`).join("")}</div>`:""}
+    ${sec("mine","내 도구",TL.mine.length,"체크를 바꾸면 바로 설치하거나 제거합니다")}
+    ${!S.toolSec.mine?"":TL.mine.length?TL.mine.map(row).join(""):'<div class="hint">아직 설치한 도구가 없습니다.</div>'}
+    <div class="tadd"><b style="font-weight:600;font-size:12.5px">스킬 설치</b>${agBtns("",TL.agents,pick,"설치할 에이전트")}
       <div class="pick"><button class="primary" id="tfile">스킬 파일 고르기(.skill, .zip)</button><input type="file" id="tfileIn" accept=".skill,.zip,.md" hidden></div>
-      <div class="pick"><input id="tpath" placeholder="또는 스킬 폴더 경로(SKILL.md가 든 폴더)"><button id="tbrowse">찾아보기</button><button id="tadd">설치</button></div>
-      <div class="hint">설치한 도구는 새로 여는 채팅부터 쓸 수 있습니다. 열려 있는 채팅은 닫았다가 다시 열면 됩니다.</div></div>`;
+      <div class="pick"><input id="tpath" placeholder="또는 스킬 폴더 경로(SKILL.md가 든 폴더)"><button id="tbrowse">찾아보기</button><button id="tadd">설치</button></div></div>
+    <div class="tadd"><b style="font-weight:600;font-size:12.5px">MCP 서버 추가</b>${mcpBtns("",TL.mcp_agents,mpick,"쓸 에이전트")}
+      <div class="pick"><input id="mname" placeholder="이름(예: kosis). 비워 두면 주소나 명령에서 정합니다"></div>
+      <textarea id="mtext" rows="3" placeholder="MCP 주소(https://…), 실행 명령(예: uvx korean-stat-mcp), 또는 안내서의 설정 JSON을 붙여 넣으세요"></textarea>
+      <textarea id="mextra" rows="2" placeholder="추가 설정(필요할 때만, 한 줄에 하나): 환경 변수는 KOSIS_API_KEY=키, 머리글은 Authorization: Bearer 키"></textarea>
+      <div class="pick"><button class="primary" id="madd">추가하고 연결 확인</button></div></div>
+    <div class="hint">설치한 도구는 새로 여는 채팅부터 쓸 수 있습니다. 열려 있는 채팅은 닫았다가 다시 열면 됩니다. MCP 서버에 넣은 키는 이 PC의 __APP__ 폴더에만 저장합니다.</div>`;
+  ["tpath","mname","mtext","mextra"].forEach(k=>{const x=box.querySelector("#"+k);if(x)x.value=keep[k]});
   box.querySelectorAll("[data-tsec]").forEach(h=>h.onclick=()=>{const k=h.dataset.tsec;S.toolSec[k]=!S.toolSec[k];fillTools(d)});
   box.querySelectorAll(".tadd [data-ag]").forEach(b=>b.onchange=()=>{const id=b.dataset.ag;d._pick=b.checked?pick.concat(id):pick.filter(x=>x!==id);fillTools(d)});
-  box.querySelectorAll(".trow [data-ag]").forEach(b=>b.onchange=async()=>{const t=T.mine.find(x=>x.name===b.dataset.tool),id=b.dataset.ag;
+  box.querySelectorAll(".tadd [data-mag]").forEach(b=>b.onchange=()=>{const id=b.dataset.mag;d._mpick=b.checked?mpick.concat(id):mpick.filter(x=>x!==id);fillTools(d)});
+  box.querySelectorAll(".trow [data-ag]").forEach(b=>b.onchange=async()=>{const t=TL.mine.find(x=>x.name===b.dataset.tool),id=b.dataset.ag;
     const next=b.checked?t.agents.filter(x=>x!==id).concat(id):t.agents.filter(x=>x!==id);
     b.disabled=true;try{await api("/api/tools/agents",{name:t.name,agents:next});toast(`${t.name}: ${S.agents[id].name}${b.checked?"에 설치했습니다":"에서 제거했습니다"}`)}catch(e){toast(e.message)}loadTools()});
-  box.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{if(!confirm(T(`${b.dataset.rm}을(를) 제거할까요? 모든 에이전트의 스킬 폴더에서 지웁니다.`)))return;
+  box.querySelectorAll(".trow [data-mag]").forEach(b=>b.onchange=async()=>{const t=TL.mine.find(x=>x.name===b.dataset.tool),id=b.dataset.mag;
+    const next=b.checked?t.agents.filter(x=>x!==id).concat(id):t.agents.filter(x=>x!==id);
+    b.disabled=true;try{await api("/api/tools/agents",{name:t.name,agents:next});toast(`${t.name}: ${S.agents[id].name}${b.checked?"에서 쓰게 했습니다":"에서 뺐습니다"}`)}catch(e){toast(e.message)}loadTools()});
+  box.querySelectorAll("[data-rm]").forEach(b=>b.onclick=async()=>{
+    const q=b.dataset.mcp?`${b.dataset.rm} MCP 서버를 제거할까요? 모든 에이전트에서 뺍니다.`:`${b.dataset.rm}을(를) 제거할까요? 모든 에이전트의 스킬 폴더에서 지웁니다.`;
+    if(!confirm(T(q)))return;
     try{await api("/api/tools/remove",{name:b.dataset.rm});toast("제거했습니다");loadTools()}catch(e){toast(e.message)}});
+  box.querySelectorAll("[data-rechk]").forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent="확인 중…";
+    try{const r=await api("/api/tools/mcp/check",{name:b.dataset.rechk});toast(`${r.name}: ${r.check.detail}`)}catch(e){toast(e.message)}loadTools()});
   const install=async body=>{if(!pick.length){toast("설치할 에이전트를 하나 이상 고르세요");return}
     try{const r=await api("/api/tools/add",Object.assign({agents:pick},body));S.toolSec.mine=true;const x=box.querySelector("#tpath");if(x)x.value="";toast(r.name+"을(를) 설치했습니다");loadTools()}catch(e){toast(e.message)}};
   const fi=box.querySelector("#tfileIn");box.querySelector("#tfile").onclick=()=>fi.click();
   fi.onchange=()=>{const f=fi.files[0];fi.value="";if(!f)return;if(f.size>100*1024*1024){toast("100MB보다 큰 파일은 설치할 수 없습니다");return}
     const b=box.querySelector("#tfile");b.disabled=true;b.textContent="올리는 중…";const rd=new FileReader();
     rd.onload=async()=>{await install({file_name:f.name,data:rd.result});b.disabled=false;b.textContent="스킬 파일 고르기(.skill, .zip)"};rd.readAsDataURL(f)};
-  const tp=box.querySelector("#tpath");tp.value=typed;box.querySelector("#tbrowse").onclick=e=>pickInto(e.currentTarget,tp,"스킬 폴더 고르기","");
+  const tp=box.querySelector("#tpath");box.querySelector("#tbrowse").onclick=e=>pickInto(e.currentTarget,tp,"스킬 폴더 고르기","");
   box.querySelector("#tadd").onclick=()=>{if(!tp.value.trim()){toast("스킬 폴더 경로를 넣거나 찾아보기로 고르세요");return}install({path:tp.value.trim()})};
+  box.querySelector("#madd").onclick=async e=>{const b=e.currentTarget,txt=box.querySelector("#mtext").value.trim();
+    if(!txt){toast("MCP 주소, 실행 명령, 또는 설정 JSON을 넣으세요");return}
+    if(!mpick.length){toast("이 MCP 서버를 쓸 에이전트를 하나 이상 고르세요");return}
+    b.disabled=true;b.textContent="연결 확인 중…";
+    try{const r=await api("/api/tools/mcp/add",{name:box.querySelector("#mname").value.trim(),text:txt,extra:box.querySelector("#mextra").value,agents:mpick});
+      ["mname","mtext","mextra"].forEach(k=>box.querySelector("#"+k).value="");S.toolSec.mine=true;
+      toast(r.added.map(x=>`${x.name}: ${x.check.detail}`).join(" / "))}catch(err){toast(err.message)}
+    b.disabled=false;b.textContent="추가하고 연결 확인";loadTools()};
 }
 function dlgTools(){
   const d=dialog(`<h4>내 도구</h4><div id="tbody"></div><div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
   d.id="tdlg";d.querySelector(".dlg").classList.add("wide");fillTools(d);loadTools();
+}
+/* ---------- 버전과 업데이트 ---------- */
+async function loadUpdate(){try{S.upd=await api("/api/update")}catch(e){S.upd=null}renderVer()}
+function renderVer(){const el=$("#verSum");if(!el)return;const u=S.upd||{};
+  el.className="sum"+(u.newer?" new":"");el.textContent=u.newer?`새 버전 ${u.latest}`:(S.version||u.current||"")}
+function dlgUpdate(){
+  const d=dialog(`<h4>버전</h4><div class="upd" id="ubody"></div><div class="foot"><button data-cancel>닫기</button><button id="uchk">지금 확인</button><button class="primary" id="ugo" hidden></button><button data-ok hidden></button></div>`,async()=>{});
+  const fill=()=>{const u=S.upd||{},box=d.querySelector("#ubody"),go=d.querySelector("#ugo");
+    box.innerHTML=`<div class="row"><b>지금 버전</b><span>${esc(S.version||u.current||"")}</span></div>
+      <div class="row"><b>최신 버전</b><span>${u.latest?esc(u.latest):"확인 전"}${u.latest&&!u.newer?" · 최신 버전입니다":""}</span></div>
+      ${u.error?`<div class="warn">${esc(u.error)}</div>`:""}
+      ${u.newer&&u.notes?`<div class="notes md">${md(u.notes)}</div>`:""}
+      ${u.newer&&u.mode!=="installer"?`<div class="hint">${u.mode==="portable"?"설치하지 않고 쓰는 __APP__.exe입니다. 내려받는 곳에서 새 __APP__.exe를 받아 지금 파일과 바꿔 주세요.":"소스로 실행하고 있습니다. 새 소스를 받아 주세요(git pull)."}</div>`:""}
+      <label class="opt"><input type="checkbox" id="uauto" ${u.enabled!==false?"checked":""}>새 버전이 나오면 알려 주기(켤 때와 12시간마다 GitHub에서 확인)</label>`;
+    go.hidden=!u.newer;go.textContent=u.mode==="installer"?`${u.latest}로 업데이트`:"내려받는 곳 열기";
+    box.querySelector("#uauto").onchange=async e=>{try{S.upd=await api("/api/update/settings",{check:e.target.checked});toast(e.target.checked?"새 버전을 확인합니다":"새 버전 확인을 껐습니다")}catch(err){toast(err.message)}renderVer()}};
+  fill();
+  d.querySelector("#uchk").onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent="확인 중…";
+    try{S.upd=await api("/api/update/check")}catch(err){toast(err.message)}b.disabled=false;b.textContent="지금 확인";fill();renderVer()};
+  d.querySelector("#ugo").onclick=async e=>{const b=e.currentTarget,u=S.upd||{};
+    if(u.mode!=="installer"){if(u.page)window.open(u.page,"_blank");return}
+    b.disabled=true;b.textContent="내려받는 중…";
+    try{const r=await api("/api/update/apply");if(r.open){window.open(r.open,"_blank");return}
+      d.querySelector("#ubody").innerHTML=`<div class="hint">${esc(r.detail||"")}</div><div class="hint">이 창은 곧 닫힙니다. 열려 있던 채팅은 다시 열면 이어집니다.</div>`;
+      d.querySelector("#uchk").hidden=true;b.hidden=true}catch(err){toast(err.message);b.disabled=false;b.textContent=`${u.latest}로 업데이트`}};
 }
 function dlgModels(){
   const d=dialog(`<h4>모델 상태</h4><div id="mbody"></div><div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
@@ -1164,7 +1226,7 @@ function dlgNew(){
 }
 /* ---------- 시작 ---------- */
 async function loadState(){
-  const s=await api("/api/state");S.maxFiles=s.max_files||10;S.projects=s.projects;S.agents=s.agents;S.workRoot=s.work_root||"";S.roleNames=s.role_names||{};S.brand=s.brand||{};S.labels=s.labels||{};S.labelsEn=s.labels_en||{};window.I18N_LABELS=Object.fromEntries(Object.entries(S.labels.grades||{}).map(([g,v])=>[v,(S.labelsEn.grades||{})[g]||v]).concat([[S.labels.local_kind,S.labelsEn.local_kind]]).filter(([k,v])=>k&&v));S.stateDir=s.state_dir||".saia";S.agentOpts=s.agent_options||{};
+  const s=await api("/api/state");S.maxFiles=s.max_files||10;S.projects=s.projects;S.agents=s.agents;S.workRoot=s.work_root||"";S.roleNames=s.role_names||{};S.brand=s.brand||{};S.labels=s.labels||{};S.labelsEn=s.labels_en||{};window.I18N_LABELS=Object.fromEntries(Object.entries(S.labels.grades||{}).map(([g,v])=>[v,(S.labelsEn.grades||{})[g]||v]).concat([[S.labels.local_kind,S.labelsEn.local_kind]]).filter(([k,v])=>k&&v));S.stateDir=s.state_dir||".saia";S.agentOpts=s.agent_options||{};S.version=s.version||"";renderVer();
   for(const c of s.chats){if(!S.chats[c.id]){S.chats[c.id]=Object.assign({events:[]},c);S.chats[c.id].events=await api("/api/chat/events?id="+c.id)}}
 }
 let raf=0,sraf=0;
@@ -1183,6 +1245,7 @@ function listen(){
   es.onopen=async()=>{if(!lost)return;lost=false;await resync()};
   es.onmessage=m=>{const e=JSON.parse(m.data);
     if(e.kind==="agent_options"){S.agentOpts[e.agent]=e.options;refreshHome();return}   // 서버가 미리 받은 설정 목록
+    if(e.kind==="app_update"){const was=S.upd&&S.upd.newer;S.upd=e.info;renderVer();if(!was)toast(`새 버전 ${e.info.latest}이(가) 나왔습니다. 왼쪽 아래 버전에서 업데이트할 수 있습니다`);return}
     let c=S.chats[e.chat];
     if(!c){c=S.chats[e.chat]={id:e.chat,project:e.project,agent:e.agent,title:e.title||"채팅",status:"starting",events:[]}}
     if(e.kind==="options"&&c.agent&&Array.isArray(e.options)&&e.options.length)S.agentOpts[c.agent]=e.options;   // 역할 칸의 설정 목록도 최신으로
@@ -1197,7 +1260,7 @@ function listen(){
     if(e.kind==="user"||e.kind==="status")scheduleSide()};
 }
 async function runCheck(){S.check=null;renderChips();try{S.check=await api("/api/check")}catch(e){S.check=null}renderChips();if(curProject()&&S.tab[S.cur]==="home")renderMain()}
-$("#btnNew").onclick=dlgNew;$("#btnModels").onclick=dlgModels;$("#btnTools").onclick=dlgTools;
+$("#btnNew").onclick=dlgNew;$("#btnModels").onclick=dlgModels;$("#btnTools").onclick=dlgTools;$("#btnVer").onclick=dlgUpdate;
 $("#btnLang").innerHTML=`<span class="${I18N.lang==="ko"?"on":""}">한</span> / <span class="${I18N.lang==="en"?"on":""}">EN</span>`;
 $("#btnLang").onclick=()=>I18N.set(I18N.lang==="en"?"ko":"en");
 $("#btnTheme").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"":"dark";document.documentElement.dataset.theme=t;try{localStorage.setItem("__LSP__-theme",t)}catch(e){}};
@@ -1210,7 +1273,7 @@ try{document.documentElement.dataset.theme=localStorage.getItem("__LSP__-theme")
     addEventListener("mousemove",mv);addEventListener("mouseup",up)};
   r.ondblclick=()=>{document.documentElement.style.removeProperty("--side");try{localStorage.removeItem("__LSP__-side")}catch(e){}}})();
 (async()=>{try{S.open=JSON.parse(localStorage.getItem("__LSP__-open")||"{}")}catch(e){S.open={}}
-  await loadState();S.cur=(S.projects[0]||{}).id||null;if(S.cur)S.open[S.cur]=true;render();listen();runCheck();loadTools();
+  await loadState();S.cur=(S.projects[0]||{}).id||null;if(S.cur)S.open[S.cur]=true;render();listen();runCheck();loadTools();loadUpdate();
   Object.keys(S.open).filter(id=>S.open[id]&&S.projects.find(p=>p.id===id)).forEach(loadPast)})();
 </script>
 </body>

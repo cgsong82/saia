@@ -12,9 +12,8 @@ on:
       - "tests/exe_smoke.py"
       - "tests/setup_smoke.py"
       - ".github/workflows/build-exe.yml"
-    tags: ["v*"]
   release:
-    types: [published]   # a release made on the GitHub page also builds and attaches the files
+    types: [published]   # publishing a release on the GitHub page builds the files and attaches them
   workflow_dispatch:
 
 permissions:
@@ -140,12 +139,17 @@ jobs:
             dist/SAIA.exe
             dist/SAIA-Setup-${{ steps.ver.outputs.version }}.exe
 
+      - name: Write release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: sed "s/{version}/${{ steps.ver.outputs.version }}/g" installer/release-notes.md > build/release-notes.md
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: SAIA ${{ steps.ver.outputs.version }}
-          body_path: installer/release-notes.md
+          body_path: build/release-notes.md
           files: |
             dist/SAIA-Setup-${{ steps.ver.outputs.version }}.exe
             dist/SAIA.exe

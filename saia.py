@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -93,6 +93,8 @@ DEFAULT_CONFIG = {
     "api_key_file": "",              # 키를 담은 파일(비우면 runtime\api_key.txt)
     "gate_url": "",
     "gates": [],
+    "update_check": True,   # 켤 때와 12시간마다 새 판이 나왔는지 본다(GitHub 릴리스)
+    "update_url": "https://api.github.com/repos/cgsong82/saia/releases/latest",
     "relay_limit": 3,   # 사람 질문 하나에 에이전트가 다른 채팅에 일을 맡길 수 있는 횟수
     "roles": {"main": "claude", "worker": "local", "review": "codex"},   # 과제의 기본 역할(과제마다 바꿀 수 있다)
     "role_limits": {"worker": 6, "review": 1},   # 사람 질문 하나에 메인이 역할별 작업자에게 맡길 수 있는 횟수
@@ -150,10 +152,11 @@ TEMPLATE_EN = PROFILE_DIR / "templates" / "project-en" if (PROFILE_DIR / "templa
 
 
 def reload_config():
-    """설정 창에서 로컬 모델을 바꾸면 다시 읽는다(앱 이름, 접두어, 기록 폴더는 켤 때 정한 값을 그대로 쓴다)."""
+    """설정 창에서 로컬 모델이나 새 버전 확인을 바꾸면 다시 읽는다(앱 이름, 접두어, 기록 폴더는 켤 때 정한 값을 그대로 쓴다)."""
     fresh = load_config()
     CFG["local_model"] = fresh["local_model"]
     CFG["api_key_file"] = fresh["api_key_file"]
+    CFG["update_check"] = fresh["update_check"]
     if "local" in fresh["agents"] and "local" in CFG["agents"]:
         CFG["agents"]["local"].update({k: fresh["agents"]["local"][k] for k in ("name", "note", "external")})
 
@@ -442,12 +445,16 @@ def add_tool(path="", file_name="", data="", agents=None):
 
 
 def set_tool_agents(name, agents):
-    agents = [a for a in (agents or []) if a in CFG["agents"] and skills_dir(a)]
     with TOOLS_LOCK:
         items = load_tools()
         t = next((x for x in items if x["name"] == name), None)
         if not t:
             raise ValueError("그런 도구가 없습니다")
+        if t.get("kind") == "mcp":   # MCP 서버는 파일을 깔지 않고, 채팅을 열 때 고른 에이전트에 붙인다
+            t["agents"] = [a for a in (agents or []) if a in CFG["agents"]]
+            save_tools(items)
+            return mcp_public(t)
+        agents = [a for a in (agents or []) if a in CFG["agents"] and skills_dir(a)]
         for aid in agents:
             if CFG["agents"][aid].get("skills_shared") and (skills_dir(aid) / name).exists() and aid not in t["agents"]:
                 raise ValueError(f"{CFG['agents'][aid]['name']} 스킬 폴더에 같은 이름({name})이 이미 있습니다. {APP} 밖에서 설치한 것이라 덮어쓰지 않습니다")
@@ -463,13 +470,14 @@ def remove_tool(name):
         t = next((x for x in items if x["name"] == name), None)
         if not t:
             raise ValueError("그런 도구가 없습니다")
-        _sync_tool(name, t["agents"], [])
-        shutil.rmtree(TOOLS_DIR / name, ignore_errors=True)
+        if t.get("kind") != "mcp":
+            _sync_tool(name, t["agents"], [])
+            shutil.rmtree(TOOLS_DIR / name, ignore_errors=True)
         save_tools([x for x in items if x["name"] != name])
 
 
 def tools_of(agent_id):
-    """이 에이전트에 이 앱으로 설치한 내 도구(스킬) 이름."""
+    """이 에이전트에 이 앱으로 설치한 내 도구(스킬과 MCP 서버) 이름."""
     return [t["name"] for t in load_tools() if agent_id in t.get("agents", [])]
 
 
@@ -478,9 +486,274 @@ def tools_state():
                "folder": str(skills_dir(aid))} for aid, spec in CFG["agents"].items() if skills_dir(aid)]
     mine = []
     for t in load_tools():
+        if t.get("kind") == "mcp":
+            mine.append(dict(mcp_public(t), missing=[]))
+            continue
         t = dict(t, missing=[a for a in t.get("agents", []) if skills_dir(a) and not (skills_dir(a) / t["name"]).exists()])
         mine.append(t)
-    return {"common": [{"name": f"{PREFIX}-{g}", "kind": "게이트"} for g in (CFG["gates"] if CFG.get("gate_url") else [])], "mine": mine, "agents": agents}
+    return {"common": [{"name": f"{PREFIX}-{g}", "kind": "게이트"} for g in (CFG["gates"] if CFG.get("gate_url") else [])], "mine": mine, "agents": agents,
+            "mcp_agents": [{"id": aid, "name": spec["name"], "mark": spec.get("mark", "?")} for aid, spec in CFG["agents"].items()]}
+
+
+# ------------------------------------------------------------------------------------------ 내 도구: MCP 서버
+MCP_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
+
+
+def _mcp_name(name):
+    n = re.sub(r"[^A-Za-z0-9_-]+", "-", str(name or "").strip()).strip("-_")[:40]
+    if not n or not MCP_NAME.fullmatch(n):
+        raise ValueError("MCP 서버 이름은 영문, 숫자, -, _로 적으세요(예: kosis)")
+    if n.startswith(("saia-", PREFIX + "-")):
+        raise ValueError(f"{PREFIX}-로 시작하는 이름은 {APP}가 쓰므로 다른 이름을 적으세요")
+    return n
+
+
+def _pairs(text):
+    """추가 설정 칸: 'KEY=값'은 환경 변수, '이름: 값'은 http 머리글."""
+    env, headers = {}, {}
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        eq, co = line.find("="), line.find(":")
+        if eq > 0 and (co < 0 or eq < co):
+            env[line[:eq].strip()] = line[eq + 1:].strip()
+        elif co > 0:
+            headers[line[:co].strip()] = line[co + 1:].strip()
+        else:
+            raise ValueError(f"추가 설정을 읽지 못했습니다: {line} (환경 변수는 KEY=값, 머리글은 이름: 값)")
+    return env, headers
+
+
+def _mcp_entry(name, spec):
+    """여러 프로그램의 MCP 설정 모양(Claude, Cursor, Antigravity, VS Code, OpenCode)을 하나로 읽는다."""
+    if not isinstance(spec, dict):
+        raise ValueError(f"{name}: MCP 설정을 읽지 못했습니다")
+    kind = str(spec.get("type") or spec.get("transport") or "").lower()
+    url = spec.get("url") or spec.get("serverUrl") or spec.get("httpUrl")
+    cmd = spec.get("command")
+    if isinstance(cmd, list):   # OpenCode: "command": ["uvx", "pkg"]
+        cmd, args = (cmd[0] if cmd else ""), [str(x) for x in cmd[1:]]
+    else:
+        args = [str(x) for x in (spec.get("args") or [])]
+    env = spec.get("env") or spec.get("environment") or {}
+    headers = spec.get("headers") or {}
+    if url:
+        if not re.match(r"https?://", str(url)):
+            raise ValueError(f"{name}: 주소는 http:// 또는 https://로 시작해야 합니다")
+        return {"name": _mcp_name(name), "transport": "sse" if kind == "sse" else "http", "url": str(url),
+                "headers": {str(k): str(v) for k, v in dict(headers).items()}}
+    if cmd:
+        return {"name": _mcp_name(name), "transport": "stdio", "command": str(cmd), "args": args,
+                "env": {str(k): str(v) for k, v in dict(env).items()}}
+    raise ValueError(f"{name}: 주소(url)나 실행 명령(command)이 없습니다")
+
+
+def parse_mcp(name, text, extra=""):
+    """화면에서 넣은 MCP 설정. 주소 한 줄, 실행 명령 한 줄, 또는 다른 프로그램의 설정 JSON을 받는다."""
+    import shlex
+    text = str(text or "").strip()
+    env, headers = _pairs(extra)
+    if not text:
+        raise ValueError("MCP 주소, 실행 명령, 또는 설정 JSON을 넣으세요")
+    if text.startswith("{"):
+        try:
+            d = json.loads(text)
+        except ValueError as e:
+            raise ValueError(f"설정 JSON을 읽지 못했습니다: {e}") from None
+        if isinstance(d, dict) and "mcp" in d and isinstance(d["mcp"], dict) and "servers" in d["mcp"]:
+            d = d["mcp"]   # VS Code 설정 파일 전체
+        group = next((d[k] for k in ("mcpServers", "servers", "mcp") if isinstance(d.get(k), dict)), None)
+        if group is None:
+            if any(k in d for k in ("url", "serverUrl", "httpUrl", "command")):
+                group = {name or "": d}
+            elif len(d) == 1 and isinstance(next(iter(d.values())), dict):
+                group = d   # "kosis": {...} 한 개만 붙여 넣은 경우
+            else:
+                raise ValueError("설정 JSON에서 MCP 서버를 찾지 못했습니다")
+        items = [_mcp_entry(name if (name and len(group) == 1) else k, v) for k, v in group.items()]
+    elif re.match(r"https?://", text):
+        url = text.split()[0]
+        if not name:   # 주소의 이름 부분(예: kosis.kr → kosis)
+            host = [x for x in urllib.parse.urlparse(url).hostname.split(".") if x not in ("www", "api", "mcp")]
+            name = host[0] if host else ""
+        items = [_mcp_entry(name, {"url": url})]
+    else:
+        parts = shlex.split(text, posix=not IS_WIN) if not IS_WIN else [x.strip('"') for x in shlex.split(text, posix=False)]
+        if not name:   # 실행 명령의 꾸러미 이름(예: uvx korean-stat-mcp → korean-stat-mcp)
+            cand = [x for x in parts[1:] if not x.startswith("-") and "=" not in x]
+            runner = Path(parts[0]).stem.lower() in ("npx", "uvx", "uv", "pipx", "python", "python3", "py", "node", "bunx", "docker", "cmd")
+            pkg = next((x for x in cand if "mcp" in x.lower()), cand[0] if (cand and runner) else parts[0])
+            pkg = re.sub(r"(?<=.)@[^/@]*$", "", pkg)   # 판 번호(@1.2.3, @latest)는 뺀다
+            name = Path(re.split(r"[\\/@]", pkg.rstrip("/\\"))[-1]).stem or Path(parts[0]).stem
+            name = re.sub(r"^(mcp-server-|server-)", "", name)
+        items = [_mcp_entry(name, {"command": parts[0], "args": parts[1:]})]
+    for it in items:
+        if it["transport"] == "stdio":
+            it["env"].update(env)
+        else:
+            it["headers"].update(headers)
+    return items
+
+
+def _mcp_post(url, headers, msg, session, timeout):
+    hdr = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **headers}
+    if session:
+        hdr["Mcp-Session-Id"] = session
+    req = urllib.request.Request(url, data=json.dumps(msg).encode("utf-8"), headers=hdr, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        sid = r.headers.get("Mcp-Session-Id") or session
+        body = r.read().decode("utf-8", "replace")
+        if "text/event-stream" in (r.headers.get("Content-Type") or ""):
+            datas = [ln[5:].strip() for ln in body.splitlines() if ln.startswith("data:")]
+            for d in datas:
+                o = json.loads(d)
+                if isinstance(o, dict) and o.get("id") == msg.get("id"):
+                    return o, sid
+            return {}, sid
+        return (json.loads(body) if body.strip() else {}), sid
+
+
+def _mcp_stdio(entry, timeout):
+    """실행 명령으로 MCP 서버를 잠시 켜서 처음 연결과 도구 목록을 받는다."""
+    cmd = mcp_command(entry)
+    env = dict(os.environ, **entry.get("env", {}))
+    p = subprocess.Popen([cmd["command"], *cmd["args"]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         env=env, creationflags=HIDE)
+    out = queue.Queue()
+    threading.Thread(target=lambda: [out.put(x) for x in p.stdout], daemon=True).start()
+    err = []
+    threading.Thread(target=lambda: err.extend(p.stderr), daemon=True).start()
+    end = time.time() + timeout
+
+    def ask(msg):
+        p.stdin.write((json.dumps(msg) + "\n").encode("utf-8"))
+        p.stdin.flush()
+        while time.time() < end:
+            try:
+                line = out.get(timeout=0.5)
+            except queue.Empty:
+                if p.poll() is not None:
+                    raise RuntimeError("서버가 바로 꺼졌습니다: " + b"".join(err).decode("utf-8", "replace").strip()[-300:])
+                continue
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and o.get("id") == msg.get("id"):
+                return o
+        raise TimeoutError("응답이 없습니다")
+    try:
+        init = ask({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                    "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": APP, "version": APP_VERSION}}})
+        p.stdin.write((json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n").encode("utf-8"))
+        p.stdin.flush()
+        return init, ask({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    finally:
+        try:
+            p.kill()
+        except OSError:
+            pass
+
+
+def probe_mcp(entry, timeout=60):
+    """MCP 서버에 붙어 보고 도구 개수를 센다. 에이전트가 쓰기 전에 주소, 명령, 키가 맞는지 확인하는 용도."""
+    try:
+        if entry["transport"] == "stdio":
+            init, tools = _mcp_stdio(entry, timeout)
+        elif entry["transport"] == "sse":
+            return {"ok": None, "detail": "SSE 방식 서버는 미리 확인하지 못합니다. 채팅에서 확인하세요"}
+        else:
+            init, sid = _mcp_post(entry["url"], entry.get("headers", {}), {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                  "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": APP, "version": APP_VERSION}}},
+                                  None, timeout)
+            try:
+                _mcp_post(entry["url"], entry.get("headers", {}), {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid, timeout)
+            except (urllib.error.URLError, ValueError, OSError):
+                pass
+            tools, _ = _mcp_post(entry["url"], entry.get("headers", {}), {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, sid, timeout)
+        if "error" in init:
+            return {"ok": False, "detail": "처음 연결에서 거절: " + str((init["error"] or {}).get("message", ""))[:200]}
+        names = [t.get("name") for t in ((tools or {}).get("result") or {}).get("tools", [])]
+        server = ((init.get("result") or {}).get("serverInfo") or {}).get("name", "")
+        return {"ok": True, "tools": len(names), "names": names[:50], "server": server,
+                "detail": f"도구 {len(names)}개 확인" + (f" ({server})" if server else "")}
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "detail": f"서버 응답 {e.code}" + (" (키나 인증을 확인하세요)" if e.code in (401, 403) else "")}
+    except FileNotFoundError:
+        return {"ok": False, "detail": f"실행 명령을 찾지 못했습니다: {entry.get('command')} (설치되어 있는지, PATH에 있는지 확인하세요)"}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "detail": f"연결하지 못했습니다: {e}"[:300]}
+
+
+def mcp_public(t):
+    """화면에 보내는 MCP 항목. 키가 들어 있을 수 있는 값(환경 변수, 머리글)은 이름만 보낸다."""
+    where = t.get("url", "") if t.get("transport") != "stdio" else " ".join([t.get("command", "")] + t.get("args", []))
+    where = re.sub(r"([?&][^=&]*(?:key|token|secret|auth)[^=&]*=)[^&]+", r"\1…", where, flags=re.I)
+    where = re.sub(r"(--?[\w-]*(?:key|token|secret)[\w-]*[= ])\S+", r"\1…", where, flags=re.I)
+    return {"name": t["name"], "kind": "mcp", "transport": t.get("transport"), "where": where, "agents": t.get("agents", []),
+            "env_names": sorted(t.get("env", {})), "header_names": sorted(t.get("headers", {})), "check": t.get("check") or {},
+            "description": t.get("description", ""), "added": t.get("added", "")}
+
+
+def add_mcp(name="", text="", extra="", agents=None):
+    agents = [a for a in (agents or []) if a in CFG["agents"]]
+    if not agents:
+        raise ValueError("이 MCP 서버를 쓸 에이전트를 하나 이상 고르세요")
+    items = parse_mcp(name, text, extra)
+    out = []
+    for it in items:
+        chk = probe_mcp(it)
+        with TOOLS_LOCK:
+            all_items = load_tools()
+            old = next((t for t in all_items if t["name"] == it["name"]), None)
+            if old and old.get("kind") != "mcp":
+                raise ValueError(f"같은 이름의 스킬({it['name']})이 있습니다. 다른 이름을 적으세요")
+            entry = dict(it, kind="mcp", agents=agents, check=dict(chk, t=now_iso()), added=now_iso(),
+                         description=("MCP 서버 · " + chk["detail"]))
+            save_tools([t for t in all_items if t["name"] != it["name"]] + [entry])
+        out.append(mcp_public(entry))
+    return {"added": out}
+
+
+def recheck_mcp(name):
+    with TOOLS_LOCK:
+        t = next((x for x in load_tools() if x["name"] == name and x.get("kind") == "mcp"), None)
+    if not t:
+        raise ValueError("그런 MCP 서버가 없습니다")
+    chk = probe_mcp(t)
+    with TOOLS_LOCK:
+        items = load_tools()
+        for x in items:
+            if x["name"] == name:
+                x["check"], x["description"] = dict(chk, t=now_iso()), "MCP 서버 · " + chk["detail"]
+        save_tools(items)
+    return mcp_public(next(x for x in items if x["name"] == name))
+
+
+def mcp_command(t):
+    """실행 명령을 찾아 둔다. Windows의 .cmd(npx 등)는 에이전트가 바로 띄우지 못하므로 cmd /c로 감싼다."""
+    cmd, args = t.get("command", ""), list(t.get("args", []))
+    found = shutil.which(cmd) or cmd
+    if IS_WIN and found.lower().endswith((".cmd", ".bat")):
+        return {"command": os.environ.get("ComSpec", "cmd.exe"), "args": ["/c", found, *args]}
+    return {"command": found, "args": args}
+
+
+def user_mcp_servers(agent_id):
+    """이 에이전트에 붙일 내 MCP 서버(ACP의 mcpServers 모양)."""
+    out = []
+    for t in load_tools():
+        if t.get("kind") != "mcp" or agent_id not in t.get("agents", []):
+            continue
+        if t.get("transport") == "stdio":
+            c = mcp_command(t)
+            out.append({"name": t["name"], "command": c["command"], "args": c["args"],
+                        "env": [{"name": k, "value": v} for k, v in t.get("env", {}).items()]})
+        else:
+            out.append({"type": t.get("transport", "http"), "name": t["name"], "url": t["url"],
+                        "headers": [{"name": k, "value": v} for k, v in t.get("headers", {}).items()]})
+    return out
 
 
 def save_choice(agent_id, config_id, value):
@@ -1800,11 +2073,15 @@ class Chat:
         caps = (res or {}).get("agentCapabilities", {}) or {}
         self.auth_methods = [m for m in ((res or {}).get("authMethods") or []) if isinstance(m, dict) and m.get("id")]
         self.prompt_caps = caps.get("promptCapabilities") or {}
-        mcp_http = bool((caps.get("mcpCapabilities") or {}).get("http"))
+        mcp_caps = caps.get("mcpCapabilities") or {}
+        mcp_http = bool(mcp_caps.get("http"))
         gates = gate_servers()
-        servers = gates + [chat_server_entry(self)]
-        if not mcp_http:   # http 연결을 지원하지 않는 에이전트(예: Gemini)는 표준 입출력 다리로 붙인다
-            servers = [stdio_bridge(s) for s in servers]
+        servers = gates + [chat_server_entry(self)] + user_mcp_servers(self.agent_id)
+        for i, s in enumerate(servers):
+            if s.get("type") == "sse" and not mcp_caps.get("sse"):
+                servers[i] = s = dict(s, type="http")   # SSE를 받지 않는 에이전트에는 http로 붙여 본다
+            if s.get("type") == "http" and not mcp_http:   # http 연결을 지원하지 않는 에이전트(예: Gemini)는 표준 입출력 다리로 붙인다
+                servers[i] = stdio_bridge(s)
         cwd = str(Path(self.project["path"]).resolve())
         self.cwd, self.servers, self.gate_count, self.venv = cwd, servers, len(gates), str(venv or "")
         fresh, self.fresh = getattr(self, "fresh", False), False   # 다시 시도: 세션을 불러오지 않고 새로 시작한다
@@ -3037,9 +3314,11 @@ def probe_options(agent_id):
 
 def stdio_bridge(s):
     auth = next((h["value"] for h in s.get("headers", []) if h.get("name", "").lower() == "authorization"), "")
+    other = {h["name"]: h["value"] for h in s.get("headers", []) if h.get("name", "").lower() != "authorization"}
     args = ["--bridge", s["url"]] if FROZEN else [str(RES / "saia_bridge.py"), s["url"]]
     return {"name": s["name"], "command": sys.executable, "args": args,
-            "env": [{"name": "SAIA_BRIDGE_AUTH", "value": auth}, {"name": "PYTHONIOENCODING", "value": "utf-8"}]}
+            "env": [{"name": "SAIA_BRIDGE_AUTH", "value": auth}, {"name": "SAIA_BRIDGE_HEADERS", "value": json.dumps(other)},
+                    {"name": "PYTHONIOENCODING", "value": "utf-8"}]}
 
 
 def find_chat(caller, name):
@@ -3254,7 +3533,9 @@ class Handler(BaseHTTPRequestHandler):
                             "brand": CFG["brand"], "labels": {**CFG["labels"], "grades": GRADE_KO}, "state_dir": STATE,
                             "labels_en": {**CFG["labels_en"], "grades": {"공개": CFG["labels_en"].get("external_ok"), "비공개": CFG["labels_en"].get("local_only")}},
                             "chats": [c.info() for c in CHATS.values() if c.status != "closed"], "role_names": ROLE_KO, "max_files": MAX_FILES,
-                            "agent_options": load_agent_options()})
+                            "agent_options": load_agent_options(), "version": APP_VERSION})
+            elif u.path == "/api/update":
+                self._json(check_update())
             elif u.path == "/api/tools":
                 self._json(tools_state())
             elif u.path == "/api/local":
@@ -3409,6 +3690,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(add_tool(b.get("path", ""), b.get("file_name", ""), b.get("data", ""), b.get("agents")))
             elif u.path == "/api/tools/agents":
                 self._json(set_tool_agents(b.get("name", ""), b.get("agents")))
+            elif u.path == "/api/tools/mcp/add":
+                self._json(add_mcp(b.get("name", ""), b.get("text", ""), b.get("extra", ""), b.get("agents")))
+            elif u.path == "/api/tools/mcp/check":
+                self._json(recheck_mcp(b.get("name", "")))
+            elif u.path == "/api/update/check":
+                self._json(check_update(force=True))
+            elif u.path == "/api/update/apply":
+                self._json(apply_update())
+            elif u.path == "/api/update/settings":
+                self._json(save_update_setting(bool(b.get("check"))))
             elif u.path == "/api/tools/remove":
                 remove_tool(b.get("name", ""))
                 self._json({"ok": True})
@@ -3740,9 +4031,14 @@ def run_app():
         os.startfile(url)  # noqa: S606   브라우저 탭으로 연다
     grace = float(CFG.get("app_grace", 15))   # 창이 잠시 끊겨도(새로 고침 등) 이만큼은 기다린다
     started = time.monotonic()
+    APP_LOOP.set()
     try:
         while True:
             time.sleep(1)
+            if UPDATE_EXIT.is_set():
+                if win and win.poll() is None:
+                    win.terminate()   # 이 앱 전용 창만 닫는다
+                break
             if win and win.poll() is None:
                 continue
             idle = VIEWERS.idle_for()
@@ -3761,6 +4057,150 @@ def run_app():
 
 
 RUNNING_MUTEX = None
+UPDATE_EXIT = threading.Event()   # 업데이트 설치를 위해 앱을 닫는다
+APP_LOOP = threading.Event()      # 앱 창 모드로 도는 중
+
+
+# ------------------------------------------------------------------------------------------ 새 판 확인과 업데이트
+UPDATE_FILE = ROOT / "runtime" / "update.json"
+UPDATE_LOCK = threading.Lock()
+
+
+def vtuple(v):
+    m = re.match(r"v?(\d+)\.(\d+)\.(\d+)$", str(v or "").strip())
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def install_mode():
+    """installer: 설치 프로그램으로 깐 SAIA.exe, portable: 따로 받은 SAIA.exe, source: 소스로 실행."""
+    if not FROZEN:
+        return "source"
+    return "installer" if IS_WIN and (ROOT / "unins000.exe").is_file() else "portable"
+
+
+def check_update(force=False):
+    """GitHub 릴리스에서 새 판이 있는지 본다. 결과는 6시간 동안 다시 쓰고, force면 바로 다시 묻는다."""
+    with UPDATE_LOCK:
+        try:
+            old = json.loads(UPDATE_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            old = {}
+        fresh = old.get("checked_at", 0) > time.time() - 6 * 3600 and old.get("current") == APP_VERSION
+        if old and fresh and not force:
+            res = old
+        elif not CFG.get("update_url"):
+            res = {"error": "새 판을 확인할 주소가 없습니다"}
+        else:
+            try:
+                req = urllib.request.Request(CFG["update_url"], headers={"Accept": "application/vnd.github+json", "User-Agent": f"{APP}/{APP_VERSION}"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    rel = json.loads(r.read().decode("utf-8"))
+                assets = {a.get("name"): {"name": a.get("name"), "url": a.get("browser_download_url"), "size": a.get("size"),
+                                          "digest": a.get("digest") or ""} for a in rel.get("assets") or []}
+                latest = str(rel.get("tag_name") or "").lstrip("v")
+                res = {"latest": latest, "page": rel.get("html_url") or "", "notes": str(rel.get("body") or "")[:4000],
+                       "published": rel.get("published_at") or "", "setup": assets.get(f"{APP}-Setup-{latest}.exe") or assets.get(f"SAIA-Setup-{latest}.exe"),
+                       "exe": assets.get(f"{APP}.exe") or assets.get("SAIA.exe")}
+            except urllib.error.HTTPError as e:
+                res = dict(old, error=f"새 판을 확인하지 못했습니다(응답 {e.code})")
+            except Exception as e:  # noqa: BLE001
+                res = dict(old, error=f"새 판을 확인하지 못했습니다({type(e).__name__})")
+            res.update(checked_at=time.time() if "error" not in res else old.get("checked_at", 0), current=APP_VERSION)
+            UPDATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            UPDATE_FILE.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+    cur, new = vtuple(APP_VERSION), vtuple(res.get("latest"))
+    return dict(res, current=APP_VERSION, newer=bool(cur and new and new > cur), mode=install_mode(),
+                enabled=bool(CFG.get("update_check", True)))
+
+
+def update_loop():
+    """켤 때 한 번, 그 뒤 12시간마다 새 판을 본다. 새 판이 있으면 화면에 알린다."""
+    time.sleep(5)
+    while CFG.get("update_check", True):
+        info = check_update(force=True)
+        if info.get("newer"):
+            BUS.emit({"kind": "app_update", "info": info, "t": time.time()})   # 채팅의 "update" 이벤트와 겹치지 않는 이름
+        time.sleep(12 * 3600)
+
+
+def download_update(asset):
+    """새 판 파일을 runtime\\updates에 내려받고, GitHub가 알려 준 SHA-256과 맞는지 확인한다."""
+    import hashlib
+    if not asset or not asset.get("url"):
+        raise ValueError("내려받을 파일이 릴리스에 없습니다")
+    d = ROOT / "runtime" / "updates"
+    d.mkdir(parents=True, exist_ok=True)
+    dst = d / Path(asset["name"]).name
+    tmp = dst.with_suffix(dst.suffix + ".part")
+    h = hashlib.sha256()
+    req = urllib.request.Request(asset["url"], headers={"User-Agent": f"{APP}/{APP_VERSION}"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
+        for chunk in iter(lambda: r.read(1 << 20), b""):
+            h.update(chunk)
+            f.write(chunk)
+    want = str(asset.get("digest") or "")
+    if want.startswith("sha256:") and want[7:].lower() != h.hexdigest():
+        tmp.unlink(missing_ok=True)
+        raise ValueError("내려받은 파일이 릴리스의 파일과 다릅니다(SHA-256 불일치). 다시 시도하세요")
+    if asset.get("size") and tmp.stat().st_size != int(asset["size"]):
+        tmp.unlink(missing_ok=True)
+        raise ValueError("내려받은 파일의 크기가 맞지 않습니다. 다시 시도하세요")
+    tmp.replace(dst)
+    return dst
+
+
+def apply_update():
+    """설치판이면 새 설치 프로그램을 내려받아, SAIA가 꺼진 뒤 조용히 설치하고 다시 켜게 한다. 아니면 내려받는 곳을 알려 준다."""
+    info = check_update(force=True)
+    if not info.get("newer"):
+        return {"ok": False, "detail": "이미 최신 판입니다"}
+    if info["mode"] != "installer":
+        return {"ok": True, "open": info.get("page") or "", "detail": "내려받는 곳을 엽니다"}
+    setup = download_update(info.get("setup"))
+    pids = ",".join(str(x) for x in {os.getpid(), os.getppid()})
+    q = str(setup).replace("'", "''")
+    ps = (f"$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pids} -Timeout 180; "
+          f"Start-Process -FilePath '{q}' -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/SAIARESTART=1'")
+    flags = 0x00000200 | HIDE   # CREATE_NEW_PROCESS_GROUP: SAIA가 꺼져도 남는다
+    cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", ps]
+    try:
+        subprocess.Popen(cmd, creationflags=flags | 0x01000000)   # CREATE_BREAKAWAY_FROM_JOB
+    except OSError:
+        subprocess.Popen(cmd, creationflags=flags)
+    log(f"새 판 {info['latest']}을 설치하려고 {APP}를 닫습니다")
+    threading.Timer(1.5, quit_for_update).start()
+    return {"ok": True, "detail": f"{info['latest']} 판을 설치합니다. 잠시 뒤 {APP}가 다시 열립니다"}
+
+
+UPDATE_THREAD = []
+
+
+def start_update_loop():
+    if CFG.get("update_check", True) and not os.environ.get("SAIA_NO_UPDATE") and not any(t.is_alive() for t in UPDATE_THREAD):
+        t = threading.Thread(target=update_loop, daemon=True)
+        t.start()
+        UPDATE_THREAD[:] = [t]
+
+
+def save_update_setting(on):
+    """새 판 확인을 켜고 끈다(개인 설정 파일에 쓴다)."""
+    try:
+        data = json.loads(USER_CONFIG.read_text(encoding="utf-8")) if USER_CONFIG.exists() else {}
+    except (OSError, ValueError):
+        raise ValueError(f"개인 설정 파일을 읽지 못했습니다: {USER_CONFIG.name}") from None
+    data["update_check"] = bool(on)
+    USER_CONFIG.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    reload_config()
+    start_update_loop()
+    return check_update()
+
+
+def quit_for_update():
+    UPDATE_EXIT.set()
+    if not APP_LOOP.is_set():   # 앱 창 모드가 아니면 여기서 끈다
+        for c in list(CHATS.values()):
+            c.stop()
+        os._exit(0)
 
 
 def mark_running():
@@ -3793,6 +4233,7 @@ def main():
             pause_end()
             return
     mark_running()
+    start_update_loop()
     if "--app" in sys.argv or (FROZEN and "--no-browser" not in sys.argv and "--server" not in sys.argv):   # SAIA.exe를 그냥 누르면 앱 창으로
         run_app()
         return
