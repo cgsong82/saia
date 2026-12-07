@@ -58,7 +58,7 @@ subprocess.run(["taskkill", "/IM", EXE, "/T", "/F"], capture_output=True)
 subprocess.run(["taskkill", "/IM", "msedge.exe", "/T", "/F"], capture_output=True)   # 앱 창
 time.sleep(3)
 assert uninstall_entry()["DisplayVersion"] == version
-print("업데이트처럼 다시 설치: 끝난 뒤 SAIA가 다시 켜짐")
+print(f"업데이트처럼 다시 설치: 끝난 뒤 {NAME}가 다시 켜짐")
 
 # 앱이 쓰는 파일(설정, 로그인)이 있어도 조용한 제거는 설치한 파일만 지운다
 (app / "runtime").mkdir(exist_ok=True)
