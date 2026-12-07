@@ -1,0 +1,12 @@
+{
+  "work_root": "D:\\research\\saia-work",
+  "local_model": {
+    "name": "Qwen",
+    "note": "이 PC",
+    "base_url": "http://127.0.0.1:11434/v1",
+    "model": "qwen3:14b",
+    "internal": true
+  },
+  "roles": { "main": "claude", "worker": "local", "review": "codex" },
+  "agents": { "gemini": {} }
+}

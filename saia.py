@@ -1,0 +1,3671 @@
+#!/usr/bin/env python3
+"""SAIA (S&J AI Atelier): 역할을 나눠 함께 일하는 연구 에이전트.
+
+과제 폴더 하나를 공동 작업 공간 하나로 두고, 그 안에서 여러 에이전트(Claude, Codex, 로컬 모델)와 채팅한다.
+에이전트와는 표준 규약 ACP(Agent Client Protocol)로 연결하고, 설정된 게이트(MCP 서버)는 채팅을 열 때 함께 붙인다.
+채팅 사이에 글을 넘기면(전달) 과제 폴더의 대화기록에 남는다. 과제마다 역할(주 모델, 내부 작업, 검토)을 정해 두면,
+사람이 연 채팅(메인)이 필요할 때 작업자 채팅을 스스로 열어 일을 맡긴다. 표준 라이브러리만 쓴다.
+
+설정은 세 겹이다: 코드의 기본값 < 설정 묶음(profile 폴더: 기관 이름, 로고, 서버, 규칙 틀) < 개인 설정(saia.json).
+
+  python saia.py            화면 켜기 (http://127.0.0.1:8791)
+  python saia.py --check    에이전트 실행 파일, 로컬 모델 서버, 게이트 연결 점검
+  python saia.py --install  Claude·Codex 연결 프로그램(ACP 어댑터)과 OpenCode 설치 후 점검
+"""
+import base64
+import json
+import mimetypes
+import os
+import queue
+import re
+import select
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parent
+WEB = ROOT / "web"
+PROFILE_DIR = Path(os.environ["SAIA_PROFILE"]) if os.environ.get("SAIA_PROFILE") else ROOT / "profile"   # 설정 묶음
+USER_CONFIG = ROOT / "saia.json"   # 개인 설정(없으면 옛 이름 kira.json을 읽는다)
+PROJECTS_FILE = ROOT / "projects.json"
+LOG_DIR = ROOT / "runtime" / "logs"
+CHOICES_FILE = ROOT / "runtime" / "choices.json"   # 에이전트별로 마지막에 고른 모델·추론 수준
+MAX_FILES = 10   # 한 번에 붙일 수 있는 파일 수
+USAGE_FILE = ROOT / "runtime" / "usage.json"   # 에이전트별로 마지막에 받은 계정 사용량(이번 주 몇 % 등)
+USE_FILE = ROOT / "runtime" / "agent_use.json"   # 모델 상태 창에서 '쓰지 않음'으로 둔 모델
+OPTIONS_FILE = ROOT / "runtime" / "agent_options.json"   # 에이전트별로 마지막에 받은 설정 목록(이름 표시용)
+KEY_FILE = ROOT / "runtime" / "api_key.txt"   # 설정 창에서 넣은 키(설정 파일에는 키를 적지 않는다)
+IS_WIN = os.name == "nt"
+HIDE = 0x08000000 if IS_WIN else 0   # CREATE_NO_WINDOW: 검은 창 없이 켠 앱에서 명령 창이 번쩍이지 않게 한다
+RULE_FILES = {"claude.md", "agents.md", "gemini.md", "목적.md", "purpose.md"}
+# 과제 폴더 안의 기록 파일과 폴더 이름. 영어 화면에서 만든 과제는 영어 이름을 쓴다.
+PROJECT_NAMES = {
+    "ko": {"purpose": "목적.md", "worklog": "작업기록.md", "results": "결과", "attachments": "첨부", "talk": "대화기록.md"},
+    "en": {"purpose": "purpose.md", "worklog": "worklog.md", "results": "results", "attachments": "attachments", "talk": "conversation-log.md"},
+}
+TEMPLATE_FILE_KEYS = {"purpose.md": "purpose", "목적.md": "purpose", "worklog.md": "worklog", "작업기록.md": "worklog"}   # 틀 파일 이름 → 과제에 둘 이름
+
+
+def pnames(p):
+    """과제의 기록 파일과 폴더 이름(목적, 작업기록, 결과, 첨부, 대화기록)."""
+    return PROJECT_NAMES["en" if (p or {}).get("lang") == "en" else "ko"]
+
+
+def folder_lang(folder, lang):
+    """이미 있는 폴더는 들어 있는 기록 파일의 이름으로 언어를 정한다. 없으면 화면 언어를 따른다."""
+    for code in ("ko", "en"):
+        n = PROJECT_NAMES[code]
+        if (folder / n["purpose"]).exists() or (folder / n["worklog"]).exists():
+            return code
+    return lang
+AGENT_ALIAS = {"deepseek": "local"}   # 옛 이름 → 지금 이름(옛 기록과 설정을 그대로 읽기 위해)
+
+# 에이전트 목록. 기본으로 켜는 것은 DEFAULT_AGENTS이고, 나머지는 개인 설정에 이름만 넣으면 켜진다.
+KNOWN_AGENTS = {
+    "local": {"name": "로컬 모델", "note": "", "mark": "L", "cmd": ["opencode", "acp"], "external": False,
+              "env": {"OPENCODE_CONFIG_DIR": "runtime/opencode-home"},   # 내 도구(스킬)를 이 앱 전용 폴더에서 읽게 한다
+              "skills_dir": "runtime/opencode-home/skills",
+              "install": "OpenCode가 설치되어 있지 않습니다. {app} 폴더의 install.bat을 실행한 뒤 다시 여세요."},
+    "claude": {"name": "Claude", "note": "Anthropic", "mark": "C", "cmd": ["claude-agent-acp"], "external": True,
+               "env": {"CLAUDE_CONFIG_DIR": "runtime/claude-home"},   # 이 앱의 Claude 로그인·설정·기록을 개인 Claude Code와 나눈다
+               "skills_dir": "runtime/claude-home/skills",
+               "login": "terminal", "login_file": ".credentials.json",   # 로그인은 새 창에서 Claude 명령으로 한다
+               "login_args": ["--cli", "auth", "login", "--claudeai"], "logout_args": ["--cli", "auth", "logout"],
+               "install": "Claude 연결 프로그램(claude-agent-acp)이 설치되어 있지 않습니다. {app} 폴더의 install.bat을 실행한 뒤 다시 여세요."},
+    "codex": {"name": "Codex", "note": "OpenAI", "mark": "X", "cmd": ["codex-acp"], "external": True,
+              "env": {"CODEX_HOME": "runtime/codex-home"},   # 이 앱의 Codex 기록을 개인 ChatGPT·Codex 기록과 나눈다
+              "login_file": "auth.json", "skills_dir": "runtime/codex-home/skills",
+              "login_cmd": ["codex", "login"], "logout_cmd": ["codex", "logout"],   # Codex CLI로 로그인한다(새 창, 브라우저)
+              "install": "Codex 연결 프로그램(codex-acp)이 설치되어 있지 않습니다. {app} 폴더의 install.bat을 실행한 뒤 다시 여세요."},
+    "gemini": {"name": "Gemini", "note": "Google", "mark": "G", "cmd": ["agy", "acp"], "external": True,
+               "login_note": "이 PC의 Antigravity 로그인을 같이 씁니다(Windows 자격 증명 관리자)",
+               "skills_dir": "~/.gemini/config/skills", "skills_shared": True,   # Antigravity 앱과 함께 쓰는 폴더
+               "install": "Antigravity CLI(agy)를 찾지 못했습니다. 1.5 이상을 설치한 뒤 다시 여세요."},
+}
+DEFAULT_AGENTS = ["claude", "codex", "local"]
+
+DEFAULT_CONFIG = {
+    "port": 8791,
+    "work_root": str(Path.home() / "saia-work"),
+    "brand": {"name": "SAIA", "subtitle": "S&J AI Atelier", "tagline": "역할을 나눠 함께 일하는 연구 에이전트", "logo": "", "logo_dark": "", "icon": ""},
+    "labels": {"external_ok": "외부 모델 허용", "local_only": "로컬 모델만",   # 과제의 '쓸 수 있는 모델' 표시 이름
+               "local_kind": "로컬 모델"},   # 밖으로 나가지 않는 모델을 에이전트에게 소개할 때 붙이는 말
+    "labels_en": {"external_ok": "External models allowed", "local_only": "Local models only", "local_kind": "Local model"},   # 영어 화면에서 쓰는 이름
+    "tool_prefix": "saia",   # 에이전트에게 보이는 도구 이름 앞부분(saia-chat, saia-게이트이름)
+    "state_dir": ".saia",    # 과제 폴더 안에 두는 이 앱의 내부 기록 폴더
+    "local_model": {"name": "로컬 모델", "note": "", "base_url": "", "model": "", "internal": True},
+    "api_key_env": "SAIA_API_KEY",   # 로컬 모델 서버와 게이트에 보내는 키의 환경 변수 이름
+    "api_key_file": "",              # 키를 담은 파일(비우면 runtime\api_key.txt)
+    "gate_url": "",
+    "gates": [],
+    "relay_limit": 3,   # 사람 질문 하나에 에이전트가 다른 채팅에 일을 맡길 수 있는 횟수
+    "roles": {"main": "claude", "worker": "local", "review": "codex"},   # 과제의 기본 역할(과제마다 바꿀 수 있다)
+    "role_limits": {"worker": 6, "review": 1},   # 사람 질문 하나에 메인이 역할별 작업자에게 맡길 수 있는 횟수
+    "touch_window": 600,   # 다른 채팅이 이 시간(초) 안에 같은 파일을 고쳤으면 알린다
+    "background_max": 1800,   # '하위 에이전트 작업 중'을 이 시간(초)보다 오래 두지 않는다
+    "agents": {},
+}
+
+
+def canon(agent_id):
+    """옛 에이전트 이름을 지금 이름으로 바꾼다."""
+    return AGENT_ALIAS.get(agent_id, agent_id)
+
+
+def _layer(path):
+    """설정 파일 하나를 읽어, 옛 키 이름을 지금 키로 옮겨 돌려준다."""
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    lm = dict(d.get("local_model") or {})
+    if d.get("kira_url") and "base_url" not in lm:   # 옛 설정: 서버 주소 + /api
+        lm["base_url"] = str(d.pop("kira_url")).rstrip("/") + "/api"
+    d.pop("kira_url", None)
+    if d.get("deepseek_model") and "model" not in lm:
+        lm["model"] = d.pop("deepseek_model")
+    d.pop("deepseek_model", None)
+    if lm:
+        d["local_model"] = lm
+    if d.get("kira_key_file") and "api_key_file" not in d:
+        d["api_key_file"] = d.pop("kira_key_file")
+    d.pop("kira_key_file", None)
+    if "agents" in d:
+        d["agents"] = {canon(k): v for k, v in (d["agents"] or {}).items()}
+    if "roles" in d:
+        d["roles"] = {k: canon(v) for k, v in (d["roles"] or {}).items()}
+    return d
+
+
+def _merge(cfg, layer):
+    for k, v in layer.items():
+        if k == "agents":
+            for aid, spec in (v or {}).items():
+                cfg["agents"].setdefault(aid, {}).update(spec or {})
+        elif isinstance(v, dict) and isinstance(cfg.get(k), dict):
+            cfg[k] = {**cfg[k], **v}
+        else:
+            cfg[k] = v
+
+
+def load_config():
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    cfg["agents"] = {k: dict(KNOWN_AGENTS[k]) for k in DEFAULT_AGENTS}
+    user = USER_CONFIG if USER_CONFIG.exists() else ROOT / "kira.json"
+    for layer in (_layer(PROFILE_DIR / "profile.json"), _layer(user)):
+        for aid in (layer.get("agents") or {}):   # 이름만 넣어도 알려진 에이전트는 기본 설정을 가져온다
+            if aid not in cfg["agents"] and aid in KNOWN_AGENTS:
+                cfg["agents"][aid] = dict(KNOWN_AGENTS[aid])
+        _merge(cfg, layer)
+    lm = cfg["local_model"]
+    if "local" in cfg["agents"]:   # 로컬 모델 칸의 이름과 외부 여부는 local_model 설정을 따른다
+        cfg["agents"]["local"].update(name=lm.get("name") or "로컬 모델", note=lm.get("note") or "",
+                                      external=not lm.get("internal", True))
+    app = cfg["brand"]["name"]
+    for spec in cfg["agents"].values():
+        if spec.get("install"):
+            spec["install"] = spec["install"].replace("{app}", app)
+    return cfg
+
+
+CFG = load_config()
+APP = CFG["brand"]["name"]          # 화면과 안내 문구에 쓰는 앱 이름
+PREFIX = CFG["tool_prefix"]         # 에이전트에게 보이는 도구 이름 앞부분
+STATE = CFG["state_dir"]            # 과제 폴더 안의 내부 기록 폴더 이름
+CHAT_TOOL = f"{PREFIX}-chat"
+TEMPLATE = PROFILE_DIR / "templates" / "project" if (PROFILE_DIR / "templates" / "project").is_dir() else ROOT / "templates" / "project"
+TEMPLATE_EN = PROFILE_DIR / "templates" / "project-en" if (PROFILE_DIR / "templates" / "project-en").is_dir() else ROOT / "templates" / "project-en"
+
+
+def reload_config():
+    """설정 창에서 로컬 모델을 바꾸면 다시 읽는다(앱 이름, 접두어, 기록 폴더는 켤 때 정한 값을 그대로 쓴다)."""
+    fresh = load_config()
+    CFG["local_model"] = fresh["local_model"]
+    CFG["api_key_file"] = fresh["api_key_file"]
+    if "local" in fresh["agents"] and "local" in CFG["agents"]:
+        CFG["agents"]["local"].update({k: fresh["agents"]["local"][k] for k in ("name", "note", "external")})
+
+
+def migrate_ids():
+    """옛 이름(deepseek)으로 저장된 상태 파일을 지금 이름(local)으로 바꾼다. 바꾸기 전에 .bak으로 남긴다."""
+    def fix(path, fn):
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except OSError:
+            return
+        if not any(f'"{old}"' in raw for old in AGENT_ALIAS):
+            return
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            return
+        new = fn(data)
+        if new != data:
+            bak = path.with_name(path.name + ".bak")
+            if not bak.exists():
+                bak.write_text(raw, encoding="utf-8")
+            path.write_text(json.dumps(new, ensure_ascii=False, indent=2), encoding="utf-8")
+            log(f"옛 에이전트 이름을 바꿨습니다: {path.name} (원본은 {bak.name})")
+
+    def projects(items):
+        out = []
+        for p in items:
+            p = dict(p)
+            if isinstance(p.get("roles"), dict):
+                p["roles"] = {k: canon(v) for k, v in p["roles"].items()}
+            if isinstance(p.get("role_opts"), dict):
+                p["role_opts"] = {k: (dict(v, agent=canon(v.get("agent"))) if isinstance(v, dict) else v) for k, v in p["role_opts"].items()}
+            out.append(p)
+        return out
+
+    keyed = lambda d: {canon(k): v for k, v in d.items()} if isinstance(d, dict) else d
+    fix(PROJECTS_FILE, lambda d: projects(d) if isinstance(d, list) else d)
+    for f in (CHOICES_FILE, OPTIONS_FILE, USE_FILE, USAGE_FILE):
+        fix(f, keyed)
+    fix(ROOT / "runtime" / "tools.json",
+        lambda d: [dict(t, agents=[canon(a) for a in t.get("agents", [])]) for t in d] if isinstance(d, list) else d)
+
+
+def log(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def now_iso():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+# ------------------------------------------------------------------------------------------ 고른 모델·추론 수준 기억
+def load_choices():
+    try:
+        return json.loads(CHOICES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_agent_options(agent_id, options):
+    try:
+        data = json.loads(OPTIONS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if data.get(agent_id) == options:
+        return
+    data[agent_id] = options
+    OPTIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    OPTIONS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def load_agent_options():
+    try:
+        return json.loads(OPTIONS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def choice_summary(agent_id):
+    """새 채팅이 쓸 설정(마지막에 고른 값)을 이름으로 적는다. 아직 모르면 빈 글."""
+    try:
+        opts = json.loads(OPTIONS_FILE.read_text(encoding="utf-8")).get(agent_id) or []
+    except (OSError, ValueError):
+        opts = []
+    chosen = load_choices().get(agent_id, {})
+    order = {"model": 0, "thought_level": 1, "model_config": 2, "mode": 3}
+    names = []
+    for o in sorted(opts, key=lambda o: order.get(o.get("category"), 9)):
+        val = chosen.get(o.get("id"), o.get("value"))
+        if o.get("category") == "model_config" and re.fullmatch(r"(off|false|default|none)", str(val), re.I):
+            continue
+        hit = next((x for x in o.get("options", []) if str(x.get("value")) == str(val)), None)
+        name = hit["name"] if hit else str(val or "")
+        names.append(o.get("name", "") if o.get("category") == "model_config" else name)
+    return " · ".join(n for n in names if n)
+
+
+def agent_home(agent_id):
+    """에이전트 전용 폴더(CODEX_HOME, CLAUDE_CONFIG_DIR처럼 _HOME·_DIR로 끝나는 환경 변수)가 있으면 그 경로."""
+    for k, v in ((CFG["agents"].get(agent_id) or {}).get("env") or {}).items():
+        if k.upper().endswith(("_HOME", "_DIR")):
+            return Path(v) if Path(v).is_absolute() else ROOT / v
+    return None
+
+
+def login_info(agent_id):
+    """에이전트가 어떤 로그인을 쓰는지 적는다. 이 앱 전용 로그인이면 로그인 여부와 로그인·로그아웃 단추 여부도 준다."""
+    spec = CFG["agents"][agent_id]
+    if agent_id == "local":
+        lm = CFG["local_model"]
+        if not lm.get("base_url"):
+            return {"how": "서버 주소를 아직 넣지 않았습니다(설정에서 넣습니다)", "signed_in": False, "logout": False, "login": False}
+        how = f"{urlparse(lm['base_url']).netloc or lm['base_url']} 서버에 " + ("키로 접속합니다" if api_key() else "키 없이 접속합니다")
+        return {"how": how, "signed_in": True, "logout": False, "login": False}
+    home = agent_home(agent_id)
+    if home and spec.get("login_file"):
+        can = bool(login_command(agent_id))
+        hint = "install.bat을 다시 실행하면 이 창에서 로그인할 수 있습니다" if not can and spec.get("login_cmd") else ""
+        return {"how": f"{APP} 전용 로그인을 씁니다", "signed_in": (home / spec["login_file"]).exists(), "logout": True,
+                "login": can, "hint": hint}
+    return {"how": spec.get("login_note") or f"이 PC의 {spec['name']} 로그인을 같이 씁니다", "signed_in": None,
+            "logout": False, "login": False}
+
+
+def login_command(agent_id, key="login"):
+    """로그인(또는 로그아웃) 명령. 에이전트 자신의 명령(login_args)이 있으면 그것을, 따로 있는 CLI(login_cmd)가 설치되어 있으면 그것을 쓴다."""
+    spec = CFG["agents"].get(agent_id) or {}
+    if spec.get(f"{key}_args"):
+        cmd = agent_command(agent_id)
+        return cmd + [str(a) for a in spec[f"{key}_args"]] if cmd else None
+    if spec.get(f"{key}_cmd"):
+        exe = resolve_exe(spec[f"{key}_cmd"][0])
+        return [exe] + [str(a) for a in spec[f"{key}_cmd"][1:]] if exe else None
+    return None
+
+
+def open_login_window(agent_id, full, cwd=None):
+    """로그인 명령을 새 창에서 연다. 로그인에 실패하면 창이 닫히지 않고 메시지를 보여 준다."""
+    if IS_WIN:
+        line = 'cmd.exe /d /s /c "' + subprocess.list2cmdline(full) + ' || pause"'
+        return subprocess.Popen(line, cwd=cwd or str(ROOT), env=agent_env(agent_id), creationflags=0x00000010)   # CREATE_NEW_CONSOLE
+    return subprocess.Popen(full, cwd=cwd or str(ROOT), env=agent_env(agent_id))
+
+
+def login_agent(agent_id):
+    full = login_command(agent_id)
+    if not full:
+        raise ValueError("이 에이전트는 채팅을 열면 로그인 단추가 나옵니다")
+    open_login_window(agent_id, full)
+
+
+def logout_agent(agent_id):
+    if agent_id not in CFG["agents"] or not login_info(agent_id)["logout"]:
+        raise ValueError(f"{APP}에서 로그아웃할 수 없는 에이전트입니다")
+    spec = CFG["agents"][agent_id]
+    busy = [c for c in CHATS.values() if c.agent_id == agent_id and c.status in ("working", "waiting", "starting")]
+    if busy:
+        raise ValueError(f"{spec['name']} 채팅이 일하는 중입니다. 끝난 뒤에 로그아웃하세요")
+    for c in CHATS.values():   # 열린 채팅은 끈다. 다음에 글을 보내면 다시 켜면서 로그인을 묻는다
+        if c.agent_id == agent_id and c.status not in ("closed", "suspended", "exited"):
+            c.set_status("suspended", "로그아웃")
+            c.stop()
+    full = login_command(agent_id, "logout")
+    if full:   # 에이전트 자신의 로그아웃 명령이 있으면 먼저 쓴다
+        try:
+            subprocess.run(launch_args(full), cwd=str(ROOT), env=agent_env(agent_id), capture_output=True,
+                           timeout=60, creationflags=0x08000000 if IS_WIN else 0)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    f = agent_home(agent_id) / spec["login_file"]
+    if f.exists():
+        f.unlink()
+
+
+def migrate_session(agent_id, sid):
+    """Claude 기록 폴더를 이 앱 전용으로 나누기 전에 시작한 채팅이면, 개인 폴더의 그 세션 기록을 이 앱 폴더로 복사해 이어 가게 한다."""
+    if "CLAUDE_CONFIG_DIR" not in ((CFG["agents"].get(agent_id) or {}).get("env") or {}):
+        return
+    if not re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", str(sid or "")):
+        return
+    home = agent_home(agent_id) / "projects"
+    if home.is_dir() and any(home.glob(f"*/{sid}.jsonl")):
+        return
+    old = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    for f in old.glob(f"*/{sid}.jsonl"):
+        dst = home / f.parent.name / f.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dst)
+        if f.with_suffix("").is_dir():   # 하위 작업 기록 폴더
+            shutil.copytree(f.with_suffix(""), dst.with_suffix(""), dirs_exist_ok=True)
+        log(f"Claude 세션 기록을 {APP} 전용 폴더로 옮겨 이어 갑니다: {sid}")
+        return
+
+
+# ------------------------------------------------------------------------------------------ 내 도구(개인 플러그인: 스킬)
+TOOLS_DIR = ROOT / "runtime" / "tools"     # 설치한 스킬의 원본 사본
+TOOLS_FILE = ROOT / "runtime" / "tools.json"
+TOOLS_LOCK = threading.Lock()
+SKILL_NAME = re.compile(r"[A-Za-z0-9가-힣][A-Za-z0-9가-힣._-]{0,63}")
+
+
+def skills_dir(agent_id):
+    v = (CFG["agents"].get(agent_id) or {}).get("skills_dir")
+    if not v:
+        return None
+    p = Path(os.path.expanduser(v))
+    return p if p.is_absolute() else ROOT / p
+
+
+def load_tools():
+    try:
+        return json.loads(TOOLS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def save_tools(items):
+    TOOLS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    TOOLS_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def read_skill_head(folder):
+    """SKILL.md 머리말에서 name과 description을 읽는다."""
+    text = (folder / "SKILL.md").read_text(encoding="utf-8", errors="replace").lstrip("\ufeff")
+    m = re.match(r"---\s*\n(.*?)\n---", text, re.S)
+    head, lines = {}, (m.group(1).splitlines() if m else [])
+    for i, line in enumerate(lines):
+        k, sep, v = line.partition(":")
+        if not sep or line[:1] in (" ", "\t") or k.strip() not in ("name", "description"):
+            continue
+        v = v.strip()
+        if v in (">", "|", ">-", "|-"):   # 여러 줄로 쓴 값
+            more = []
+            for nxt in lines[i + 1:]:
+                if nxt[:1] not in (" ", "\t"):
+                    break
+                more.append(nxt.strip())
+            v = " ".join(more)
+        head[k.strip()] = v.strip().strip('"').strip("'")
+    return head
+
+
+def find_skill_root(base):
+    if (base / "SKILL.md").is_file():
+        return base
+    subs = [d for d in base.iterdir() if d.is_dir() and (d / "SKILL.md").is_file()]
+    if len(subs) == 1:
+        return subs[0]
+    raise ValueError("SKILL.md가 든 스킬 폴더를 찾지 못했습니다")
+
+
+def unpack_skill(file_name, data, dest):
+    """화면에서 올린 스킬 파일(.skill, .zip, 또는 SKILL.md 하나)을 풀어 놓는다."""
+    import io
+    import zipfile
+    raw = base64.b64decode(str(data).split(",", 1)[-1])
+    if len(raw) > 100 * 1024 * 1024:
+        raise ValueError("파일이 너무 큽니다(100MB까지)")
+    if str(file_name).lower().endswith(".md"):
+        (dest / "SKILL.md").write_bytes(raw)
+        return
+    try:
+        z = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile:
+        raise ValueError("스킬 파일(.skill, .zip)이 아닙니다") from None
+    top = dest.resolve()
+    for info in z.infolist():
+        target = (dest / info.filename).resolve()
+        if top not in target.parents and target != top:
+            raise ValueError("스킬 파일 안의 경로가 올바르지 않습니다")
+    z.extractall(dest)
+
+
+def _sync_tool(name, prev, agents):
+    """스킬 사본을 고른 에이전트의 스킬 폴더에 설치하고, 고르지 않은 에이전트에서는 제거한다."""
+    src = TOOLS_DIR / name
+    for aid in set(prev) | set(agents):
+        d = skills_dir(aid)
+        if not d:
+            continue
+        dst = d / name
+        if dst.exists() and (aid in prev or not CFG["agents"][aid].get("skills_shared")):
+            shutil.rmtree(dst)
+        if aid in agents:
+            d.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src, dst)
+
+
+def add_tool(path="", file_name="", data="", agents=None):
+    agents = [a for a in (agents or []) if a in CFG["agents"] and skills_dir(a)]
+    if not agents:
+        raise ValueError("설치할 에이전트를 하나 이상 고르세요")
+    tmp = Path(tempfile.mkdtemp(prefix=f"{PREFIX}-tool-"))
+    try:
+        if data:
+            unpack_skill(file_name, data, tmp)
+            root = find_skill_root(tmp)
+        else:
+            base = Path(str(path).strip().strip('"'))
+            if not str(path).strip() or not base.is_dir():
+                raise ValueError(f"폴더가 없습니다: {base}")
+            root = find_skill_root(base)
+        head = read_skill_head(root)
+        name = head.get("name") or root.name
+        if not SKILL_NAME.fullmatch(name):
+            raise ValueError(f"스킬 이름으로 쓸 수 없습니다: {name}")
+        with TOOLS_LOCK:
+            items = load_tools()
+            old = next((t for t in items if t["name"] == name), None)
+            prev = old.get("agents", []) if old else []
+            for aid in agents:   # 다른 프로그램과 함께 쓰는 폴더에 이 앱 밖에서 깐 같은 이름이 있으면 덮어쓰지 않는다
+                if CFG["agents"][aid].get("skills_shared") and (skills_dir(aid) / name).exists() and aid not in prev:
+                    raise ValueError(f"{CFG['agents'][aid]['name']} 스킬 폴더에 같은 이름({name})이 이미 있습니다. {APP} 밖에서 설치한 것이라 덮어쓰지 않습니다")
+            dst = TOOLS_DIR / name
+            if dst.exists():
+                shutil.rmtree(dst)
+            shutil.copytree(root, dst, ignore=shutil.ignore_patterns("__pycache__", ".git"))
+            _sync_tool(name, prev, agents)
+            entry = {"name": name, "description": head.get("description", ""), "kind": "skill", "agents": agents,
+                     "source": Path(str(file_name)).name if data else str(path).strip(), "added": now_iso()}
+            save_tools([t for t in items if t["name"] != name] + [entry])
+            return entry
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def set_tool_agents(name, agents):
+    agents = [a for a in (agents or []) if a in CFG["agents"] and skills_dir(a)]
+    with TOOLS_LOCK:
+        items = load_tools()
+        t = next((x for x in items if x["name"] == name), None)
+        if not t:
+            raise ValueError("그런 도구가 없습니다")
+        for aid in agents:
+            if CFG["agents"][aid].get("skills_shared") and (skills_dir(aid) / name).exists() and aid not in t["agents"]:
+                raise ValueError(f"{CFG['agents'][aid]['name']} 스킬 폴더에 같은 이름({name})이 이미 있습니다. {APP} 밖에서 설치한 것이라 덮어쓰지 않습니다")
+        _sync_tool(name, t["agents"], agents)
+        t["agents"] = agents
+        save_tools(items)
+        return t
+
+
+def remove_tool(name):
+    with TOOLS_LOCK:
+        items = load_tools()
+        t = next((x for x in items if x["name"] == name), None)
+        if not t:
+            raise ValueError("그런 도구가 없습니다")
+        _sync_tool(name, t["agents"], [])
+        shutil.rmtree(TOOLS_DIR / name, ignore_errors=True)
+        save_tools([x for x in items if x["name"] != name])
+
+
+def tools_of(agent_id):
+    """이 에이전트에 이 앱으로 설치한 내 도구(스킬) 이름."""
+    return [t["name"] for t in load_tools() if agent_id in t.get("agents", [])]
+
+
+def tools_state():
+    agents = [{"id": aid, "name": spec["name"], "mark": spec.get("mark", "?"), "shared": bool(spec.get("skills_shared")),
+               "folder": str(skills_dir(aid))} for aid, spec in CFG["agents"].items() if skills_dir(aid)]
+    mine = []
+    for t in load_tools():
+        t = dict(t, missing=[a for a in t.get("agents", []) if skills_dir(a) and not (skills_dir(a) / t["name"]).exists()])
+        mine.append(t)
+    return {"common": [{"name": f"{PREFIX}-{g}", "kind": "게이트"} for g in (CFG["gates"] if CFG.get("gate_url") else [])], "mine": mine, "agents": agents}
+
+
+def save_choice(agent_id, config_id, value):
+    data = load_choices()
+    data.setdefault(agent_id, {})[config_id] = value
+    CHOICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CHOICES_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+# ------------------------------------------------------------------------------------------ 키와 실행 파일
+def api_key():
+    """로컬 모델 서버와 게이트에 보내는 키. 환경 변수 → 설정의 키 파일 → runtime\\api_key.txt 순으로 찾는다."""
+    env = CFG.get("api_key_env") or ""
+    if env and os.environ.get(env):
+        return os.environ[env].strip()
+    for p in (CFG.get("api_key_file"), KEY_FILE):
+        if not p:
+            continue
+        try:
+            return Path(p).read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+    return ""
+
+
+def local_url(path=""):
+    """로컬 모델 서버 주소(OpenAI 방식, 보통 /v1 또는 /api로 끝난다)."""
+    base = (CFG["local_model"].get("base_url") or "").rstrip("/")
+    return base + path if base else ""
+
+
+def resolve_exe(name):
+    """PATH → 흔한 설치 위치 순으로 찾는다(director의 방식을 따름). 못 찾으면 None."""
+    if Path(name).is_absolute():
+        return name if Path(name).exists() else None
+    found = shutil.which(name)
+    if found:
+        return found
+    if IS_WIN:
+        local, roaming, home = Path(os.environ.get("LOCALAPPDATA", "")), Path(os.environ.get("APPDATA", "")), Path.home()
+        cands = [roaming / "npm" / f"{name}.cmd", roaming / "npm" / f"{name}.exe",
+                 local / name / "bin" / f"{name}.exe", home / ".local/bin" / f"{name}.exe"]
+        if name == "agy":
+            for b in (local, local / "Programs", home):
+                try:
+                    cands += list(b.glob("*[Aa]ntigravity*/**/agy.exe"))[:3]
+                except (OSError, ValueError):
+                    pass
+        for c in cands:
+            try:
+                if c.exists():
+                    return str(c)
+            except OSError:
+                pass
+    return None
+
+
+def agent_command(agent_id):
+    spec = CFG["agents"].get(agent_id)
+    if not spec:
+        return None
+    cmd = list(spec["cmd"])
+    exe = resolve_exe(cmd[0])
+    if not exe:
+        return None
+    cmd[0] = exe
+    return cmd
+
+
+def launch_args(cmd):
+    """Windows의 .cmd/.bat은 cmd.exe로 감싼다. 경로에 빈칸이 있어도 되도록 명령 전체를 한 번 더 따옴표로 묶는다."""
+    if IS_WIN and cmd[0].lower().endswith((".cmd", ".bat")):
+        return 'cmd.exe /d /s /c "' + subprocess.list2cmdline(cmd) + '"'
+    return cmd
+
+
+def run_tool(cmd):
+    """npm 같은 명령을 이 창에 출력이 보이게 실행한다(.cmd는 cmd.exe로 감싼다)."""
+    return subprocess.run(launch_args(cmd)).returncode
+
+
+INSTALL_PKGS = ["@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp", "@openai/codex"]   # codex: 모델 상태 창의 로그인 단추용
+
+
+def install():
+    npm = resolve_exe("npm")
+    if not npm:
+        print("[문제] npm을 찾지 못했습니다. Node.js를 설치한 뒤 다시 실행하세요.")
+        return
+    print("[1/3] Claude와 Codex를 채팅 화면에 잇는 연결 프로그램(ACP 어댑터)과 Codex 로그인용 Codex CLI를 설치합니다.", flush=True)
+    code = run_tool([npm, "i", "-g"] + INSTALL_PKGS)
+    print("      설치 완료" if code == 0 else f"      설치 중 문제가 있었습니다(종료 코드 {code}). 위 메시지를 확인하세요.", flush=True)
+    if resolve_exe("opencode"):
+        print("[2/3] OpenCode(로컬 모델 연결용)는 이미 설치되어 있습니다.", flush=True)
+    else:
+        print("[2/3] OpenCode(로컬 모델 연결용)를 설치합니다.", flush=True)
+        run_tool([npm, "i", "-g", "opencode-ai"])
+    print("[3/3] 연결을 점검합니다." + (" Gemini는 Antigravity CLI(agy) 1.5 이상이 있어야 합니다." if "gemini" in CFG["agents"] else ""), flush=True)
+    print_check()
+
+
+# ------------------------------------------------------------------------------------------ 과제별 파이썬 가상환경
+VENV_DIR = ROOT / "runtime" / "venvs"   # 과제마다 하나: runtime\venvs\<과제 ID>
+VENV_LOCK = threading.Lock()
+
+
+def venv_bin(path):
+    return path / ("Scripts" if IS_WIN else "bin")
+
+
+def project_venv(p):
+    """과제의 파이썬 가상환경을 돌려준다. 없으면 이 앱을 돌리는 파이썬으로 새로 만든다. 만들지 못하면 None."""
+    if not p or not CFG.get("project_venv", True):
+        return None, False
+    path = VENV_DIR / p["id"]
+    py = venv_bin(path) / ("python.exe" if IS_WIN else "python")
+    ok = path / ".env-ok"   # 한 번 점검을 통과한 환경
+    hide = 0x08000000 if IS_WIN else 0
+    with VENV_LOCK:
+        if py.exists() and ok.exists():
+            return path, False
+        made = False
+        try:
+            if not py.exists():
+                VENV_DIR.mkdir(parents=True, exist_ok=True)
+                r = subprocess.run([sys.executable, "-m", "venv", str(path)], capture_output=True, timeout=300, creationflags=hide)
+                if r.returncode != 0 or not py.exists():
+                    log(f"가상환경을 만들지 못했습니다({p['name']}): {r.stderr.decode('utf-8', 'replace')[-300:]}")
+                    return None, False
+                made = True
+            # pip가 쓰는 ssl 등이 이 환경에서 동작하는지 본다(Windows의 conda 파이썬으로 만든 환경은 DLL 경로 문제로 깨질 수 있다)
+            r = subprocess.run([str(py), "-c", "import ssl, sqlite3, pip"], capture_output=True, timeout=120,
+                               env=agent_env(None, path), creationflags=hide)
+            if r.returncode != 0:
+                log(f"가상환경 점검 실패({p['name']}), PC 기본 파이썬을 씁니다: {r.stderr.decode('utf-8', 'replace')[-300:]}")
+                return None, False
+            ok.write_text(now_iso(), encoding="utf-8")
+        except (OSError, subprocess.SubprocessError) as e:
+            log(f"가상환경을 만들지 못했습니다({p['name']}): {e}")
+            return None, False
+        if made:
+            log(f"과제 가상환경을 만들었습니다: {path}")
+        return path, made
+
+
+def agent_env(agent_id=None, venv=None):
+    env = dict(os.environ)
+    if venv:   # 과제 가상환경을 맨 앞에 두어 python·pip가 그 환경을 가리키게 한다
+        env["VIRTUAL_ENV"] = str(venv)
+        extra = [str(venv_bin(venv))]
+        base = Path(sys.base_prefix)
+        if IS_WIN and (base / "Library" / "bin").is_dir():   # conda 파이썬의 DLL(ssl 등) 위치
+            extra += [str(base / "Library" / "bin"), str(base)]
+        env["PATH"] = os.pathsep.join(extra + [env.get("PATH", "")])
+        for k in ("PYTHONHOME", "PYTHONPATH", "CONDA_PREFIX", "CONDA_DEFAULT_ENV", "CONDA_SHLVL"):
+            env.pop(k, None)
+    for k, v in ((CFG["agents"].get(agent_id) or {}).get("env") or {}).items():
+        if k.upper().endswith(("_HOME", "_DIR")):   # 폴더는 앱 폴더 기준으로 풀고 미리 만든다
+            path = Path(v) if Path(v).is_absolute() else ROOT / v
+            path.mkdir(parents=True, exist_ok=True)
+            v = str(path)
+        env[k] = str(v)
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        env.pop(k, None)   # 구독 로그인을 쓰게 한다
+    key = api_key()
+    if key and CFG.get("api_key_env"):
+        env[CFG["api_key_env"]] = key
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def gate_servers():
+    key = api_key()
+    headers = [{"name": "Authorization", "value": f"Bearer {key}"}] if key else []
+    base = CFG["gate_url"].rstrip("/")
+    if not base:
+        return []
+    return [{"type": "http", "name": f"{PREFIX}-{g}", "url": f"{base}/{g}/mcp", "headers": headers} for g in CFG["gates"]]
+
+
+# ------------------------------------------------------------------------------------------ 연결 점검
+def http_json(url, data=None, headers=None, timeout=8):
+    req = urllib.request.Request(url, data=json.dumps(data).encode() if data is not None else None, headers=headers or {})
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.status, r.read().decode("utf-8", "replace")
+
+
+def check_local(key=None, lm=None):
+    """로컬 모델 서버의 모델 목록(/models)을 받아 설정한 모델이 있는지 본다."""
+    lm = lm or CFG["local_model"]
+    base = (lm.get("base_url") or "").rstrip("/")
+    if not base or not lm.get("model"):
+        return {"ok": False, "detail": "서버 주소와 모델 이름을 아직 넣지 않았습니다", "models": [], "configured": False}
+    key = api_key() if key is None else key
+    try:
+        _, body = http_json(base + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
+        ids = [m.get("id") for m in json.loads(body).get("data", [])]
+        ok = lm["model"] in ids
+        return {"ok": ok, "detail": "모델 확인" if ok else f"{lm['model']} 없음", "models": ids[:50]}
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "detail": "키 거절" if e.code == 401 else f"서버 응답 {e.code}", "models": []}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "detail": f"연결 안 됨 ({type(e).__name__})", "models": []}
+
+
+def user_config_path():
+    """개인 설정 파일. saia.json이 없고 옛 kira.json이 있으면 그 파일을 쓴다."""
+    old = ROOT / "kira.json"
+    return USER_CONFIG if USER_CONFIG.exists() or not old.exists() else old
+
+
+def key_source():
+    env = CFG.get("api_key_env") or ""
+    if env and os.environ.get(env):
+        return f"환경 변수 {env}"
+    if CFG.get("api_key_file") and Path(CFG["api_key_file"]).is_file():
+        return "키 파일"
+    if KEY_FILE.is_file():
+        return "설정 창에서 넣은 키"
+    return ""
+
+
+def local_settings():
+    lm = CFG["local_model"]
+    return {"name": lm.get("name", ""), "note": lm.get("note", ""), "base_url": lm.get("base_url", ""), "model": lm.get("model", ""),
+            "internal": bool(lm.get("internal", True)), "key_source": key_source(), "key_env": CFG.get("api_key_env", "")}
+
+
+def clean_local(b):
+    lm = {"name": str(b.get("name") or "").strip()[:40] or "로컬 모델", "note": str(b.get("note") or "").strip()[:40],
+          "base_url": str(b.get("base_url") or "").strip().rstrip("/"), "model": str(b.get("model") or "").strip(),
+          "internal": bool(b.get("internal", True))}
+    if lm["base_url"] and not re.match(r"https?://[^\s/]+", lm["base_url"]):
+        raise ValueError("서버 주소는 http:// 또는 https://로 시작해야 합니다(예: http://127.0.0.1:11434/v1)")
+    return lm
+
+
+def save_local_settings(b):
+    """설정 창에서 넣은 로컬 모델 설정을 개인 설정 파일에 쓴다. 키는 설정 파일이 아니라 runtime 폴더에 따로 둔다."""
+    lm = clean_local(b)
+    path = user_config_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        raise ValueError(f"개인 설정 파일을 읽지 못했습니다: {path.name}") from None
+    for old in ("kira_url", "deepseek_model"):   # 옛 키는 새 설정으로 옮긴다
+        data.pop(old, None)
+    data["local_model"] = lm
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    key = str(b.get("key") or "").strip()
+    if key:
+        KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        KEY_FILE.write_text(key, encoding="utf-8")
+    elif b.get("clear_key"):
+        KEY_FILE.unlink(missing_ok=True)
+    reload_config()
+    return local_settings()
+
+
+def check_all():
+    out = {"agents": {}, "local": {}, "gates": {}, "time": now_iso()}
+    for aid in CFG["agents"]:
+        cmd = agent_command(aid)
+        out["agents"][aid] = {"ok": bool(cmd), "detail": " ".join(cmd) if cmd else f"{CFG['agents'][aid]['cmd'][0]} 없음",
+                              "login": login_info(aid), "choices": choice_summary(aid), "use": agent_in_use(aid), "usage": usage_of(aid)}
+    key = api_key()
+    auth = {"Authorization": f"Bearer {key}"} if key else {}
+    if "local" in CFG["agents"]:
+        out["local"] = check_local(key)
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": f"{PREFIX}-check", "version": "1"}}}
+    for g in (CFG["gates"] if CFG.get("gate_url") else []):
+        url = f"{CFG['gate_url'].rstrip('/')}/{g}/mcp"
+        try:
+            status, _ = http_json(url, init, dict(auth, Accept="application/json, text/event-stream"))
+            out["gates"][g] = {"ok": status == 200, "detail": f"응답 {status}"}
+        except urllib.error.HTTPError as e:
+            out["gates"][g] = {"ok": False, "detail": "키 거절" if e.code == 401 else f"응답 {e.code}"}
+        except Exception as e:  # noqa: BLE001
+            out["gates"][g] = {"ok": False, "detail": f"연결 안 됨 ({type(e).__name__})"}
+    return out
+
+
+# ------------------------------------------------------------------------------------------ 쓰는 모델, 사용량
+USAGE_LOCK = threading.Lock()
+_BACKFILLED = set()
+
+
+def _read_json(path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def agent_in_use(agent_id):
+    """모델 상태 창에서 정한 '쓰는 모델'인지. 정한 적이 없으면 설치된 모델은 쓰는 것으로 본다."""
+    data = _read_json(USE_FILE, {})
+    return bool(data[agent_id]) if agent_id in data else bool(agent_command(agent_id))
+
+
+def set_agent_use(agent_id, use):
+    if agent_id not in CFG["agents"]:
+        raise ValueError("모르는 에이전트입니다")
+    data = _read_json(USE_FILE, {})
+    data[agent_id] = bool(use)
+    USE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    USE_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def window_name(key=None, minutes=None):
+    names = {"five_hour": "5시간", "seven_day": "이번 주", "seven_day_opus": "이번 주(Opus)", "seven_day_sonnet": "이번 주(Sonnet)"}
+    if key in names:
+        return names[key]
+    if minutes:
+        minutes = int(minutes)
+        if 10000 <= minutes <= 10200:
+            return "이번 주"
+        if minutes % 1440 == 0:
+            return f"{minutes // 1440}일"
+        return f"{minutes // 60}시간" if minutes % 60 == 0 else f"{minutes}분"
+    return str(key or "사용량")
+
+
+def note_usage(agent_id, windows, t=None):
+    if not windows:
+        return
+    with USAGE_LOCK:
+        data = _read_json(USAGE_FILE, {})
+        data[agent_id] = {"windows": windows, "t": t or time.time()}
+        USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        USAGE_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def claude_windows(rl):
+    """Claude가 대화 중에 보내는 계정 사용량(_claude/rateLimit)을 [{이름, %, 초기화 시각}]로."""
+    out = []
+    for k, w in ((rl or {}).get("unifiedWindows") or {}).items():
+        if isinstance(w, dict) and w.get("utilization") is not None:
+            out.append({"name": window_name(k), "pct": round(float(w["utilization"]) * 100), "resets": w.get("resetsAt"),
+                        "limited": w.get("status") == "rejected"})
+    return out
+
+
+def _tail_lines(f, size):
+    with open(f, "rb") as fh:
+        fh.seek(0, 2)
+        n = fh.tell()
+        fh.seek(max(0, n - size))
+        return fh.read().decode("utf-8", "replace").splitlines()
+
+
+def _find_key(x, key):
+    if isinstance(x, dict):
+        if isinstance(x.get(key), dict):
+            return x[key]
+        for v in x.values():
+            r = _find_key(v, key)
+            if r is not None:
+                return r
+    elif isinstance(x, list):
+        for v in x:
+            r = _find_key(v, key)
+            if r is not None:
+                return r
+    return None
+
+
+def codex_usage(agent_id):
+    """Codex는 사용량을 대화 기록 파일(sessions/연/월/일/rollout-*.jsonl)의 rate_limits에 남긴다. 가장 최근 값을 읽는다."""
+    home = agent_home(agent_id)
+    root = home / "sessions" if home else None
+    if not root or not root.is_dir():
+        return None
+    try:
+        days = sorted((d for y in root.iterdir() if y.is_dir() for m in y.iterdir() if m.is_dir() for d in m.iterdir() if d.is_dir()),
+                      reverse=True)[:3]
+        files = sorted((f for d in days for f in d.glob("rollout-*.jsonl")), key=lambda f: f.stat().st_mtime, reverse=True)[:5]
+    except OSError:
+        return None
+    for f in files:
+        try:
+            lines = _tail_lines(f, 1_000_000)
+        except OSError:
+            continue
+        for line in reversed(lines):
+            if '"rate_limits"' not in line:
+                continue
+            try:
+                rl = _find_key(json.loads(line), "rate_limits")
+            except ValueError:
+                continue
+            out = [{"name": window_name(minutes=w.get("window_minutes")), "pct": round(float(w["used_percent"])), "resets": w.get("resets_at"),
+                    "limited": bool(rl.get("rate_limit_reached_type"))}
+                   for w in (rl.get(k) for k in ("primary", "secondary")) if isinstance(w, dict) and w.get("used_percent") is not None]
+            if out:
+                return {"windows": out, "t": f.stat().st_mtime}
+    return None
+
+
+def claude_backfill(agent_id):
+    """사용량을 아직 받은 적이 없으면 최근 Claude 채팅 기록에서 마지막 값을 찾는다(처음 한 번)."""
+    if agent_id in _BACKFILLED:
+        return
+    files = []
+    for p in load_projects():
+        d = Path(p["path"]) / STATE / "chats"
+        if d.is_dir():
+            files += d.glob(f"*_{agent_id}_*.jsonl")
+    if not files:   # 아직 채팅 기록이 없으면 다음 확인 때 다시 찾는다
+        return
+    _BACKFILLED.add(agent_id)
+    for f in sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)[:3]:
+        last = None
+        try:
+            with open(f, encoding="utf-8", errors="replace") as fh:   # 사용량은 대화 앞쪽에 한 번 오기도 하므로 파일 전체를 본다
+                for line in fh:
+                    if "_claude/rateLimit" in line:
+                        last = line
+        except OSError:
+            continue
+        try:
+            e = json.loads(last) if last else None
+            wins = claude_windows(e["update"]["_meta"]["_claude/rateLimit"]) if e else []
+        except (ValueError, KeyError, TypeError):
+            wins = []
+        if wins:
+            note_usage(agent_id, wins, e.get("t"))
+            return
+
+
+def usage_of(agent_id):
+    got = codex_usage(agent_id)
+    if got:
+        return got
+    data = _read_json(USAGE_FILE, {})
+    if agent_id not in data and agent_id == "claude":
+        claude_backfill(agent_id)
+        data = _read_json(USAGE_FILE, {})
+    return data.get(agent_id)
+
+
+# ------------------------------------------------------------------------------------------ 과제
+PROJ_LOCK = threading.Lock()
+
+
+def load_projects():
+    if PROJECTS_FILE.exists():
+        return json.loads(PROJECTS_FILE.read_text(encoding="utf-8"))
+    return []
+
+
+def save_projects(items):
+    PROJECTS_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def project_by_id(pid):
+    return next((p for p in load_projects() if p["id"] == pid), None)
+
+
+def fill(text, values):
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: str(values.get(m.group(1), m.group(0))), text)
+
+
+def create_project(name, location, grade, purpose, lang="ko"):
+    name = name.strip()
+    if not name:
+        raise ValueError("과제 이름이 비어 있습니다")
+    if re.search(r'[\\/:*?"<>|]', name) or name in (".", ".."):
+        raise ValueError('과제 이름에는 \\ / : * ? " < > | 를 쓸 수 없습니다')
+    if grade not in ("공개", "비공개"):
+        raise ValueError(f"쓸 수 있는 모델은 {GRADE_KO['공개']} 또는 {GRADE_KO['비공개']} 가운데 하나입니다")
+    folder = Path(location.strip() or CFG["work_root"]) / name
+    if folder.exists() and any(folder.iterdir()):
+        raise ValueError(f"이미 파일이 있는 폴더입니다: {folder} (이미 있는 폴더는 '이미 있는 폴더 쓰기'로 넣으세요)")
+    folder.mkdir(parents=True, exist_ok=True)
+    lang = lay_template(folder, name, grade, purpose, lang=lang)
+    return register_project(name, str(folder), grade, lang)
+
+
+GRADE_RULES_EN = {
+    "공개": "This project also uses external models. Keep raw data files that must not leave your organization out of this folder.",
+    "비공개": "This project uses only models that keep data inside. Only {local} works with the contents of this folder.",
+}
+GRADE_RULES = {
+    "공개": "이 과제는 외부 모델도 쓰는 과제다. 밖으로 나가면 안 되는 원자료 파일은 이 폴더에 두지 않는다.",
+    "비공개": "이 과제는 밖으로 나가지 않는 모델만 쓰는 과제다. {local}만 이 폴더의 내용을 다룬다.",
+}
+
+
+def lay_template(folder, name, grade, purpose, only_missing=False, lang="ko"):
+    """과제 규칙 파일을 깐다. only_missing이면 이미 있는 파일은 건드리지 않는다. 영어 화면에서 만들면 영어 틀을 쓴다."""
+    en = lang == "en" and TEMPLATE_EN.is_dir()
+    tpl = TEMPLATE_EN if en else TEMPLATE
+    rules = {**(GRADE_RULES_EN if en else GRADE_RULES), **(CFG.get("grade_rules_en" if en else "grade_rules") or {})}
+    gates = ", ".join(f"{PREFIX}-{g}" for g in CFG["gates"]) if CFG.get("gate_url") else ""
+    names = PROJECT_NAMES["en" if en else "ko"]
+    target = lambda n: names[TEMPLATE_FILE_KEYS[n]] if n in TEMPLATE_FILE_KEYS else n   # 목적·작업기록 틀은 과제 언어의 이름으로 둔다
+    skip = {".keep"} | ({"GEMINI.md"} if "gemini" not in CFG["agents"] else set())
+    files = sorted(target(p.name) for p in tpl.iterdir() if p.is_file() and p.name not in skip and p.suffix == ".md")
+    labels = CFG.get("labels_en") or {}
+    grade_label = {"공개": labels.get("external_ok"), "비공개": labels.get("local_only")}.get(grade) if en else None
+    local_name = (CFG["agents"].get("local") or {}).get("name", "로컬 모델")
+    values = {"name": name, "grade": grade, "grade_label": grade_label or GRADE_KO.get(grade, grade), "app": APP, "chat_tool": CHAT_TOOL,
+              "state_dir": STATE, "purpose": purpose.strip() or ("(Write the project's purpose here)" if en else "(과제 목적을 적는다)"),
+              "date": time.strftime("%Y-%m-%d"), "rule_files": ", ".join(files), "model": CFG["local_model"].get("model", ""),
+              "gate_rule": ((f"- Use only numbers retrieved from the gates ({gates}). Do not guess values the gates do not have; say they are missing."
+                             if en else f"- 수치는 게이트({gates})에서 조회한 값만 쓴다. 게이트에 없는 값은 짐작해서 채우지 않고, 없다고 적는다.")
+                            if gates else ""),
+              "grade_rule": rules.get(grade, "").replace("{local}", local_name)}
+    for src in tpl.rglob("*"):
+        rel = src.relative_to(tpl)
+        dst = folder / (target(rel.name) if len(rel.parts) == 1 else rel)
+        if src.is_dir():
+            dst.mkdir(parents=True, exist_ok=True)
+        elif src.name not in skip and not (only_missing and dst.exists()):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            text = re.sub(r"\n{3,}", "\n\n", fill(src.read_text(encoding="utf-8"), values))   # 빈 항목이 남긴 빈 줄을 줄인다
+            dst.write_text(text, encoding="utf-8")
+    (folder / names["results"]).mkdir(exist_ok=True)
+    (folder / STATE / "chats").mkdir(parents=True, exist_ok=True)
+    write_agent_configs(folder)
+    return "en" if en else "ko"
+
+
+def _merge_json_file(path, change):
+    """JSON 설정 파일을 읽어 change로 고치고, 달라졌을 때만 쓴다. 읽을 수 없는 파일은 건드리지 않는다."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        log(f"설정 파일을 읽지 못해 그대로 둡니다: {path}")
+        return False
+    if not isinstance(data, dict):
+        return False
+    new = change(json.loads(json.dumps(data)))
+    if new == data:
+        return False
+    tmp = path.with_name(path.name + ".tmp")   # 다른 채팅이 읽는 중에 반쯤 쓴 파일을 보지 않게 바꿔 끼운다
+    tmp.write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return True
+
+
+OUR_PROVIDERS = {"kira", "local", "saia"}   # 이 앱이 예전에 쓴 OpenCode 제공자 이름(다시 만들 때 지운다)
+
+
+CONFIG_LOCK = threading.Lock()
+
+
+def write_agent_configs(folder):
+    """과제 폴더의 opencode.json(로컬 모델 연결)과 .mcp.json(게이트)을 지금 설정에 맞춘다.
+    사람이 넣은 다른 항목은 그대로 두고, 이 앱이 만든 항목만 고친다."""
+    with CONFIG_LOCK:
+        return _write_agent_configs(Path(folder))
+
+
+def _write_agent_configs(folder):
+    lm = CFG["local_model"]
+    env = CFG.get("api_key_env") or ""
+    gates = list(CFG["gates"]) if CFG.get("gate_url") else []
+    base = (CFG.get("gate_url") or "").rstrip("/")
+    ours = lambda name: any(name.startswith(p + "-") for p in {"kira", "saia", PREFIX})
+
+    def opencode(d):
+        d.setdefault("$schema", "https://opencode.ai/config.json")
+        prov = {k: v for k, v in (d.get("provider") or {}).items() if k not in OUR_PROVIDERS | {PREFIX}}
+        if lm.get("base_url") and lm.get("model"):
+            opts = {"baseURL": lm["base_url"].rstrip("/")}
+            if env:
+                opts["apiKey"] = "{env:" + env + "}"
+            prov[PREFIX] = {"npm": "@ai-sdk/openai-compatible", "name": lm.get("name") or "로컬 모델", "options": opts,
+                            "models": {lm["model"]: {"name": lm["model"].split("/")[-1]}}}
+            d["model"] = f"{PREFIX}/{lm['model']}"
+        elif str(d.get("model", "")).split("/")[0] in OUR_PROVIDERS | {PREFIX}:
+            d.pop("model", None)
+        if prov:
+            d["provider"] = prov
+        else:
+            d.pop("provider", None)
+        mcp = {k: v for k, v in (d.get("mcp") or {}).items() if not ours(k)}
+        for g in gates:
+            ent = {"type": "remote", "url": f"{base}/{g}/mcp", "enabled": True}
+            if env:
+                ent["headers"] = {"Authorization": "Bearer {env:" + env + "}"}
+            mcp[f"{PREFIX}-{g}"] = ent
+        if mcp:
+            d["mcp"] = mcp
+        else:
+            d.pop("mcp", None)
+        return d
+
+    def claude_mcp(d):
+        servers = {k: v for k, v in (d.get("mcpServers") or {}).items() if not ours(k)}
+        for g in gates:
+            ent = {"type": "http", "url": f"{base}/{g}/mcp"}
+            if env:
+                ent["headers"] = {"Authorization": "Bearer ${" + env + "}"}
+            servers[f"{PREFIX}-{g}"] = ent
+        if servers:
+            d["mcpServers"] = servers
+        else:
+            d.pop("mcpServers", None)
+        return d
+
+    changed = []
+    if "local" in CFG["agents"] and (lm.get("base_url") or (folder / "opencode.json").exists()):
+        if _merge_json_file(folder / "opencode.json", opencode):
+            changed.append("opencode.json")
+    if gates or (folder / ".mcp.json").exists():
+        if _merge_json_file(folder / ".mcp.json", claude_mcp):
+            changed.append(".mcp.json")
+    return changed
+
+
+def add_project(name, path, grade, purpose="", lang="ko"):
+    """이미 있는 폴더를 과제로 쓴다. 폴더의 파일은 고치지 않고, 없는 규칙 파일만 넣는다."""
+    folder = Path(str(path).strip().strip('"'))
+    if not str(path).strip() or not folder.is_dir():
+        raise ValueError(f"폴더가 없습니다: {folder}")
+    if grade not in ("공개", "비공개"):
+        raise ValueError(f"쓸 수 있는 모델은 {GRADE_KO['공개']} 또는 {GRADE_KO['비공개']} 가운데 하나입니다")
+    name = name.strip() or folder.name
+    known = next((p for p in load_projects() if Path(p["path"]).resolve() == folder.resolve()), None)
+    if not known:
+        lang = lay_template(folder, name, grade, purpose, only_missing=True, lang=folder_lang(folder, lang))
+    return register_project(name, str(folder), grade, lang)
+
+
+GRADE_KO = {"공개": CFG["labels"]["external_ok"], "비공개": CFG["labels"]["local_only"]}
+
+
+def local_only_error(what="쓸"):
+    lm = CFG["agents"].get("local") or {}
+    who = f"{lm.get('name', '로컬 모델')}({lm['note']})" if lm.get("note") else lm.get("name", "로컬 모델")
+    return f"'{GRADE_KO['비공개']}' 과제에서는 {who}만 {what} 수 있습니다"
+
+
+def register_project(name, path, grade, lang="ko"):
+    folder = Path(path.strip())
+    if not folder.is_dir():
+        raise ValueError(f"폴더가 없습니다: {folder}")
+    with PROJ_LOCK:
+        items = load_projects()
+        for p in items:
+            if Path(p["path"]).resolve() == folder.resolve():
+                if p.get("grade") != grade:   # 다른 설정으로 다시 넣으면 조용히 옛 설정을 쓰지 않고 알린다
+                    raise ValueError(f"이미 「{p['name']}」 과제로 등록된 폴더입니다. 이 과제는 '{GRADE_KO.get(p.get('grade'), p.get('grade'))}' 설정이라 "
+                                     f"'{GRADE_KO.get(grade, grade)}' 설정으로 다시 등록할 수 없습니다")
+                return p
+        p = {"id": uuid.uuid4().hex[:8], "name": name.strip() or folder.name, "path": str(folder), "grade": grade,
+             "created": now_iso(), **({"lang": "en"} if lang == "en" else {})}
+        items.append(p)
+        save_projects(items)
+    (folder / STATE / "chats").mkdir(parents=True, exist_ok=True)
+    return p
+
+
+ROLE_KO = {"main": "주 모델", "worker": "내부 작업", "review": "검토"}
+ROLE_BY_NAME = {"내부 작업": "worker", "내부작업": "worker", "worker": "worker", "검토": "review", "review": "review"}
+
+
+def project_roles(p):
+    """과제의 역할별 에이전트. 정하지 않은 역할은 기본값을 쓰고, 로컬 모델만 쓰는 과제는 밖으로 나가지 않는 모델만 쓴다."""
+    p = p or {}
+    roles = dict(CFG.get("roles") or {})
+    roles.update({k: v for k, v in (p.get("roles") or {}).items() if k in ROLE_KO and v in CFG["agents"]})
+    internal = next((k for k, v in CFG["agents"].items() if not v.get("external")), "local")
+    for k in ROLE_KO:
+        a = roles.get(k)
+        if a not in CFG["agents"] or (p.get("grade") == "비공개" and CFG["agents"][a].get("external")):
+            roles[k] = internal
+    return {k: roles[k] for k in ROLE_KO}
+
+
+def role_opts_of(p, role, agent_id):
+    """과제에서 이 역할에 고른 모델·추론 수준·모드. 역할을 맡은 에이전트가 바뀌었으면 쓰지 않는다."""
+    ro = ((p or {}).get("role_opts") or {}).get(role) or {}
+    return dict(ro.get("values") or {}) if ro.get("agent") == agent_id else {}
+
+
+def set_project_roles(pid, roles, opts=None):
+    roles = {k: v for k, v in (roles or {}).items() if k in ROLE_KO}
+    if any(v not in CFG["agents"] for v in roles.values()):
+        raise ValueError("알 수 없는 에이전트입니다")
+    with PROJ_LOCK:
+        items = load_projects()
+        p = next((x for x in items if x["id"] == pid), None)
+        if not p:
+            raise ValueError("과제를 찾지 못했습니다")
+        if p["grade"] == "비공개" and any(CFG["agents"][v].get("external") for v in roles.values()):
+            raise ValueError(local_only_error("역할을 맡을"))
+        p["roles"] = dict(p.get("roles") or {}, **roles)
+        cur = project_roles(p)
+        ro = p.setdefault("role_opts", {})
+        for k in roles:   # 역할을 다른 에이전트로 바꾸면 그 역할에 고른 설정은 버린다
+            if (ro.get(k) or {}).get("agent") != cur[k]:
+                ro.pop(k, None)
+        for k, vals in (opts or {}).items():
+            if k not in ROLE_KO or not isinstance(vals, dict):
+                continue
+            known = {o["id"]: [str(v["value"]) for v in o.get("options", [])] for o in load_agent_options().get(cur[k], [])}
+            ent = ro.get(k) if (ro.get(k) or {}).get("agent") == cur[k] else {"agent": cur[k], "values": {}}
+            for cid, val in vals.items():
+                if val in (None, ""):
+                    ent["values"].pop(cid, None)   # '기본'으로 돌린다
+                elif cid in known and str(val) not in known[cid]:
+                    raise ValueError("고를 수 없는 값입니다")
+                else:
+                    ent["values"][cid] = val
+            ro[k] = ent
+        save_projects(items)
+    return dict(p, roles=project_roles(p))
+
+
+def remember_refs(pid, refs):
+    """다음 새 채팅 창의 기본값으로 쓰도록 이 과제에서 마지막에 쓴 참고 폴더를 적어 둔다."""
+    with PROJ_LOCK:
+        items = load_projects()
+        p = next((x for x in items if x["id"] == pid), None)
+        if p is not None and p.get("last_refs") != refs:
+            p["last_refs"] = refs
+            save_projects(items)
+
+
+def rename_chat(chat_id, title):
+    c = CHATS.get(chat_id)
+    if not c:
+        raise ValueError("채팅을 찾지 못했습니다")
+    title = " ".join(str(title or "").split())[:60]
+    if not title:
+        raise ValueError("제목을 넣으세요")
+    c.title, c.custom_title = title, True
+    c.emit("renamed", title=title)
+    return c.info()
+
+
+def project_files(p):
+    folder = Path(p["path"])
+    def read(name):
+        f = folder / name
+        return f.read_text(encoding="utf-8", errors="replace") if f.exists() else ""
+    results = []
+    n = pnames(p)
+    rdir = folder / n["results"]
+    if rdir.is_dir():
+        for f in sorted(rdir.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True):
+            if f.is_file():
+                results.append({"name": f.name, "size": f.stat().st_size, "mtime": time.strftime("%m-%d %H:%M", time.localtime(f.stat().st_mtime))})
+    return {"worklog": read(n["worklog"]), "purpose": read(n["purpose"]), "talk": read(f"{STATE}/{n['talk']}"), "results": results}
+
+
+SKIP_DIRS = {STATE, ".kira", ".saia", ".git", "node_modules", "__pycache__", ".venv", ".claude", ".codex", ".gemini", ".opencode"}
+SKIP_FILES = {"작업기록.md", "worklog.md"}
+VIEW_TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".svg": "image/svg+xml",
+              ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+              ".pdf": "application/pdf", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
+              ".csv": "text/plain; charset=utf-8", ".json": "text/plain; charset=utf-8", ".py": "text/plain; charset=utf-8",
+              ".r": "text/plain; charset=utf-8", ".do": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8"}
+
+
+OFFICE_TYPES = {".pptx", ".ppt", ".hwpx", ".hwp", ".docx", ".doc", ".xlsx", ".xls"}   # 화면에서 미리 볼 수 없어 파일 열기로 보는 형식
+TEMPLATE_NAMES = ({f.name for t in (TEMPLATE, TEMPLATE_EN) if t.is_dir() for f in t.iterdir()} | {"opencode.json", ".mcp.json"}
+                  | {v for n in PROJECT_NAMES.values() for k, v in n.items() if k in ("purpose", "worklog")})   # 이 앱이 만드는 연결 설정도 뺀다
+
+
+def project_artifacts(p, limit=150):
+    """오른쪽 판에서 고를 수 있는 파일: 결과, 첨부, 그 밖에 만든 파일, 과제 기록."""
+    root = Path(p["path"])
+    groups = {"results": [], "attachments": [], "others": [], "records": []}
+    rule = {n.lower() for n in RULE_FILES}
+    n = pnames(p)
+
+    def item(f):
+        st = f.stat()
+        return {"path": f.relative_to(root).as_posix(), "name": f.name, "t": st.st_mtime, "size": st.st_size,
+                "when": time.strftime("%m-%d %H:%M", time.localtime(st.st_mtime))}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
+        rel = Path(dirpath).relative_to(root)
+        if len(rel.parts) > 3:
+            dirnames[:] = []
+            continue
+        for fn in filenames:
+            f = Path(dirpath) / fn
+            if (f.suffix.lower() not in VIEW_TYPES and f.suffix.lower() not in OFFICE_TYPES) or fn.startswith(("~$", ".")):
+                continue
+            if not rel.parts and (fn.lower() in rule or fn in SKIP_FILES or fn in TEMPLATE_NAMES):   # 과제 틀에서 온 설정 파일은 빼고 보인다
+                continue
+            key = "results" if rel.parts[:1] == (n["results"],) else "attachments" if rel.parts[:1] == (n["attachments"],) else "others"
+            groups[key].append(item(f))
+    for name, label in ((n["worklog"], "작업기록"), (n["purpose"], "목적"), (f"{STATE}/{n['talk']}", "대화기록")):
+        f = root / name
+        if f.is_file():
+            groups["records"].append(dict(item(f), name=label))
+    for k in ("results", "attachments", "others"):
+        groups[k] = sorted(groups[k], key=lambda x: -x["t"])[:limit]
+    return groups
+
+
+def changed_files(p, since, limit=20):
+    """과제 폴더에서 since 이후 만들거나 고친 파일(작업기록·이 앱 내부 파일 제외)."""
+    root = Path(p["path"])
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".")]
+        if len(Path(dirpath).relative_to(root).parts) > 4:
+            dirnames[:] = []
+            continue
+        for fn in filenames:
+            f = Path(dirpath) / fn
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            if dirpath == str(root) and (fn in TEMPLATE_NAMES or fn.lower() in {n.lower() for n in RULE_FILES}):
+                continue   # 과제 틀에서 온 규칙·설정 파일은 결과물이 아니다
+            if st.st_mtime >= since - 0.05 and fn not in SKIP_FILES and not fn.startswith("~$"):
+                out.append({"path": f.relative_to(root).as_posix(), "size": st.st_size, "t": st.st_mtime})
+    return sorted(out, key=lambda x: -x["t"])[:limit]
+
+
+def safe_path(p, rel):
+    folder = Path(p["path"]).resolve()
+    f = (folder / rel).resolve()
+    if folder not in f.parents and f != folder:
+        raise ValueError("과제 폴더 밖의 파일입니다")
+    return f
+
+
+# ------------------------------------------------------------------------------------------ 탐색기 창 앞으로
+def _user32():
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    H = wintypes.HWND
+    u.EnumWindows.argtypes = [ctypes.WINFUNCTYPE(wintypes.BOOL, H, wintypes.LPARAM), wintypes.LPARAM]
+    for fn, args, res in (("GetClassNameW", [H, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+                          ("GetWindowTextW", [H, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+                          ("IsWindowVisible", [H], wintypes.BOOL), ("IsIconic", [H], wintypes.BOOL),
+                          ("ShowWindow", [H, ctypes.c_int], wintypes.BOOL), ("BringWindowToTop", [H], wintypes.BOOL),
+                          ("SetForegroundWindow", [H], wintypes.BOOL), ("GetForegroundWindow", [], H),
+                          ("GetWindowThreadProcessId", [H, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD),
+                          ("AttachThreadInput", [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL], wintypes.BOOL),
+                          ("SwitchToThisWindow", [H, wintypes.BOOL], None)):
+        getattr(u, fn).argtypes, getattr(u, fn).restype = args, res
+    return u, ctypes, wintypes
+
+
+def explorer_windows():
+    """지금 떠 있는 탐색기 창 {창 번호: 제목}. Windows가 아니거나 실패하면 빈 사전."""
+    if not IS_WIN:
+        return {}
+    try:
+        u, ctypes, wintypes = _user32()
+        out = {}
+
+        def each(h, _):
+            buf = ctypes.create_unicode_buffer(256)
+            u.GetClassNameW(h, buf, 256)
+            if buf.value == "CabinetWClass" and u.IsWindowVisible(h):
+                u.GetWindowTextW(h, buf, 256)
+                out[h] = buf.value
+            return True
+        u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(each), 0)
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def front_explorer(before, name, wait=3.0):
+    """방금 연 탐색기 창을 앞으로 가져온다.
+    Windows는 사람이 마지막으로 누른 프로그램(브라우저)만 다른 창을 앞으로 띄울 수 있게 막아 두므로,
+    이 앱이 연 탐색기 창은 뒤에 열리고 작업 표시줄만 깜박인다. 그래서 이 앱이 지금 앞에 있는 창의 입력에
+    잠깐 붙어서(AttachThreadInput) 그 권한으로 탐색기 창을 앞으로 올린다."""
+    try:
+        u, ctypes, wintypes = _user32()
+        h, end = None, time.time() + wait
+        while time.time() < end and not h:   # 새로 생긴 창을 기다린다
+            time.sleep(0.15)
+            h = next((x for x in explorer_windows() if x not in before), None)
+        if not h:   # 이미 열려 있던 같은 폴더 창을 다시 쓴 경우
+            h = next((x for x, t in explorer_windows().items() if t == name), None)
+        if not h:
+            return
+        fg = u.GetForegroundWindow()
+        me = ctypes.windll.kernel32.GetCurrentThreadId()
+        other = u.GetWindowThreadProcessId(fg, None) if fg else 0
+        joined = bool(other and other != me and u.AttachThreadInput(me, other, True))
+        try:
+            if u.IsIconic(h):
+                u.ShowWindow(h, 9)   # 최소화되어 있으면 되돌린다
+            u.BringWindowToTop(h)
+            u.SetForegroundWindow(h)
+        finally:
+            if joined:
+                u.AttachThreadInput(me, other, False)
+        if u.GetForegroundWindow() != h:
+            u.SwitchToThisWindow(h, True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ------------------------------------------------------------------------------------------ 폴더 고르기 창
+PICK_LOCK = threading.Lock()
+PICK_TK = r"""
+import sys, tkinter as tk
+from tkinter import filedialog
+root = tk.Tk()
+root.withdraw()
+root.attributes("-topmost", True)
+root.update()
+p = filedialog.askdirectory(parent=root, initialdir=sys.argv[1] or None, title=sys.argv[2], mustexist=True)
+root.destroy()
+sys.stdout.buffer.write((p or "").encode("utf-8"))
+"""
+
+
+def pick_folder(initial="", title="폴더 선택"):
+    """이 PC의 폴더 고르기 창을 띄워 고른 경로를 돌려준다. 취소하면 빈 문자열."""
+    if os.environ.get("SAIA_FAKE_PICK") is not None:   # 시험용
+        return os.environ["SAIA_FAKE_PICK"]
+    start = Path(initial.strip()) if initial.strip() else Path(CFG["work_root"])
+    while not start.is_dir() and start.parent != start:
+        start = start.parent
+    start = str(start) if start.is_dir() else ""
+    if not PICK_LOCK.acquire(blocking=False):
+        raise ValueError("폴더 고르기 창이 이미 열려 있습니다")
+    try:
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        r = subprocess.run([sys.executable, "-c", PICK_TK, start, title], capture_output=True, env=env, timeout=900)
+        if r.returncode == 0:
+            out = r.stdout.decode("utf-8", "replace").strip()
+            return str(Path(out)) if out else ""
+        if not IS_WIN:
+            raise ValueError("폴더 고르기 창을 열지 못했습니다. 경로를 직접 넣어 주세요")
+        q = lambda s: s.replace("'", "''")
+        ps = ("Add-Type -AssemblyName System.Windows.Forms;"
+              "$f=New-Object System.Windows.Forms.Form -Property @{TopMost=$true;ShowInTaskbar=$false};"
+              "$d=New-Object System.Windows.Forms.FolderBrowserDialog;"
+              f"$d.Description='{q(title)}';$d.SelectedPath='{q(start)}';"
+              "if($d.ShowDialog($f) -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8;[Console]::Write($d.SelectedPath)}")
+        r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, timeout=900, creationflags=HIDE)
+        return r.stdout.decode("utf-8", "replace").strip()
+    except subprocess.TimeoutExpired:
+        return ""
+    finally:
+        PICK_LOCK.release()
+
+
+# ------------------------------------------------------------------------------------------ 이벤트
+class Bus:
+    def __init__(self):
+        self.subs = []
+        self.lock = threading.Lock()
+
+    def subscribe(self):
+        q = queue.Queue()
+        with self.lock:
+            self.subs.append(q)
+        return q
+
+    def unsubscribe(self, q):
+        with self.lock:
+            if q in self.subs:
+                self.subs.remove(q)
+
+    def emit(self, ev):
+        with self.lock:
+            for q in list(self.subs):
+                q.put(ev)
+
+
+BUS = Bus()
+
+
+# ------------------------------------------------------------------------------------------ ACP 연결
+class AcpError(Exception):
+    def __init__(self, msg, code=None):
+        super().__init__(msg)
+        self.code = code
+
+
+class Chat:
+    """채팅 하나 = 에이전트 프로세스 하나 + ACP 세션 하나."""
+
+    def __init__(self, project, agent_id, chat_id=None, log_file=None, title=None, events=None, role="main", parent=None):
+        self.id = chat_id or uuid.uuid4().hex[:8]
+        self.project = project
+        self.agent_id = agent_id
+        self.role = role if role in ROLE_KO else "main"   # 사람이 연 채팅은 메인, 메인이 연 채팅은 작업자(내부 작업·검토)
+        self.parent = parent       # 작업자 채팅을 연 메인 채팅의 ID
+        self.role_choices = {}     # 새 채팅 창에서 이 역할에 고른 모델·추론 수준·모드(처음 켤 때 쓴다)
+        self.team = None           # 이 메인의 역할 구성 {"roles": {...}, "role_opts": {...}}. 없으면 과제의 마지막 설정을 쓴다
+        self.refs = []             # 참고 폴더(읽기만 한다)
+        self.custom_title = False  # 사람이 정한 제목인지
+        spec = CFG["agents"][agent_id]
+        self.title = title or spec["name"]
+        self.status = "starting"
+        self.events = events or []
+        self.session_id = None
+        self.had_session = False   # 한 번이라도 대화가 열렸으면 이어서 켤 수 있다
+        self.resume_from = None    # 이어서 켤 때 불러올 세션 ID
+        self.context = ""          # 세션을 불러오지 못하면 다음 질문 앞에 붙일 이전 대화
+        self.loading = False
+        self.turn_meta = {}        # 지금 하는 일이 어디서 왔는지(사람, 사람의 전달, 다른 에이전트)
+        self.relay_count = 0       # 이번 사람 질문에서 다른 채팅에 맡긴 횟수
+        self.role_count = {}       # 이번 사람 질문에서 역할별 작업자에게 맡긴 횟수
+        self.fresh_note = ""       # 새 세션으로 다시 켤 때 화면에 남길 말
+        self.kind_of = {}          # 도구 호출 ID → 종류(파일을 고친 도구인지 가릴 때 쓴다)
+        self._ref_warned = set()
+        self.token = None          # 채팅 연결 도구의 열쇠
+        self.options = []          # 에이전트가 알려 준 설정(모델, 추론 수준, 모드)
+        self.choices = {}          # 이 채팅에서 사람이 고른 설정 값
+        self._opts_key = None
+        self.late_timer = None     # 차례가 끝난 뒤 이어지는 일이 멈췄는지 재는 시계
+        self.open_calls = set()    # 아직 끝나지 않은 도구 호출(답을 기다리는 get_reply 등)
+        self.bg_count = 0          # 에이전트가 하위 에이전트에 맡겨 두고 아직 끝나지 않은 일의 수(Claude의 백그라운드 작업 등)
+        self.bg_timer = None
+        self.last_update = 0.0
+        self.proc = None
+        self.next_id = 0
+        self.pending = {}
+        self.permissions = {}
+        self.wlock = threading.Lock()
+        self.elock = threading.Lock()
+        folder = Path(project["path"])
+        self.log_file = Path(log_file) if log_file else folder / STATE / "chats" / f"{time.strftime('%Y%m%d-%H%M%S')}_{agent_id}_{self.id}.jsonl"
+        self.log_file.parent.mkdir(parents=True, exist_ok=True)
+
+    # ---- 기록
+    def emit(self, kind, **data):
+        ev = {"chat": self.id, "project": self.project["id"], "kind": kind, "t": time.time(), **data}
+        if kind == "update":
+            self.last_active = ev["t"]   # 같은 과제의 다른 채팅이 함께 일했는지 가릴 때 쓴다
+        with self.elock:
+            self.events.append(ev)
+        try:
+            with open(self.log_file, "a", encoding="utf-8") as f:
+                f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        BUS.emit(ev)
+
+    def stderr_tail(self, n=3):
+        try:
+            lines = [l.strip() for l in Path(self.err_file).read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+            return " / ".join(lines[-n:])[-400:]
+        except (OSError, AttributeError):
+            return ""
+
+    def set_status(self, status, detail=""):
+        if self.status == "closed" and status != "closed":
+            return   # 닫은 채팅은 늦게 끝난 시작·응답 때문에 다시 살아나지 않는다
+        self.status = status
+        self.emit("status", status=status, detail=detail)
+
+    def name(self):
+        first = next((e for e in visible_events(self.events) if e.get("kind") == "user"), None)
+        lines = strip_head(first.get("text", "")).strip().splitlines() if first else []
+        return (lines[0] if lines else "")[:60]
+
+    def info(self):
+        return {"id": self.id, "project": self.project["id"], "agent": self.agent_id, "title": self.title, "status": self.status,
+                "name": self.name(), "t": self.events[-1].get("t", 0) if self.events else 0, "born": self.events[0].get("t", 0) if self.events else 0,
+                "role": self.role, "parent": self.parent,
+                "refs": self.refs, "custom_title": self.custom_title, "team": self.team_roles()}
+
+    def team_roles(self):
+        """이 채팅이 쓰는 역할 구성(작업자 채팅은 메인의 것)."""
+        owner = CHATS.get(self.parent) if self.parent else self
+        team = (owner.team if owner else None) or {}
+        return dict(project_roles(project_by_id(self.project["id"]) or self.project), **(team.get("roles") or {}))
+
+    def team_opts(self, role, agent_id):
+        owner = CHATS.get(self.parent) if self.parent else self
+        team = (owner.team if owner else None) or {}
+        ro = (team.get("role_opts") or {}).get(role)
+        if ro is not None:
+            return dict(ro) if team.get("roles", {}).get(role) == agent_id else {}
+        return role_opts_of(project_by_id(self.project["id"]) or self.project, role, agent_id)
+
+    def in_refs(self, path):
+        """path가 참고 폴더 안에 있으면 그 참고 폴더, 아니면 None."""
+        try:
+            f = Path(path)
+            f = (f if f.is_absolute() else Path(self.project["path"]) / f).resolve()   # 상대 경로는 과제 폴더 기준
+        except (OSError, ValueError):
+            return None
+        for r in self.refs:
+            rp = Path(r).resolve()
+            if f == rp or rp in f.parents:
+                return r
+        return None
+
+    def family(self):
+        """메인과 그 메인이 연 작업자 채팅은 한 식구다."""
+        return self.parent or self.id
+
+    def model_name(self):
+        for o in self.visible_options():
+            if o["category"] == "model":
+                hit = next((x for x in o["options"] if str(x["value"]) == str(o["value"])), None)
+                return hit["name"] if hit else str(o["value"] or "")
+        return "" if CFG["agents"][self.agent_id].get("external") else (CFG["local_model"].get("model") or "").split("/")[-1]
+
+    # ---- 프로세스
+    def new_session(self, cwd, servers):
+        for _ in range(3):
+            try:
+                return self.request("session/new", {"cwd": cwd, "mcpServers": servers}, timeout=180)
+            except AcpError as e:
+                text = str(e).lower()
+                if not self.auth_methods or not (e.code == -32000 or "auth" in text or "login" in text or "로그인" in text):
+                    raise
+                self.wait_login()
+        raise AcpError("로그인하지 못했습니다")
+
+    def wait_login(self):
+        """에이전트가 로그인을 요구하면 화면에 로그인 단추를 띄우고, 사람이 고르면 에이전트에게 로그인을 맡긴다."""
+        methods = [m for m in self.auth_methods   # API 키·사용량 과금·게이트웨이 로그인은 보이지 않는다
+                   if not re.search(r"api[-_ ]?key|api usage|console-login|gateway", f"{m.get('id')} {m.get('name')} {m.get('description', '')}", re.I)]
+        if not methods:
+            raise AcpError(f"이 에이전트는 API 키 로그인만 지원합니다. {APP} 밖에서 로그인해 두세요")
+        self.auth_ev, self.auth_choice = threading.Event(), None
+        self.set_status("auth")
+        names = {"claude-ai-login": ("Claude 구독 계정으로 로그인", "새 창이 열리고 브라우저에서 로그인합니다"),
+                 "claude-login": ("Claude로 로그인", "새 창이 열리고 그 창에서 로그인합니다")}
+        self.emit("auth_required", methods=[{"id": m["id"], "name": names.get(m["id"], (m.get("name") or m["id"],))[0],
+                                             "description": names.get(m["id"], (0, m.get("description", "")))[1]} for m in methods])
+        if not self.auth_ev.wait(900):
+            raise AcpError("로그인을 기다리다 시간이 지났습니다")
+        if not self.auth_choice:
+            raise AcpError("로그인을 취소했습니다")
+        self.set_status("starting")
+        method = next((m for m in methods if m["id"] == self.auth_choice), {})
+        if method.get("type") == "terminal":   # 에이전트 명령을 새 창에서 열어 로그인한다
+            self.emit("auth_progress", text="새 창에서 로그인을 진행합니다. 브라우저에서 로그인을 마치면 창이 닫히고 채팅이 이어서 켜집니다")
+            cmd = agent_command(self.agent_id)
+            if not cmd:
+                raise AcpError(f"{self.title} 실행 파일을 찾지 못했습니다")
+            proc = open_login_window(self.agent_id, cmd + [str(a) for a in method.get("args") or []], cwd=self.project["path"])
+            try:
+                proc.wait(900)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                raise AcpError("로그인을 기다리다 시간이 지났습니다") from None
+            if login_info(self.agent_id)["signed_in"] is False:
+                self.emit("auth_progress", text="로그인이 끝나지 않았습니다. 다시 골라 주십시오")
+                return
+        else:
+            self.emit("auth_progress", text="로그인을 시작했습니다. 브라우저 창이 열리면 로그인을 마치세요")
+            self.request("authenticate", {"methodId": self.auth_choice}, timeout=900)
+        self.emit("auth_done")
+
+    def choose_login(self, method):
+        if self.status != "auth" or not getattr(self, "auth_ev", None):
+            raise ValueError("지금은 로그인을 기다리고 있지 않습니다")
+        self.auth_choice = method
+        self.auth_ev.set()
+
+    def transcript(self, limit=30000, events=None):
+        """이전 대화(사용자 글과 에이전트 답)만 글로 묶는다. 다시 시도로 버린 시도는 넣지 않는다."""
+        parts, cur = [], []
+        def flush():
+            if "".join(cur).strip():
+                parts.append(f"{self.title}: " + "".join(cur).strip())
+            cur.clear()
+        for e in visible_events(self.events if events is None else events):
+            if e.get("kind") == "user":
+                flush()
+                parts.append("사용자: " + str(e.get("text", "")))
+            elif e.get("kind") == "update" and (e.get("update") or {}).get("sessionUpdate") == "agent_message_chunk":
+                c = (e["update"].get("content") or {})
+                if c.get("type") == "text":
+                    cur.append(c.get("text", ""))
+        flush()
+        return "\n\n".join(parts)[-limit:]
+
+    def start(self, resume=False):
+        cmd = agent_command(self.agent_id)
+        if not cmd:
+            raise AcpError(f"{self.title} 실행 파일을 찾지 못했습니다 ({CFG['agents'][self.agent_id]['cmd'][0]})")
+        if self.agent_id == "local":
+            if not CFG["local_model"].get("base_url") or not CFG["local_model"].get("model"):
+                raise AcpError("로컬 모델의 서버 주소와 모델 이름을 아직 넣지 않았습니다. 모델 상태 창의 '로컬 모델 설정'에서 넣으세요")
+            try:   # 과제 폴더의 opencode.json을 지금 설정에 맞춘다(서버 주소나 모델을 바꿨을 때)
+                changed = write_agent_configs(self.project["path"])
+                if changed:
+                    log(f"{self.project['name']}: 로컬 모델 연결 설정을 맞췄습니다 ({', '.join(changed)})")
+            except OSError as e:
+                log(f"로컬 모델 연결 설정을 쓰지 못했습니다: {e}")
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        self.err_file = LOG_DIR / f"{self.agent_id}_{self.id}.stderr.log"
+        err = open(self.err_file, "ab")
+        flags = 0x08000000 if IS_WIN else 0   # CREATE_NO_WINDOW
+        venv, made = project_venv(self.project)
+        self.proc = subprocess.Popen(launch_args(cmd), cwd=self.project["path"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=err, env=agent_env(self.agent_id, venv), creationflags=flags)
+        threading.Thread(target=self._reader, daemon=True).start()
+        client_caps = {"fs": {"readTextFile": True, "writeTextFile": True}, "terminal": False}
+        if CFG["agents"][self.agent_id].get("login") == "terminal":
+            client_caps["auth"] = {"terminal": True}   # 로그인 명령을 이 앱이 새 창에서 대신 열어 준다
+        res = self.request("initialize", {"protocolVersion": 1, "clientCapabilities": client_caps,
+                                          "clientInfo": {"name": APP, "version": "1.0"}}, timeout=120)
+        caps = (res or {}).get("agentCapabilities", {}) or {}
+        self.auth_methods = [m for m in ((res or {}).get("authMethods") or []) if isinstance(m, dict) and m.get("id")]
+        self.prompt_caps = caps.get("promptCapabilities") or {}
+        mcp_http = bool((caps.get("mcpCapabilities") or {}).get("http"))
+        gates = gate_servers()
+        servers = gates + [chat_server_entry(self)]
+        if not mcp_http:   # http 연결을 지원하지 않는 에이전트(예: Gemini)는 표준 입출력 다리로 붙인다
+            servers = [stdio_bridge(s) for s in servers]
+        cwd = str(Path(self.project["path"]).resolve())
+        self.cwd, self.servers, self.gate_count, self.venv = cwd, servers, len(gates), str(venv or "")
+        fresh, self.fresh = getattr(self, "fresh", False), False   # 다시 시도: 세션을 불러오지 않고 새로 시작한다
+        note = ""
+        if resume and self.resume_from and caps.get("loadSession") and not fresh:
+            try:
+                migrate_session(self.agent_id, self.resume_from)
+            except OSError as e:
+                log(f"[{self.id}] 세션 기록 옮기기 실패: {e}")
+            self.loading = True   # 불러오는 동안 에이전트가 다시 보내는 지난 대화는 화면에 다시 쌓지 않는다
+            try:
+                res = self.request("session/load", {"sessionId": self.resume_from, "cwd": cwd, "mcpServers": servers}, timeout=180)
+                self.session_id = self.resume_from
+                self._read_options(res)
+                note = "이전 대화를 이어서 다시 켰습니다"
+            except AcpError as e:
+                log(f"[{self.id}] 세션 불러오기 실패: {e}")
+            finally:
+                self.loading = False
+        if not self.session_id:
+            res = self.new_session(cwd, servers)
+            self.session_id = res["sessionId"]
+            self._read_options(res)
+            if fresh:
+                note = self.fresh_note or ("이 질문부터 새로 시작했습니다" + (". 앞의 대화는 글로 넘깁니다" if self.context else ""))
+                self.fresh_note = ""
+            elif resume:
+                self.context = self.transcript()
+                note = "새로 켰습니다. 이전 대화는 다음 질문과 함께 넘깁니다" if self.context else "새로 켰습니다"
+        self.had_session = True
+        self._apply_choices(new_chat=not resume)
+        if made:
+            note = (note + " · " if note else "") + "이 과제의 파이썬 가상환경을 만들었습니다"
+        self.emit("ready", gates=len(gates), chat_tool=True, session=self.session_id, note=note, venv=str(venv or ""), retry=fresh,
+                  detail="" if mcp_http else "표준 입출력 다리로 연결")
+        self.set_status("idle")
+
+    def _send(self, obj):
+        data = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+        with self.wlock:
+            if not self.proc or self.proc.poll() is not None:
+                raise AcpError("에이전트 프로세스가 종료되었습니다")
+            self.proc.stdin.write(data)
+            self.proc.stdin.flush()
+
+    def request(self, method, params, timeout=None):
+        with self.wlock:
+            self.next_id += 1
+            rid = self.next_id
+        box = {"ev": threading.Event()}
+        self.pending[rid] = box
+        try:
+            self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        except AcpError:
+            self.pending.pop(rid, None)
+            raise
+        if not box["ev"].wait(timeout):
+            self.pending.pop(rid, None)
+            raise AcpError(f"{method} 응답 없음")
+        if "error" in box:
+            e = box["error"]
+            raise AcpError(f"{method} 오류: {e.get('message', e)}", code=e.get("code") if isinstance(e, dict) else None)
+        return box.get("result")
+
+    def notify(self, method, params):
+        self._send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    def respond(self, rid, result=None, error=None):
+        msg = {"jsonrpc": "2.0", "id": rid}
+        if error:
+            msg["error"] = error
+        else:
+            msg["result"] = result
+        self._send(msg)
+
+    def _reader(self):
+        out = self.proc.stdout
+        while True:
+            line = out.readline()
+            if not line:
+                break
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line.decode("utf-8", "replace"))
+            except json.JSONDecodeError:
+                continue
+            try:
+                self._dispatch(msg)
+            except Exception as e:  # noqa: BLE001
+                log(f"[{self.id}] 처리 오류: {e}")
+        code = self.proc.poll()
+        for box in list(self.pending.values()):
+            box["error"] = {"message": "에이전트 프로세스가 종료되었습니다"}
+            box["ev"].set()
+        if self.status not in ("closed", "starting", "suspended"):   # 시작 중 실패는 시작한 쪽이 알린다
+            if self.had_session:
+                self.set_status("suspended", f"종료 코드 {code}")
+            else:
+                self.set_status("exited", f"종료 코드 {code}")
+
+    def _dispatch(self, msg):
+        if "method" not in msg:
+            box = self.pending.pop(msg.get("id"), None)
+            if box is not None:
+                if "error" in msg:
+                    box["error"] = msg["error"]
+                else:
+                    box["result"] = msg.get("result")
+                box["ev"].set()
+            return
+        method, params, rid = msg["method"], msg.get("params") or {}, msg.get("id")
+        if method == "session/update":
+            u = params.get("update", {}) or {}
+            if u.get("sessionUpdate") == "usage_update" and isinstance((u.get("_meta") or {}).get("_claude/rateLimit"), dict):
+                note_usage(self.agent_id, claude_windows(u["_meta"]["_claude/rateLimit"]))   # 계정 사용량은 모델 상태 창에 보인다
+            if u.get("sessionUpdate") == "config_option_update":
+                self._read_options({"configOptions": u.get("configOptions")})
+            elif u.get("sessionUpdate") == "current_mode_update":
+                for o in self.options:
+                    if o.get("_via") == "set_mode":
+                        o["currentValue"] = u.get("currentModeId")
+                self.emit_options()
+            if not self.loading:
+                if u.get("sessionUpdate") in ("tool_call", "tool_call_update") and u.get("toolCallId"):
+                    tid = u["toolCallId"]
+                    if u.get("kind"):
+                        self.kind_of[tid] = u["kind"]
+                    if u.get("status") in ("pending", "in_progress"):
+                        self.open_calls.add(tid)
+                    elif u.get("status") in ("completed", "failed"):
+                        self.open_calls.discard(tid)
+                        if u["status"] == "completed" and BG_RE.search(tool_text(u)):   # 도구가 일을 하위 에이전트에 넘기고 끝났다
+                            self.bg_count += 1
+                    if self.kind_of.get(tid) in ("edit", "delete", "move"):   # 위치는 나중 소식에 따로 오기도 한다(Claude)
+                        for loc in u.get("locations") or []:
+                            if isinstance(loc, dict) and loc.get("path"):
+                                note_touch(self, loc["path"])
+                                if self.in_refs(loc["path"]) and (tid, loc["path"]) not in self._ref_warned:
+                                    self._ref_warned.add((tid, loc["path"]))
+                                    (CHATS.get(self.family()) or self).emit("ref_touch", path=loc["path"], by=self.title)
+                self.emit("update", update=u)
+                late = u.get("sessionUpdate") in LATE_KINDS and not str(u.get("toolCallId", "")).startswith("mcp_startup")
+                if late:
+                    self.last_update = time.time()
+                if late and self.status in ("idle", "background"):
+                    self._late_work()
+                elif late and self.late_timer:
+                    self._late_quiet()
+        elif method == "session/request_permission":
+            self._permission(rid, params)
+        elif method == "fs/read_text_file":
+            self._fs_read(rid, params)
+        elif method == "fs/write_text_file":
+            self._fs_write(rid, params)
+        elif rid is not None:
+            self.respond(rid, error={"code": -32601, "message": f"지원하지 않는 요청: {method}"})
+
+    def _fs_read(self, rid, params):
+        try:
+            f = Path(params["path"]).resolve() if self.in_refs(params["path"]) else safe_path(self.project, params["path"])
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+            start = max(int(params.get("line") or 1) - 1, 0)
+            limit = params.get("limit")
+            text = "".join(lines[start:start + int(limit)] if limit else lines[start:])
+            self.respond(rid, {"content": text})
+        except Exception as e:  # noqa: BLE001
+            self.respond(rid, error={"code": -32000, "message": str(e)})
+
+    def _fs_write(self, rid, params):
+        try:
+            f = safe_path(self.project, params["path"])
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(params.get("content", ""), encoding="utf-8")
+            self.emit("file", path=str(f.relative_to(Path(self.project["path"]).resolve())))
+            note_touch(self, str(f))
+            self.respond(rid, None)
+        except Exception as e:  # noqa: BLE001
+            self.respond(rid, error={"code": -32000, "message": str(e)})
+
+    def _permission(self, rid, params):
+        pid = uuid.uuid4().hex[:6]
+        tool = params.get("toolCall") or {}
+        paths = [l.get("path", "") for l in (tool.get("locations") or [])]
+        rule = any(Path(x).name.lower() in RULE_FILES for x in paths if x)
+        options = params.get("options") or []
+        kind = tool.get("kind") or self.kind_of.get(tool.get("toolCallId"), "")
+        hit = next((self.in_refs(x) for x in paths if x and self.in_refs(x)), None)
+        if hit and kind in ("edit", "delete", "move"):   # 참고 폴더는 읽기만 한다
+            rej = next((o for o in options if o.get("kind") == "reject_once"), None) or next((o for o in options if str(o.get("kind", "")).startswith("reject")), None)
+            self.respond(rid, {"outcome": {"outcome": "selected", "optionId": rej["optionId"]} if rej else {"outcome": "cancelled"}})
+            self.emit("ref_block", path=next(x for x in paths if x and self.in_refs(x)))
+            return
+        if rule:   # 규칙 파일은 매번 사람이 본다: '항상 허용'을 보여 주지 않는다
+            options = [o for o in options if o.get("kind") != "allow_always"]
+        self.permissions[pid] = rid
+        self.set_status("waiting")
+        self.emit("permission", pid=pid, tool=tool, options=options, rule=rule)
+
+    # ---- 차례가 끝난 뒤에도 이어지는 일(예: Claude Code가 뒤에서 돌린 검증)
+    def _late_work(self):
+        """에이전트가 차례를 마쳤다고 알린 뒤에도 글이나 도구가 이어지면 '일하는 중'으로 돌려놓는다."""
+        if self.status == "background":   # 하위 에이전트의 일 하나가 끝나 에이전트가 이어서 일한다
+            self.bg_count = max(0, self.bg_count - 1)
+        self.set_status("working", "작업을 이어서 하는 중")
+        self.emit("late_start")
+        self._late_quiet()
+
+    def _late_quiet(self):
+        wait = float(CFG.get("late_quiet_seconds", 15))
+        if self.late_timer:
+            self.late_timer.cancel()
+        self.late_timer = threading.Timer(wait, self._late_done)
+        self.late_timer.daemon = True
+        self.late_timer.start()
+
+    def _late_done(self):
+        self.late_timer = None
+        if self.open_calls and time.time() - self.last_update < float(CFG.get("late_open_max", 600)):
+            self._late_quiet()   # 끝나지 않은 도구(답을 기다리는 get_reply 등)가 있으면 아직 일하는 중이다
+            return
+        if self.status == "working" and not self.permissions:
+            self.open_calls.clear()
+            self.emit("turn_end", stop="late")
+            self.settle()
+
+    def settle(self):
+        """차례가 끝났을 때: 하위 에이전트에 맡긴 일이 남아 있으면 '하위 에이전트 작업 중', 없으면 대기."""
+        if self.status in ("closed", "suspended", "exited"):
+            return
+        if self.bg_count > 0:
+            self.set_status("background", "하위 에이전트가 작업하고 있습니다. 끝나면 이어서 답합니다")
+            if self.bg_timer:
+                self.bg_timer.cancel()
+            self.bg_timer = threading.Timer(float(CFG.get("background_max", 1800)), self._bg_expire)
+            self.bg_timer.daemon = True
+            self.bg_timer.start()
+        else:
+            self.set_status("idle")
+
+    def _bg_expire(self):
+        self.bg_timer = None
+        if self.status == "background":
+            self.bg_count = 0
+            self.set_status("idle", f"하위 에이전트 작업이 {int(float(CFG.get('background_max', 1800)) // 60)}분 넘게 끝나지 않아 대기로 바꿨습니다")
+
+    # ---- 모델·추론 수준·모드
+    def _read_options(self, res):
+        res = res or {}
+        if isinstance(res.get("configOptions"), list):
+            new = [o for o in res["configOptions"] if isinstance(o, dict) and o.get("id")]
+            if not new:
+                return
+            old = {o["id"]: o for o in self.options if not o.get("_via")}
+            for o in new:   # 일부만 알려 주는 에이전트도 있어 id별로 합친다
+                old[o["id"]] = o
+            self.options = list(old.values())
+        elif res.get("models") or res.get("modes"):   # 예전 방식(models·modes)만 주는 에이전트
+            opts = []
+            m = res.get("models") or {}
+            if m.get("availableModels"):
+                opts.append({"id": "__model", "name": "Model", "category": "model", "type": "select", "_via": "set_model",
+                             "currentValue": m.get("currentModelId"),
+                             "options": [{"value": x.get("modelId"), "name": x.get("name") or x.get("modelId")} for x in m["availableModels"]]})
+            md = res.get("modes") or {}
+            if md.get("availableModes"):
+                opts.append({"id": "__mode", "name": "Mode", "category": "mode", "type": "select", "_via": "set_mode",
+                             "currentValue": md.get("currentModeId"),
+                             "options": [{"value": x.get("id"), "name": x.get("name") or x.get("id")} for x in md["availableModes"]]})
+            self.options = opts
+        else:
+            return
+        self.emit_options()
+
+    @staticmethod
+    def _category(o):
+        cat = o.get("category")
+        if cat:
+            return cat
+        key = str(o.get("id", "")).lower()
+        if "model" in key:
+            return "model"
+        if any(k in key for k in ("effort", "thought", "reason", "think")):
+            return "thought_level"
+        return "mode" if "mode" in key else ""
+
+    @staticmethod
+    def _values(o):
+        out = []
+        for x in o.get("options") or []:
+            if isinstance(x, dict) and isinstance(x.get("options"), list):   # 묶음
+                out += [dict(y, group=x.get("name") or x.get("group")) for y in x["options"] if isinstance(y, dict)]
+            elif isinstance(x, dict):
+                out.append(x)
+        return [{"value": x.get("value"), "name": x.get("name") or x.get("value"), "group": x.get("group")} for x in out]
+
+    def visible_options(self):
+        internal = not CFG["agents"][self.agent_id].get("external")
+        out = []
+        for o in self.options:
+            cat = self._category(o)
+            if o.get("type", "select") != "select" or cat not in ("model", "model_config", "thought_level", "mode"):
+                continue
+            if internal and cat in ("model", "model_config"):   # 로컬 모델은 서버 설정을 그대로 쓴다
+                continue
+            out.append({"id": o["id"], "name": o.get("name") or o["id"], "category": cat,
+                        "value": self.choices.get(o["id"], o.get("currentValue")), "options": self._values(o)})
+        return out
+
+    def emit_options(self, force=False):
+        if not self.options:   # 에이전트가 설정을 아직 알려 주지 않았으면 화면의 마지막 설정을 그대로 둔다
+            return
+        vis = self.visible_options()
+        key = json.dumps(vis, ensure_ascii=False, sort_keys=True)
+        if force or key != self._opts_key:
+            self._opts_key = key
+            self.emit("options", options=vis)
+            try:
+                save_agent_options(self.agent_id, vis)
+            except OSError:
+                pass
+
+    def _apply(self, o, value):
+        via = o.get("_via")
+        if via == "set_model":
+            self.request("session/set_model", {"sessionId": self.session_id, "modelId": value}, timeout=30)
+            o["currentValue"] = value
+        elif via == "set_mode":
+            self.request("session/set_mode", {"sessionId": self.session_id, "modeId": value}, timeout=30)
+            o["currentValue"] = value
+        else:
+            res = self.request("session/set_config_option", {"sessionId": self.session_id, "configId": o["id"], "value": value}, timeout=30)
+            if isinstance((res or {}).get("configOptions"), list):
+                self.options = [x for x in res["configOptions"] if isinstance(x, dict) and x.get("id")]
+            else:
+                o["currentValue"] = value
+
+    def _apply_choices(self, new_chat=False):
+        wanted = {}
+        if new_chat:   # 새 채팅은 이 에이전트에서 마지막으로 고른 모델·추론 수준으로 시작하고, 과제의 역할 설정이 있으면 그것을 먼저 쓴다
+            wanted.update(load_choices().get(self.agent_id, {}))
+            wanted.update(self.role_choices)
+        wanted.update(self.choices)
+        if not self.options:   # 세션을 불러올 때 설정을 알려 주지 않는 에이전트: 쓰던 값을 바로 보내 본다
+            for cid, val in wanted.items():
+                via = {"__model": "set_model", "__mode": "set_mode"}.get(cid)
+                try:
+                    self._apply({"id": cid, "_via": via}, val)
+                except AcpError as e:
+                    log(f"[{self.id}] 설정 {cid}={val} 적용 실패: {e}")
+        for cid, val in wanted.items():
+            o = next((x for x in self.options if x["id"] == cid), None)
+            if not o or o.get("currentValue") == val or val not in [v["value"] for v in self._values(o)]:
+                continue
+            try:
+                self._apply(o, val)
+            except AcpError as e:
+                log(f"[{self.id}] 설정 {cid}={val} 적용 실패: {e}")
+        self.choices = {}
+        self.emit_options()
+
+    def current_values(self):
+        return {o["id"]: o.get("currentValue") for o in self.options if o.get("id") and o.get("currentValue") is not None}
+
+    def set_option(self, config_id, value):
+        live = self.session_id and self.proc and self.proc.poll() is None and self.status in ("idle", "working", "waiting", "background")
+        o = next((x for x in self.options if x["id"] == config_id), None)
+        cat = self._category(o) if o else ""
+        if o and value not in [v["value"] for v in self._values(o)]:
+            raise ValueError("고를 수 없는 값입니다")
+        self.emit("option_set", config=config_id, value=value)
+        if cat in ("model", "model_config", "thought_level"):
+            save_choice(self.agent_id, config_id, value)
+        if live and o:
+            self._apply(o, value)
+            self.emit_options()
+            return
+        self.choices[config_id] = value   # 꺼져 있으면 다음에 켤 때 적용
+        last = next((e["options"] for e in reversed(self.events) if e.get("kind") == "options"), [])
+        vis = [dict(x, value=value) if x["id"] == config_id else x for x in last]
+        self._opts_key = None
+        self.emit("options", options=vis)
+
+    def answer_permission(self, pid, option_id):
+        rid = self.permissions.pop(pid, None)
+        if rid is None:
+            raise ValueError("이미 답한 요청입니다")
+        outcome = {"outcome": "cancelled"} if not option_id else {"outcome": "selected", "optionId": option_id}
+        self.respond(rid, {"outcome": outcome})
+        self.emit("permission_answer", pid=pid, option=option_id or "cancelled")
+        self.set_status("working")
+
+    # ---- 대화
+    def attach_blocks(self, files):
+        """붙인 파일을 에이전트에게 넘길 내용으로 바꾼다. 그림은 그림으로(지원할 때), 나머지는 파일 위치로 넘긴다."""
+        blocks = []
+        for rel in files or []:
+            f = safe_path(self.project, rel)
+            if not f.is_file():
+                continue
+            mime = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            if mime.startswith("image/") and (getattr(self, "prompt_caps", {}) or {}).get("image") and f.stat().st_size <= 8 * 1024 * 1024:
+                blocks.append({"type": "image", "mimeType": mime, "data": base64.b64encode(f.read_bytes()).decode("ascii")})
+            blocks.append({"type": "resource_link", "uri": f.resolve().as_uri(), "name": f.name, "mimeType": mime, "size": f.stat().st_size})
+        return blocks
+
+    def prompt(self, text, meta=None):
+        if self.status in ("working", "waiting"):
+            raise ValueError("에이전트가 아직 일하는 중입니다")
+        resume = self.status == "suspended"
+        if not resume and (not self.session_id or self.status in ("starting", "exited", "closed")):
+            raise ValueError("에이전트가 준비되지 않았습니다")
+        if self.late_timer:
+            self.late_timer.cancel()
+            self.late_timer = None
+        self.turn_meta = meta or {}
+        msg_id = self.turn_meta.get("msg_id")
+        if not self.turn_meta.get("by_agent"):
+            self.relay_count = 0
+            self.role_count = {}
+        self.emit("user", text=text, meta=meta or {})
+        start_at = len(self.events)
+        t0 = time.time()
+        self.set_status("starting" if resume else "working")
+
+        def turn_text():
+            """맡긴 일의 답으로 돌려줄 글: 마지막 도구 사용 뒤에 쓴 글(최종 답). 없으면 이번 차례의 글 전체."""
+            whole, tail = [], []
+            for e in self.events[start_at:]:
+                u = e.get("update") or {}
+                if e.get("kind") != "update":
+                    continue
+                if u.get("sessionUpdate") == "tool_call":
+                    tail = []
+                elif u.get("sessionUpdate") == "agent_message_chunk":
+                    s = (u.get("content") or {}).get("text", "")
+                    whole.append(s)
+                    tail.append(s)
+            return "".join(tail).strip() or "".join(whole).strip()
+
+        def run():
+            try:
+                if resume:   # 꺼진 채팅: 에이전트를 다시 켜고 이전 대화를 이어 간다
+                    self.proc, self.session_id, self.pending = None, None, {}
+                    self.start(resume=True)
+                    self.set_status("working")
+                body = text
+                if self.context:
+                    body = ("[이전 대화]\n이 채팅에서 앞서 나눈 대화다. 이어서 답한다.\n\n" + self.context + "\n[이전 대화 끝]\n\n" + text)
+                    self.context = ""
+                files = (meta or {}).get("files") or []
+                if files:   # 어떤 에이전트든 알아보도록 글에도 파일 위치를 적는다
+                    body += "\n\n[붙인 파일]\n" + "\n".join(f"- {x}" for x in files)
+                res = self.request("session/prompt", {"sessionId": self.session_id,
+                                                      "prompt": [{"type": "text", "text": body}] + self.attach_blocks(files)})
+                stop = (res or {}).get("stopReason", "end_turn")
+                self.open_calls.clear()
+                self.emit("turn_end", stop=stop)
+                files = self.own_files(changed_files(self.project, t0), start_at, t0)
+                if files:
+                    self.emit("artifacts", files=files)
+                self.settle()
+                relay_done(self, msg_id, turn_text() or f"(답 없이 끝남: {stop})")   # 쉬는 상태가 된 뒤에 답을 돌려준다
+            except Exception as e:  # noqa: BLE001
+                self.emit("error", text=str(e) if not resume or self.session_id else f"다시 켜지 못했습니다: {e}")
+                if self.status not in ("closed", "exited", "suspended"):
+                    self.set_status("idle" if self.proc and self.proc.poll() is None else ("suspended" if self.had_session else "exited"))
+                relay_done(self, msg_id, f"{self.title} 채팅이 일을 마치지 못했습니다: {e}", ok=False)
+        threading.Thread(target=run, daemon=True).start()
+
+    def retry(self, at, text=None, files=None):
+        """at번째 사람 글부터 다시 한다. 그 뒤의 대화는 화면에서 접어 두고, 에이전트는 새 세션에서 앞의 대화만 글로 받아 다시 답한다."""
+        if self.status in ("working", "waiting", "starting", "auth"):
+            raise ValueError("에이전트가 일하는 중입니다. 끝난 뒤에 다시 시도하세요")
+        if self.status in ("closed", "exited"):
+            raise ValueError("이 채팅은 멈췄습니다. 새 채팅을 여세요")
+        vis = visible_events(self.events)
+        users = [i for i, e in enumerate(vis) if e.get("kind") == "user"]
+        try:
+            at = int(at)
+        except (TypeError, ValueError):
+            raise ValueError("그런 글이 없습니다") from None
+        if not 0 <= at < len(users):
+            raise ValueError("그런 글이 없습니다")
+        orig = vis[users[at]]
+        meta = orig.get("meta") or {}
+        if meta.get("from"):
+            raise ValueError("다른 채팅에서 넘어온 글은 다시 시도할 수 없습니다")
+        text = orig.get("text", "") if text is None else str(text)
+        if not text.strip():
+            raise ValueError("보낼 글이 비어 있습니다")
+        files = (meta.get("files") or []) if files is None else list(files)
+        ctx = self.transcript(events=vis[:users[at]])
+        self.emit("branch", at=at)
+        nmeta = {"files": files} if files else {}
+        if self.status == "suspended" or not self.proc or self.proc.poll() is not None:
+            self.fresh, self.context = True, ctx
+            self.prompt(text, nmeta)
+            return
+        self.set_status("starting")
+
+        def run():
+            try:
+                keep = self.current_values()
+                res = self.new_session(self.cwd, self.servers)
+                self.session_id = res["sessionId"]
+                self._read_options(res)
+                self.choices = dict(keep, **self.choices)   # 새 세션도 쓰던 모델·추론 수준·모드로 시작한다
+                self._apply_choices(new_chat=False)
+                self.context = ctx
+                self.emit("ready", gates=self.gate_count, chat_tool=True, session=self.session_id, venv=self.venv, retry=True,
+                          note="이 질문부터 새로 시작했습니다" + (". 앞의 대화는 글로 넘깁니다" if ctx else ""))
+                self.set_status("idle")
+                self.prompt(text, nmeta)
+            except Exception as e:  # noqa: BLE001
+                self.emit("error", text=f"다시 시도하지 못했습니다: {e}")
+                if self.status not in ("closed", "exited", "suspended"):
+                    self.set_status("idle")
+        threading.Thread(target=run, daemon=True).start()
+
+    def reset_session(self, note):
+        """앞의 대화를 넘기지 않고 같은 채팅에서 새 세션을 연다(검토를 맡길 때마다 앞의 검토를 잊게 한다)."""
+        if not any(e.get("kind") == "user" for e in self.events):
+            return   # 아직 일을 받은 적이 없으면 이미 새 세션이다
+        self.context = ""
+        if self.status == "suspended" or not self.proc or self.proc.poll() is not None:
+            self.fresh, self.fresh_note = True, note   # 꺼져 있으면 다시 켤 때 새 세션으로 연다
+            return
+        keep = self.current_values()
+        res = self.new_session(self.cwd, self.servers)
+        self.session_id = res["sessionId"]
+        self._read_options(res)
+        self.choices = dict(keep, **self.choices)   # 새 세션도 쓰던 모델·추론 수준·모드로 시작한다
+        self._apply_choices(new_chat=False)
+        self.emit("ready", gates=self.gate_count, chat_tool=True, session=self.session_id, venv=self.venv, note=note)
+
+    def own_files(self, files, start_at, t0):
+        """같은 과제의 다른 채팅이 이번 차례 동안 함께 일했으면, 이 채팅이 다룬 파일(도구 입력과 답에 이름이 나온 파일)만 남긴다."""
+        others = [c for c in CHATS.values() if c is not self and c.project["id"] == self.project["id"]
+                  and getattr(c, "last_active", 0) >= t0]
+        if not others or not files:
+            return files
+        bits = []
+        for e in self.events[start_at:]:
+            u = e.get("update") or {}
+            if e.get("kind") != "update":
+                continue
+            if u.get("sessionUpdate") in ("tool_call", "tool_call_update"):   # 도구의 출력(목록 등)은 보지 않는다
+                bits.append(json.dumps([u.get("title"), u.get("rawInput"), u.get("locations")], ensure_ascii=False))
+            elif u.get("sessionUpdate") == "agent_message_chunk":
+                bits.append((u.get("content") or {}).get("text", ""))
+        text = "".join(bits).replace("\\\\", "/").replace("\\", "/")
+        return [f for f in files if Path(f["path"]).name in text or f["path"] in text]
+
+    def cancel(self):
+        self.bg_count = 0
+        if self.status == "background":
+            self.set_status("idle")
+        for mid, m in list(RELAY.items()):
+            if m["from"] != self.id or m["status"] != "pending":
+                continue
+            d = CHATS.get(m["to"])
+            if d and d.status in ("working", "waiting"):   # 이미 받아서 일하는 작업자는 멈춘다
+                d.cancel()
+            else:   # 켜는 중이거나 로그인을 기다려 아직 넘기지 않은 일은 맡긴 일 자체를 취소한다
+                if d and d.status == "background":
+                    d.cancel()
+                relay_done(d or self, mid, "사람이 멈춰서 맡긴 일을 취소했습니다", ok=False)
+        for pid in list(self.permissions):
+            try:
+                self.answer_permission(pid, None)
+            except Exception:  # noqa: BLE001
+                pass
+        if self.session_id:
+            self.notify("session/cancel", {"sessionId": self.session_id})
+
+    def close(self):
+        for c in list(CHATS.values()):   # 메인을 닫으면 그 메인이 연 작업자 채팅도 닫는다
+            if c.parent == self.id and c.status != "closed":
+                c.close()
+        TOKENS.pop(self.token, None)
+        if getattr(self, "auth_ev", None):   # 로그인을 기다리던 중이면 기다림을 끝낸다
+            self.auth_choice = None
+            self.auth_ev.set()
+        self.status = "closed"
+        self.emit("status", status="closed", detail="")
+        self.stop()
+
+    def stop(self):
+        """프로세스만 끈다(이 앱을 끌 때). 기록에 '닫힘'을 남기지 않으므로 다음에 켜면 다시 나타난다."""
+        if self.proc and self.proc.poll() is None:
+            try:
+                if IS_WIN:
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], capture_output=True, creationflags=HIDE)
+                else:
+                    self.proc.terminate()
+            except OSError:
+                pass
+
+
+CHATS = {}
+
+
+def visible_events(events):
+    """다시 시도(branch)로 버린 앞의 시도를 빼고, 지금 이어지는 대화만 남긴다. 화면(index.html)의 규칙과 같다."""
+    vis = []
+    for e in events:
+        if e.get("kind") == "branch":
+            n, pos = -1, len(vis)
+            for i, x in enumerate(vis):
+                if x.get("kind") == "user":
+                    n += 1
+                    if n == e.get("at"):
+                        pos = i
+                        break
+            vis = vis[:pos]
+            continue
+        vis.append(e)
+    return vis
+
+
+def read_log(f):
+    try:
+        lines = Path(f).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    evs = []
+    for l in lines:   # 끄는 순간 반쯤 써진 줄이 있어도 나머지는 살린다
+        try:
+            evs.append(json.loads(l)) if l.strip() else None
+        except json.JSONDecodeError:
+            pass
+    return evs
+
+
+def chat_from_log(p, f, evs):
+    """채팅 기록 파일로 꺼진 채팅을 만든다. 되살릴 수 없으면 None."""
+    ready = [e for e in evs if e.get("kind") == "ready"]
+    if not evs or not ready:
+        return None
+    opened = next((e for e in evs if e.get("kind") == "opened"), {})
+    agent = canon(opened.get("agent") or f.stem.split("_")[1])
+    if agent not in CFG["agents"] or (p["grade"] == "비공개" and CFG["agents"][agent].get("external")):
+        return None
+    c = Chat(p, agent, chat_id=evs[0].get("chat") or f.stem.rsplit("_", 1)[-1], log_file=f,
+             title=opened.get("title"), events=evs, role=opened.get("role") or "main", parent=opened.get("parent"))
+    c.resume_from = next((e.get("session") for e in reversed(ready) if e.get("session")), None)
+    c.had_session, c.status = True, "suspended"
+    c.team, c.refs, c.custom_title = opened.get("team"), list(opened.get("refs") or []), bool(opened.get("custom"))
+    ren = next((e for e in reversed(evs) if e.get("kind") == "renamed"), None)
+    if ren:
+        c.title, c.custom_title = ren.get("title") or c.title, True
+    last = next((e for e in reversed(evs) if e.get("kind") == "options"), None)
+    if last:   # 이 채팅이 쓰던 모델·추론 수준·모드는 다시 켤 때 그대로 적용한다
+        c.choices = {o["id"]: o.get("value") for o in last.get("options", []) if o.get("id")}
+    return c
+
+
+def restore_chats():
+    """이 앱을 다시 켜면, 닫지 않은 채팅을 기록에서 되살린다(꺼진 상태로 두고, 글을 보내면 이어서 켠다)."""
+    found = []
+    for p in load_projects():
+        d = Path(p["path"]) / STATE / "chats"
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.jsonl")):
+            evs = read_log(f)
+            statuses = [e.get("status") for e in evs if e.get("kind") == "status"]
+            if statuses and statuses[-1] == "closed":
+                continue
+            c = chat_from_log(p, f, evs)
+            if c:
+                found.append((evs[0].get("t", 0), c))
+    for _, c in sorted(found, key=lambda x: x[0]):   # 처음 연 순서대로
+        CHATS[c.id] = c
+    if found:
+        log(f"닫지 않은 채팅 {len(found)}개를 되살렸습니다(글을 보내면 이어서 켭니다)")
+
+
+def strip_head(text):
+    return re.sub(r"^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?", "", str(text or ""))
+
+
+def past_chats(p):
+    """닫았거나 화면에 없는 지난 채팅 목록(최근 것부터)."""
+    d = Path(p["path"]) / STATE / "chats"
+    if not d.is_dir():
+        return []
+    open_ids = {c.id for c in CHATS.values() if c.status != "closed"}
+    out = []
+    for f in sorted(d.glob("*.jsonl"), key=lambda x: x.stat().st_mtime, reverse=True):
+        cid = f.stem.rsplit("_", 1)[-1]
+        if cid in open_ids:
+            continue
+        evs = read_log(f)
+        users = [e for e in evs if e.get("kind") == "user"]
+        if not users or not any(e.get("kind") == "ready" for e in evs):
+            continue
+        opened = next((e for e in evs if e.get("kind") == "opened"), {})
+        agent = canon(opened.get("agent") or f.stem.split("_")[1])
+        first = strip_head(users[0].get("text", "")).strip().splitlines()
+        ren = next((e for e in reversed(evs) if e.get("kind") == "renamed"), None)
+        custom = (ren or {}).get("title") or (opened.get("title") if opened.get("custom") else "")
+        out.append({"file": f.name, "id": cid, "agent": agent, "title": (ren or {}).get("title") or opened.get("title") or agent, "custom_title": custom,
+                    "last": time.strftime("%m-%d %H:%M", time.localtime(evs[-1].get("t", f.stat().st_mtime))),
+                    "first": (first[0] if first else "")[:80], "turns": len(users), "t": evs[-1].get("t", 0),
+                    "role": opened.get("role") or "main", "parent": opened.get("parent") or "",
+                    "blocked": p["grade"] == "비공개" and bool(CFG["agents"].get(agent, {}).get("external"))})
+        if len(out) >= 40:
+            break
+    return out
+
+
+def save_upload(project_id, name, data):
+    """화면에서 붙인 파일을 과제 폴더의 '첨부'(영어 과제는 attachments)에 날짜를 붙여 저장한다."""
+    p = project_by_id(project_id)
+    if not p:
+        raise ValueError("과제를 찾지 못했습니다")
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", Path(str(name)).name).strip() or "붙인파일"
+    raw = base64.b64decode(data.split(",", 1)[-1])
+    if len(raw) > 30 * 1024 * 1024:
+        raise ValueError("파일이 너무 큽니다(30MB까지)")
+    d = Path(p["path"]) / pnames(p)["attachments"]
+    d.mkdir(exist_ok=True)
+    stem, suf = Path(name).stem, Path(name).suffix
+    f = d / f"{time.strftime('%Y%m%d')}_{stem}{suf}"
+    n = 2
+    while f.exists():
+        f = d / f"{time.strftime('%Y%m%d')}_{stem}_{n}{suf}"
+        n += 1
+    f.write_bytes(raw)
+    return {"path": f.relative_to(Path(p["path"])).as_posix(), "name": f.name, "size": len(raw)}
+
+
+def child_logs(d, chat_id):
+    """d 폴더에서 chat_id 메인이 연 작업자 채팅의 기록 파일."""
+    out = []
+    for f in d.glob("*.jsonl"):
+        opened = next((e for e in read_log(f)[:3] if e.get("kind") == "opened"), {})
+        if opened.get("parent") == chat_id:
+            out.append(f)
+    return out
+
+
+def delete_chat(project_id, chat_id):
+    """채팅을 목록에서 지운다. 기록 파일은 지우지 않고 과제 폴더의 내부 기록 폴더 안 'chats\\지운 채팅'으로 옮긴다. 메인이면 그 작업자 채팅도 함께 옮긴다."""
+    p = project_by_id(project_id)
+    if not p or not re.fullmatch(r"\w+", str(chat_id or "")):
+        raise ValueError("채팅을 찾지 못했습니다")
+    c = CHATS.get(chat_id)
+    if c and c.status != "closed":
+        c.close()
+    d = Path(p["path"]) / STATE / "chats"
+    files = list(d.glob(f"*_{chat_id}.jsonl"))
+    if not files:
+        raise ValueError("채팅 기록을 찾지 못했습니다")
+    bin_ = d / "지운 채팅"
+    bin_.mkdir(exist_ok=True)
+    kids = child_logs(d, chat_id)
+    for f in files + kids:
+        f.replace(bin_ / f.name)
+    CHATS.pop(chat_id, None)
+    for f in kids:
+        CHATS.pop(f.stem.rsplit("_", 1)[-1], None)
+    return str((bin_ / files[0].name).relative_to(Path(p["path"])))
+
+
+def trashed_chats(p):
+    """지운 채팅 목록(최근에 지운 것부터)."""
+    d = Path(p["path"]) / STATE / "chats" / "지운 채팅"
+    if not d.is_dir():
+        return []
+    out = []
+    for f in sorted(d.glob("*.jsonl"), key=lambda x: x.stat().st_mtime, reverse=True)[:100]:
+        evs = read_log(f)
+        users = [e for e in evs if e.get("kind") == "user"]
+        opened = next((e for e in evs if e.get("kind") == "opened"), {})
+        first = strip_head(users[0].get("text", "")).strip().splitlines() if users else []
+        out.append({"file": f.name, "agent": canon(opened.get("agent") or f.stem.split("_")[1]), "turns": len(users),
+                    "first": (first[0] if first else "이름 없는 채팅")[:80],
+                    "last": time.strftime("%m-%d %H:%M", time.localtime(evs[-1].get("t", f.stat().st_mtime) if evs else f.stat().st_mtime))})
+    return out
+
+
+def restore_chat(project_id, name):
+    """지운 채팅을 다시 목록으로 되돌린다."""
+    p = project_by_id(project_id)
+    if not p or not re.fullmatch(r"[\w-]+\.jsonl", str(name or "")):
+        raise ValueError("채팅을 찾지 못했습니다")
+    d = Path(p["path"]) / STATE / "chats"
+    src = d / "지운 채팅" / name
+    if not src.is_file():
+        raise ValueError("지운 채팅에 그런 기록이 없습니다")
+    if (d / name).exists():
+        raise ValueError("같은 이름의 채팅 기록이 이미 있습니다")
+    src.replace(d / name)
+    for k in child_logs(d / "지운 채팅", Path(name).stem.rsplit("_", 1)[-1]):   # 메인과 함께 지운 작업자 채팅도 되돌린다
+        if not (d / k.name).exists():
+            k.replace(d / k.name)
+    return {"ok": True, "file": name}
+
+
+def reopen_chat(project_id, name):
+    p = project_by_id(project_id)
+    if not p:
+        raise ValueError("과제를 찾지 못했습니다")
+    if not re.fullmatch(r"[\w-]+\.jsonl", name or ""):
+        raise ValueError("기록 파일 이름이 올바르지 않습니다")
+    f = Path(p["path"]) / STATE / "chats" / name
+    cid = f.stem.rsplit("_", 1)[-1]
+    if cid in CHATS and CHATS[cid].status != "closed":
+        return CHATS[cid]
+    c = chat_from_log(p, f, read_log(f))
+    if not c:
+        raise ValueError(f"이 채팅은 다시 열 수 없습니다(시작하지 못했거나 '{GRADE_KO['비공개']}' 과제의 외부 에이전트입니다)")
+    CHATS[c.id] = c
+    c.emit("status", status="suspended", detail="")   # 다시 연 채팅은 다음에 이 앱을 켤 때도 돌아온다
+    return c
+
+
+def clean_setup(p, setup):
+    """새 채팅 창에서 받은 제목·역할·참고 폴더를 고른다."""
+    setup = setup or {}
+    title = " ".join(str(setup.get("title") or "").split())[:60]
+    roles = {k: v for k, v in (setup.get("roles") or {}).items() if k in ROLE_KO and v in CFG["agents"]}
+    if p["grade"] == "비공개" and any(CFG["agents"][v].get("external") for v in roles.values()):
+        raise ValueError(local_only_error())
+    opts = {}
+    for k, vals in (setup.get("role_opts") or {}).items():
+        if k in ROLE_KO and isinstance(vals, dict):
+            opts[k] = {cid: v for cid, v in vals.items() if v not in (None, "")}
+    refs = []
+    for r in setup.get("refs") or []:
+        rp = Path(str(r)).expanduser()
+        if not rp.is_absolute() or not rp.is_dir():
+            raise ValueError(f"참고 폴더를 찾지 못했습니다: {r}")
+        if rp.resolve() == Path(p["path"]).resolve() or Path(p["path"]).resolve() in rp.resolve().parents:
+            raise ValueError("과제 폴더 안의 폴더는 참고 폴더로 넣지 않아도 됩니다")
+        if str(rp) not in refs:
+            refs.append(str(rp))
+    return title, roles, opts, refs
+
+
+def open_chat(project_id, agent_id, role="main", parent=None, setup=None):
+    p = project_by_id(project_id)
+    if not p:
+        raise ValueError("과제를 찾지 못했습니다")
+    agent_id = canon(agent_id)
+    if agent_id not in CFG["agents"]:
+        raise ValueError("알 수 없는 에이전트입니다")
+    if p["grade"] == "비공개" and CFG["agents"][agent_id].get("external"):
+        raise ValueError(local_only_error())
+    if not agent_command(agent_id):
+        spec = CFG["agents"][agent_id]
+        raise ValueError(spec.get("install") or f"{spec['name']} 실행 파일({spec['cmd'][0]})을 찾지 못했습니다")
+    chat = Chat(p, agent_id, role=role, parent=parent)
+    owner = CHATS.get(parent) if parent else None
+    if setup is not None and chat.role == "main":   # 새 채팅 창에서 정한 제목·역할·참고 폴더
+        title, roles, opts, refs = clean_setup(p, setup)
+        roles = {**project_roles(p), **roles, "main": agent_id}
+        given = set(opts)
+        for k in ROLE_KO:   # 고르지 않은 역할은 과제에서 마지막에 쓴 설정을 그대로 가져온다
+            if k not in given:
+                opts[k] = role_opts_of(p, k, roles[k])
+        chat.team = {"roles": roles, "role_opts": opts}
+        chat.refs = refs
+        if title:
+            chat.title, chat.custom_title = title, True
+        try:   # 다음 새 채팅 창의 기본값으로 남긴다(못 남겨도 채팅은 연다)
+            set_project_roles(project_id, roles, {k: {**{cid: None for cid in role_opts_of(p, k, roles[k])}, **opts[k]} for k in given})
+        except ValueError:
+            pass
+        remember_refs(project_id, refs)
+    elif owner:
+        chat.refs = list(owner.refs)   # 작업자 채팅은 메인의 참고 폴더를 같이 쓴다
+    chat.role_choices = chat.team_opts(chat.role, agent_id) if chat.role != "main" or chat.team else role_opts_of(p, chat.role, agent_id)
+    if chat.role != "main":
+        chat.title = f"{CFG['agents'][agent_id]['name']} · {ROLE_KO[chat.role]}"
+    if not chat.custom_title:
+        same = [c for c in CHATS.values() if c.project["id"] == project_id and c.agent_id == agent_id and c.role == chat.role
+                and c.status != "closed" and not c.custom_title]
+        if same:
+            chat.title = f"{chat.title} {len(same) + 1}"
+    CHATS[chat.id] = chat
+    chat.emit("opened", agent=agent_id, title=chat.title, role=chat.role, parent=parent, custom=chat.custom_title,
+              team=chat.team, refs=chat.refs)
+
+    def boot():
+        try:
+            chat.start()
+            if chat.status == "closed":   # 켜는 동안 사람이 닫았으면 마저 끈다
+                chat.stop()
+        except Exception as e:  # noqa: BLE001
+            if chat.status == "closed":
+                chat.stop()
+                return
+            time.sleep(0.3)
+            tail = chat.stderr_tail()
+            chat.emit("error", text=f"시작하지 못했습니다: {e}" + (f" · 에이전트 오류 출력: {tail}" if tail else ""))
+            chat.set_status("exited", "")
+    threading.Thread(target=boot, daemon=True).start()
+    return chat
+
+
+def talk_log(project, head, body):
+    en = project.get("lang") == "en"
+    talk = Path(project["path"]) / STATE / pnames(project)["talk"]
+    first = "" if talk.exists() else ("# Conversation log\n\nText passed between chats, in order.\n" if en
+                                      else "# 대화기록\n\n채팅 사이에 넘긴 글을 순서대로 남긴다.\n")
+    with open(talk, "a", encoding="utf-8") as f:
+        f.write(f"{first}\n## {now_iso()} · {head}\n\n{body.strip()}\n")
+
+
+LATE_KINDS = {"agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"}
+# 도구가 일을 하위 에이전트(백그라운드)에 넘기고 먼저 끝났다는 알림(예: Claude의 Workflow·Task·Bash 백그라운드 실행)
+BG_RE = re.compile(r"(launched|running|started) in (the )?background|async agent launched", re.I)
+
+
+def tool_text(u):
+    """도구 소식에 든 글(결과 내용과 원래 출력)."""
+    out = []
+    for c in u.get("content") or []:
+        if isinstance(c, dict) and isinstance(c.get("content"), dict):
+            out.append(str(c["content"].get("text", "")))
+    if u.get("rawOutput") is not None:
+        out.append(str(u["rawOutput"])[:2000])
+    return "\n".join(out)
+RELAY = {}    # 맡긴 일 하나 = 보낸 채팅, 받은 채팅, 답
+TOKENS = {}   # 채팅 연결 도구의 열쇠 → 채팅 ID
+
+
+def deliver(src, dst, text, note="", by_agent=False):
+    """src 채팅의 글을 dst 채팅에 보낸다. 사람이 '전달'을 누를 때와 에이전트가 맡길 때 함께 쓴다."""
+    if src.project["id"] != dst.project["id"]:
+        raise ValueError("같은 과제 안의 채팅에만 보낼 수 있습니다")
+    if src.id == dst.id:
+        raise ValueError("자기 자신에게는 보낼 수 없습니다")
+    if src.project["grade"] == "비공개" and CFG["agents"][dst.agent_id].get("external"):
+        raise ValueError(f"'{GRADE_KO['비공개']}' 과제의 글은 외부 에이전트로 보낼 수 없습니다")
+    if dst.status not in ("idle", "suspended", "background"):
+        raise ValueError(f"{dst.title} 채팅이 일하는 중이라 지금은 보낼 수 없습니다")
+    head = f"[{src.title}에서 {'맡긴 일' if by_agent else '넘어온 글'}]"
+    body = head + "\n" + (f"요청: {note}\n\n" if note else "\n") + text
+    mid = uuid.uuid4().hex[:6]
+    RELAY[mid] = {"from": src.id, "to": dst.id, "from_title": src.title, "to_title": dst.title, "by_agent": by_agent,
+                  "status": "pending", "reply": "", "ev": threading.Event()}
+    talk_log(src.project, f"{src.title} → {dst.title}" + (" (에이전트가 맡김)" if by_agent else ""),
+             (f"요청: {note}\n\n" if note else "") + text)
+    try:
+        dst.prompt(body, meta={"from": src.title, "from_chat": src.id, "note": note, "msg_id": mid, "by_agent": by_agent})
+    except Exception:
+        RELAY.pop(mid, None)
+        raise
+    return mid
+
+
+ROLE_GUIDE = {
+    "worker": ("[내부 작업 안내]\n맡긴 일만 처리한다. 결과는 요청에 적힌 파일 이름과 형식으로 저장하고, 답에는 처리한 건수, 만든 파일, "
+               "처리하지 못했거나 확인이 필요한 항목을 적는다. 작업기록은 맡긴 채팅이 남기므로 따로 남기지 않는다."),
+    "review": ("[검토 안내]\n검토 요청이다. 파일은 읽기만 하고 고치지 않는다. 결과물을 사람의 원래 요청에 비추어 확인하고, "
+               "지적은 「반드시 고칠 것」과 「참고」로 나누어 답한다. 고칠 것이 없으면 없다고 답한다. 작업기록은 남기지 않는다."),
+}
+
+
+def deliver_when_ready(src, dst, text, note="", role=None, fresh=False):
+    """작업자 채팅이 켜질 때까지 기다렸다가 일을 맡긴다. 그동안 맡긴 쪽은 get_reply로 답을 기다린다."""
+    body = f"[{src.title}에서 맡긴 일]\n" + (f"요청: {note}\n\n" if note else "\n") + text + ("\n\n" + ROLE_GUIDE[role] if role in ROLE_GUIDE else "")
+    mid = uuid.uuid4().hex[:6]
+    RELAY[mid] = {"from": src.id, "to": dst.id, "from_title": src.title, "to_title": dst.title, "by_agent": True,
+                  "status": "pending", "reply": "", "ev": threading.Event()}
+    talk_log(src.project, f"{src.title} → {dst.title} (에이전트가 맡김)", (f"요청: {note}\n\n" if note else "") + text)
+
+    def run():
+        end = time.time() + float(CFG.get("worker_start_wait", 300))
+        while dst.status in ("starting", "auth") and time.time() < end and RELAY[mid]["status"] == "pending":   # 처음 켜는 중이거나 로그인을 기다리는 중
+            time.sleep(0.3)
+        if RELAY[mid]["status"] != "pending":   # 기다리는 동안 사람이 멈췄다
+            return
+        if dst.status not in ("idle", "suspended", "background"):
+            why = ("로그인을 기다리고 있습니다. 사람에게 그 채팅에서 로그인해 달라고 하세요" if dst.status == "auth"
+                   else f"켜지지 않았습니다(지금 {STATUS_KO.get(dst.status, dst.status)})")
+            relay_done(dst, mid, f"{dst.title} 채팅이 {why}", ok=False)
+            return
+        try:
+            if fresh:
+                dst.reset_session("새 검토를 시작했습니다. 앞의 검토 내용은 넘기지 않습니다")
+            if RELAY[mid]["status"] != "pending":   # 넘기기 직전에 한 번 더 확인한다
+                return
+            dst.prompt(body, meta={"from": src.title, "from_chat": src.id, "note": note, "msg_id": mid, "by_agent": True, "role": role})
+        except Exception as e:  # noqa: BLE001
+            relay_done(dst, mid, f"{dst.title} 채팅에 일을 맡기지 못했습니다: {e}", ok=False)
+    threading.Thread(target=run, daemon=True).start()
+    return mid
+
+
+TOUCH = {}         # (과제 ID, 파일) → (마지막으로 고친 채팅 ID, 시각)
+TOUCH_SEEN = set()
+
+
+def note_touch(chat, path):
+    """채팅이 파일을 고쳤다고 적는다. 다른 메인(과 그 작업자)이 최근에 같은 파일을 고쳤으면 두 채팅에 알린다."""
+    try:
+        root = Path(chat.project["path"]).resolve()
+        f = Path(path)
+        rel = (f if f.is_absolute() else root / f).resolve().relative_to(root).as_posix()
+    except (ValueError, OSError):
+        return
+    if rel.startswith(STATE + "/") or rel in SKIP_FILES:
+        return
+    key, now = (chat.project["id"], rel), time.time()
+    prev = TOUCH.get(key)
+    TOUCH[key] = (chat.id, now)
+    other = CHATS.get(prev[0]) if prev and prev[0] != chat.id else None
+    if not other or other.status == "closed" or other.family() == chat.family():
+        return
+    if now - prev[1] > float(CFG.get("touch_window", 600)) and other.status not in ("working", "waiting", "starting"):
+        return
+    seen = (key, frozenset((chat.id, other.id)))
+    if seen in TOUCH_SEEN:
+        return
+    TOUCH_SEEN.add(seen)
+    for a, b in ((chat, other), (other, chat)):   # 작업자 채팅이 고쳤으면 그 메인에게 알린다(사람이 보는 채팅)
+        target = CHATS.get(a.family()) or a
+        target.emit("conflict", path=rel, other=b.title, other_id=b.id, by="" if target is a else a.title)
+
+
+def relay_done(dst, mid, reply, ok=True):
+    m = RELAY.get(mid or "")
+    if not m or m["status"] != "pending":
+        return
+    m["status"], m["reply"] = ("done" if ok else "error"), reply
+    m["ev"].set()
+    if m["by_agent"]:
+        talk_log(dst.project, f"{dst.title} → {m['from_title']} (답)", reply)
+        dst.emit("relay_reply", to=m["from_title"])
+
+
+def forward(src_id, dst_id, text, note=""):
+    src, dst = CHATS.get(src_id), CHATS.get(dst_id)
+    if not src or not dst:
+        raise ValueError("채팅을 찾지 못했습니다")
+    deliver(src, dst, text, note)
+    return True
+
+
+# ------------------------------------------------------------------------------------------ 채팅끼리 일 주고받기(채팅 연결 도구)
+STATUS_KO = {"auth": "로그인 기다리는 중", "idle": "대기 중", "working": "일하는 중", "waiting": "사람의 허락을 기다리는 중", "starting": "켜는 중",
+             "background": "하위 에이전트 작업 중",
+             "suspended": "꺼져 있음(일을 맡기면 다시 켬)", "exited": "멈춤"}
+CHAT_INSTRUCTIONS = (f"{APP} 과제의 다른 채팅과 일을 주고받는 연결이다. 같은 과제의 다른 에이전트에게 일을 맡길 때는 이 도구를 쓰고, "
+                     "opencode, codex, claude, agy 같은 에이전트 프로그램을 명령으로 직접 실행하지 않는다. "
+                     "다른 채팅이 맡긴 일을 처리하는 중에는 그 일을 또 다른 채팅에 넘기지 않는다. "
+                     "일을 맡긴 뒤에는 답이 올 때까지 같은 일을 따로 하지 않고, 받는 채팅이 만들거나 고치는 파일을 열거나 시험하지 않는다. "
+                     "다만 검토를 맡긴 동안에는 같은 결과 파일을 스스로 점검해도 된다(검토가 끝날 때까지 결과 파일은 고치지 않는다). "
+                     "답을 받은 뒤에 마지막 파일을 확인하고, 그다음에 작업기록을 적는다. "
+                     "작업기록은 add_worklog 도구로 남기고 작업기록 파일(작업기록.md 또는 worklog.md)을 직접 고치지 않는다(여러 채팅이 함께 고치면 앞의 기록이 지워질 수 있다). "
+                     "같은 과제의 다른 메인 채팅이 만든 파일은 읽기만 하고, 고쳐야 하면 새 이름으로 저장한다. "
+                     f"다른 채팅의 진행 상황을 알려고 {STATE} 폴더의 파일을 읽지 않는다.")
+CHAT_TOOLS = [
+    {"name": "list_chats", "description": f"같은 {APP} 과제에 열려 있는 다른 채팅(에이전트)의 이름과 상태를 본다. 다른 채팅에 일을 맡기기 전에 쓴다.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "send_to_chat",
+     "description": (f"같은 {APP} 과제의 다른 채팅에 일을 맡기고 답을 기다린다. 받는 채팅의 화면에 맡긴 일로 보이고, 주고받은 글은 과제의 대화기록에 남는다. "
+                     "다른 에이전트 프로그램을 명령으로 직접 실행하지 말고 이 도구를 쓴다. 답이 wait_seconds 안에 오지 않으면 message_id를 알려 주므로 get_reply로 이어서 기다린다."),
+     "inputSchema": {"type": "object", "properties": {
+         "chat": {"type": "string", "description": "받을 채팅의 이름(예: Codex) 또는 ID"},
+         "request": {"type": "string", "description": "맡길 일. 받는 쪽이 이 글만 보고 일할 수 있게 쓴다"},
+         "note": {"type": "string", "description": "맡기는 일의 한 줄 요약(선택)"},
+         "wait_seconds": {"type": "integer", "description": "답을 기다릴 시간(초). 최대 50, 기본 40"}},
+         "required": ["chat", "request"]}},
+    {"name": "get_reply", "description": ("send_to_chat이나 ask_role로 맡긴 일의 답을 기다려 받는다. 답이 오기 전에는 맡긴 일을 따로 하거나 "
+                                          "받는 채팅이 고치는 파일을 열거나 시험하지 말고, 이 도구로 계속 기다린다."),
+     "inputSchema": {"type": "object", "properties": {
+         "message_id": {"type": "string", "description": "send_to_chat이나 ask_role이 알려 준 message_id"},
+         "wait_seconds": {"type": "integer", "description": "기다릴 시간(초). 최대 50, 기본 40"}},
+         "required": ["message_id"]}},
+    {"name": "add_worklog", "description": ("과제의 작업기록 파일(작업기록.md 또는 worklog.md) 표 맨 아래에 한 줄을 덧붙인다. 그 파일을 직접 고치지 말고 이 도구를 쓴다. "
+                                            f"날짜·시각과 작업자(에이전트와 모델 이름)는 {APP}가 채운다."),
+     "inputSchema": {"type": "object", "properties": {
+         "did": {"type": "string", "description": "한 일(한 줄)"},
+         "files": {"type": "string", "description": "만든 파일. 여러 개면 쉼표로 구분한다. 없으면 비워 둔다"}},
+         "required": ["did"]}},
+]
+
+
+def local_kind(a):
+    """밖으로 나가지 않는 모델을 소개할 때 붙이는 말. 이름과 같으면 붙이지 않는다."""
+    kind = CFG["labels"].get("local_kind") or ""
+    return "" if a.get("external") or not kind or kind == a["name"] else kind
+
+
+def agent_label(agent_id):
+    a = CFG["agents"][agent_id]
+    return a["name"] + (f"({local_kind(a)})" if local_kind(a) else "")
+
+
+def chat_tools(chat):
+    """채팅마다 줄 도구 목록. 메인에게는 과제 역할에 맞춘 ask_role을 더한다."""
+    tools = list(CHAT_TOOLS)
+    if chat.role == "main":
+        r = chat.team_roles()
+        tools.insert(2, {"name": "ask_role", "description": (
+            f"이 과제에서 역할을 정해 둔 작업자 채팅에 일을 맡기고 답을 기다린다. 과제 설정에 따라 role=\"내부 작업\"을 맡는 모델은 "
+            f"{agent_label(r['worker'])}, role=\"검토\"를 맡는 모델은 {agent_label(r['review'])}이다. 작업자 채팅이 없으면 {APP}가 열어 준다. "
+            "검토는 맡길 때마다 앞의 검토를 넘기지 않고 새로 시작한다. 답이 wait_seconds 안에 오지 않으면 message_id를 알려 주므로 get_reply로 이어서 기다린다. "
+            "검토를 맡길 때는 wait_seconds를 5로 주어 바로 돌아온 뒤 스스로 점검하고, 점검을 마치면 get_reply로 검토 답을 받는다. "
+            f"설치된 내 도구(스킬): 내부 작업에는 {', '.join(tools_of(r['worker'])) or '없음'}, 검토에는 {', '.join(tools_of(r['review'])) or '없음'}. "
+            "필요한 도구가 작업자에게 없으면 그 일은 맡기지 말고 직접 하거나 사람에게 알린다."),
+            "inputSchema": {"type": "object", "properties": {
+                "role": {"type": "string", "enum": ["내부 작업", "검토"], "description": "맡길 역할"},
+                "request": {"type": "string", "description": "맡길 일. 받는 쪽이 이 글만 보고 일할 수 있게 입력 파일, 출력 파일의 이름과 형식, 확인 방법을 적는다. 검토는 사람의 원래 요청과 결과 파일의 경로만 적는다"},
+                "note": {"type": "string", "description": "맡기는 일의 한 줄 요약(선택)"},
+                "wait_seconds": {"type": "integer", "description": "답을 기다릴 시간(초). 최대 50, 기본 40"}},
+                "required": ["role", "request"]}})
+    return tools
+
+
+def chat_instructions(chat):
+    text = CHAT_INSTRUCTIONS
+    if chat.refs:
+        text += (" 참고 폴더: " + ", ".join(chat.refs) + ". 참고 폴더의 파일은 읽기만 하고 고치거나 지우지 않는다. "
+                 "만든 결과는 과제 폴더에 저장한다.")
+    if chat.role != "main":
+        return text + " 이 채팅은 메인 채팅이 연 작업자 채팅이다. 맡은 일만 처리해 답하고, 작업기록은 남기지 않는다."
+    r = chat.team_roles()
+    desc = lambda a: (CFG["agents"][a]["name"] + "(" + (local_kind(CFG["agents"][a]) + ", " if local_kind(CFG["agents"][a]) else "")
+                      + "설치된 내 도구: " + (", ".join(tools_of(a)) or "없음") + ")")
+    wa = CFG["agents"][r["worker"]]
+    extra = f"과 {CFG['labels']['local_kind']}이 필요한 작업" if not wa.get("external") and CFG["labels"].get("local_kind") else ""
+    return text + (f" 이 과제에서 내부 작업을 맡는 모델은 {desc(r['worker'])}, 검토를 맡는 모델은 {desc(r['review'])}이다. "
+                   "필요한 도구가 작업자에게 없으면 그 일은 맡기지 말고 직접 하거나 사람에게 알린다. "
+                   f"양이 많은 반복 작업(수백 건 이상의 분류, 태깅, 요약 등){extra}은 ask_role(role=\"내부 작업\")로 맡긴다. "
+                   "맡길 때는 입력 파일, 출력 파일의 이름과 형식, 확인 방법을 함께 적고, 받은 결과는 건수와 표본을 확인한 뒤 쓴다. "
+                   "결과 파일을 만드는 작업은 마무리하기 전에 ask_role(role=\"검토\", wait_seconds=5)로 한 번 검토를 맡긴다. "
+                   "검토 요청에는 사람의 원래 요청과 결과 파일의 경로만 적고, 작업 과정이나 자신의 판단은 적지 않는다. "
+                   "검토가 진행되는 동안 같은 결과 파일을 스스로 점검한다. 이때 결과 파일은 고치지 않는다. "
+                   "스스로 점검을 마치면 get_reply로 검토 답을 받고, 두 점검의 「반드시 고칠 것」을 합쳐 반영한다. "
+                   "두 점검의 판단이 다른 곳은 어느 쪽을 따랐는지, 반영하지 않은 것은 무엇인지 사람에게 알린다. "
+                   "짧은 질문이나 간단한 작업은 맡기지 않고 직접 한다.")
+
+
+def chat_server_entry(chat):
+    TOKENS.pop(chat.token, None)
+    chat.token = uuid.uuid4().hex
+    TOKENS[chat.token] = chat.id
+    return {"type": "http", "name": CHAT_TOOL, "url": f"http://127.0.0.1:{int(CFG['port'])}/mcp",
+            "headers": [{"name": "Authorization", "value": f"Bearer {chat.token}"}]}
+
+
+def stdio_bridge(s):
+    auth = next((h["value"] for h in s.get("headers", []) if h.get("name", "").lower() == "authorization"), "")
+    return {"name": s["name"], "command": sys.executable, "args": [str(ROOT / "saia_bridge.py"), s["url"]],
+            "env": [{"name": "SAIA_BRIDGE_AUTH", "value": auth}, {"name": "PYTHONIOENCODING", "value": "utf-8"}]}
+
+
+def find_chat(caller, name):
+    others = [c for c in CHATS.values() if c.project["id"] == caller.project["id"] and c.id != caller.id and c.status != "closed"
+              and c.role == "main"]   # 작업자 채팅은 그 메인이 ask_role로만 부른다
+    key = str(name).strip().lower()
+    for c in others:
+        if c.id == str(name).strip() or c.title.lower() == key:
+            return c
+    cand = [c for c in others if key in (c.agent_id, CFG["agents"][c.agent_id]["name"].lower())]
+    if len(cand) == 1:
+        return cand[0]
+    if cand:
+        raise ValueError(f"'{name}' 채팅이 여러 개입니다: " + ", ".join(c.title for c in cand) + ". 이름이나 ID로 하나를 고르세요")
+    raise ValueError(f"'{name}' 채팅을 찾지 못했습니다. list_chats로 이름을 확인하세요")
+
+
+def tool_list_chats(caller):
+    rows = []
+    for c in CHATS.values():
+        if c.project["id"] != caller.project["id"] or c.id == caller.id or c.status == "closed" or c.role != "main":
+            continue
+        blocked = caller.project["grade"] == "비공개" and CFG["agents"][c.agent_id].get("external")
+        can = c.status in ("idle", "suspended", "background") and not blocked
+        rows.append(f"- {c.title} (ID {c.id}): {STATUS_KO.get(c.status, c.status)}{'' if can else ' · 지금은 맡길 수 없음'}")
+    if not rows:
+        return "같은 과제에 열려 있는 다른 채팅이 없습니다. 필요하면 사람에게 채팅을 열어 달라고 하세요."
+    return "같은 과제의 다른 채팅:\n" + "\n".join(rows)
+
+
+def tool_send(caller, args):
+    if caller.turn_meta.get("by_agent"):
+        raise ValueError("다른 채팅이 맡긴 일을 처리하는 중에는 그 일을 또 다른 채팅에 넘길 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
+    limit = int(CFG.get("relay_limit", 3))
+    if caller.relay_count >= limit:
+        raise ValueError(f"사람 질문 하나에 다른 채팅에 맡길 수 있는 횟수({limit}번)를 다 썼습니다. 지금까지 받은 결과로 답하세요.")
+    dst = find_chat(caller, args.get("chat", ""))
+    request = str(args.get("request", "")).strip()
+    if not request:
+        raise ValueError("맡길 일(request)이 비어 있습니다")
+    note = str(args.get("note", "")).strip()
+    mid = deliver(caller, dst, request, note, by_agent=True)
+    caller.relay_count += 1
+    caller.emit("relay_sent", to=dst.title, to_id=dst.id, note=note, msg=mid)
+    return wait_reply(mid, args.get("wait_seconds"))
+
+
+def tool_ask_role(caller, args):
+    if caller.role != "main":
+        raise ValueError("작업자 채팅은 다른 작업자를 부를 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
+    if caller.turn_meta.get("by_agent"):
+        raise ValueError("다른 채팅이 맡긴 일을 처리하는 중에는 그 일을 또 다른 채팅에 넘길 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
+    role = ROLE_BY_NAME.get(str(args.get("role", "")).strip())
+    if role not in ("worker", "review"):
+        raise ValueError("role은 \"내부 작업\" 또는 \"검토\"입니다")
+    ko, limit = ROLE_KO[role], int((CFG.get("role_limits") or {}).get(role, 3))
+    if caller.role_count.get(role, 0) >= limit:
+        raise ValueError(f"사람 질문 하나에 {ko} 채팅에 맡길 수 있는 횟수({limit}번)를 다 썼습니다. 지금까지 받은 결과로 답하세요.")
+    request = str(args.get("request", "")).strip()
+    if not request:
+        raise ValueError("맡길 일(request)이 비어 있습니다")
+    note = str(args.get("note", "")).strip()
+    agent = caller.team_roles()[role]
+    child = next((c for c in CHATS.values() if c.parent == caller.id and c.role == role and c.agent_id == agent
+                  and c.status not in ("closed", "exited")), None)
+    if child and child.status == "auth":
+        raise ValueError(f"{child.title} 채팅이 로그인을 기다리고 있습니다. 사람에게 그 채팅에서 로그인해 달라고 하세요.")
+    if child and child.status not in ("idle", "suspended", "background"):
+        raise ValueError(f"{child.title} 채팅이 앞서 맡긴 일을 아직 하고 있습니다. get_reply로 앞의 답을 먼저 받으세요.")
+    if not child:
+        child = open_chat(caller.project["id"], agent, role=role, parent=caller.id)
+    mid = deliver_when_ready(caller, child, request, note, role=role, fresh=(role == "review"))
+    caller.role_count[role] = caller.role_count.get(role, 0) + 1
+    caller.emit("relay_sent", to=child.title, to_id=child.id, role=role, note=note, msg=mid)
+    return wait_reply(mid, args.get("wait_seconds"))
+
+
+WORKLOG_LOCK = threading.Lock()
+
+
+def tool_add_worklog(caller, args):
+    """작업기록 파일에 한 줄을 덧붙인다. 여러 채팅이 동시에 남겨도 이 앱이 한 줄씩 차례로 쓴다."""
+    clean = lambda x: " ".join(str(x or "").split()).replace("|", "/")
+    did, files = clean(args.get("did")), clean(args.get("files")) or "-"
+    if not did:
+        raise ValueError("한 일(did)이 비어 있습니다")
+    model = caller.model_name()
+    who = CFG["agents"][caller.agent_id]["name"] + (f"({model})" if model else "")
+    en = caller.project.get("lang") == "en"
+    f = Path(caller.project["path"]) / pnames(caller.project)["worklog"]
+    row = f"| {time.strftime('%Y-%m-%d %H:%M')} | {who} | {did} | {files} |"
+    with WORKLOG_LOCK:
+        if not f.exists():
+            f.write_text("# Work log\n\n| Date and time | Worker | What was done | Files made |\n|---|---|---|---|\n" if en else
+                         "# 작업기록\n\n| 날짜·시각(KST) | 작업자 | 한 일 | 만든 파일 |\n|---|---|---|---|\n", encoding="utf-8")
+        data = f.read_bytes()
+        nl = b"\r\n" if b"\r\n" in data else b"\n"
+        with open(f, "ab") as h:
+            h.write((b"" if not data or data.endswith(b"\n") else nl) + row.encode("utf-8") + nl)
+    return ("Added one line to the work log: " if en else "작업기록에 한 줄을 남겼습니다: ") + row
+
+
+def wait_reply(mid, secs=None):
+    m = RELAY.get(str(mid).strip())
+    if not m:
+        raise ValueError("그런 message_id가 없습니다")
+    try:
+        secs = max(1, min(int(secs or 40), 50))
+    except (TypeError, ValueError):
+        secs = 40
+    m["ev"].wait(secs)
+    if m["status"] == "done":
+        return f"{m['to_title']} 채팅의 답:\n\n{m['reply']}"
+    if m["status"] == "error":
+        raise ValueError(m["reply"])
+    d = CHATS.get(m["to"])
+    st = STATUS_KO.get(d.status, d.status) if d else "알 수 없음"
+    return (f"{m['to_title']} 채팅이 아직 답하지 않았습니다(지금 {st}). get_reply(message_id=\"{mid}\")로 이어서 기다리세요. "
+            "그동안 맡긴 일을 따로 하거나 받는 채팅이 고치는 파일을 열지 마세요. 답을 받은 뒤에 마지막 파일을 확인하세요.")
+
+
+def mcp_handle(chat, m):
+    rid, method, params = m.get("id"), m.get("method"), m.get("params") or {}
+    if rid is None:
+        return None   # 알림에는 답하지 않는다
+
+    def ok(result):
+        return {"jsonrpc": "2.0", "id": rid, "result": result}
+    if method == "initialize":
+        return ok({"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
+                   "serverInfo": {"name": CHAT_TOOL, "version": "1.0"}, "instructions": chat_instructions(chat)})
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": chat_tools(chat)})
+    if method == "tools/call":
+        name, args = params.get("name"), params.get("arguments") or {}
+        try:
+            if name == "list_chats":
+                text = tool_list_chats(chat)
+            elif name == "send_to_chat":
+                text = tool_send(chat, args)
+            elif name == "get_reply":
+                text = wait_reply(args.get("message_id", ""), args.get("wait_seconds"))
+            elif name == "ask_role":   # 작업자 채팅이 부르면 tool_ask_role이 까닭을 알려 거절한다
+                text = tool_ask_role(chat, args)
+            elif name == "add_worklog":
+                text = tool_add_worklog(chat, args)
+            else:
+                return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"없는 도구: {name}"}}
+            return ok({"content": [{"type": "text", "text": text}], "isError": False})
+        except Exception as e:  # noqa: BLE001
+            return ok({"content": [{"type": "text", "text": str(e)}], "isError": True})
+    return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"지원하지 않는 요청: {method}"}}
+
+
+# ------------------------------------------------------------------------------------------ 웹 서버
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj, code=200):
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        try:
+            if u.path in ("/", "/index.html"):
+                b = CFG["brand"]
+                logos = [WEB / "saia-mark.svg", WEB / "saia-mark-dark.svg", WEB / "saia-icon.svg", WEB / "saia-icon-256.png"] + [PROFILE_DIR / b[k] for k in ("logo", "logo_dark") if b.get(k)]
+                ver = str(int(max((p.stat().st_mtime for p in logos if p.is_file()), default=0)))   # 로고가 바뀌면 브라우저가 새로 받게
+                if b.get("logo"):   # 설정 묶음의 로고를 탭 아이콘으로
+                    icons = f'<link rel="icon" href="/brand-logo?icon=1&v={ver}">'
+                else:   # 크기별 그림을 주어 작업 표시줄에서도 흐리지 않게 한다
+                    icons = "".join(f'<link rel="icon" type="image/png" sizes="{n}x{n}" href="/saia-icon-{n}.png?v={ver}">'
+                                    for n in (16, 32, 48, 64, 96, 128, 192, 256) if (WEB / f"saia-icon-{n}.png").is_file())
+                    icons += f'<link rel="apple-touch-icon" href="/saia-icon-192.png?v={ver}">'
+                data = ((WEB / "index.html").read_text(encoding="utf-8").replace("__ICONS__", icons).replace("__LOGOV__", ver).replace("__APP__", b["name"])
+                        .replace("__SUBTITLE__", b.get("subtitle", "")).replace("__LSP__", PREFIX).encode("utf-8"))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+            elif re.fullmatch(r"/[\w.-]+\.(svg|png|ico|css|js)", u.path) and (WEB / u.path[1:]).is_file():
+                data = (WEB / u.path[1:]).read_bytes()
+                ctype = {"svg": "image/svg+xml", "png": "image/png", "ico": "image/x-icon", "css": "text/css; charset=utf-8",
+                         "js": "text/javascript; charset=utf-8"}[u.path.rsplit(".", 1)[1]]
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "max-age=3600")
+                self.end_headers()
+                self.wfile.write(data)
+            elif u.path == "/api/state":
+                agents = {k: {"name": v["name"], "note": v.get("note", ""), "mark": v.get("mark") or v["name"][:1], "external": bool(v.get("external")),
+                              "use": agent_in_use(k)} for k, v in CFG["agents"].items()}
+                self._json({"projects": [dict(p, roles=project_roles(p)) for p in load_projects()], "agents": agents, "work_root": CFG["work_root"],
+                            "brand": CFG["brand"], "labels": {**CFG["labels"], "grades": GRADE_KO}, "state_dir": STATE,
+                            "labels_en": {**CFG["labels_en"], "grades": {"공개": CFG["labels_en"].get("external_ok"), "비공개": CFG["labels_en"].get("local_only")}},
+                            "chats": [c.info() for c in CHATS.values() if c.status != "closed"], "role_names": ROLE_KO, "max_files": MAX_FILES,
+                            "agent_options": load_agent_options()})
+            elif u.path == "/api/tools":
+                self._json(tools_state())
+            elif u.path == "/api/local":
+                self._json(local_settings())
+            elif u.path == "/brand-logo":   # ?dark=1이면 어두운 화면용(따로 없으면 같은 그림), ?icon=1이면 바탕 있는 앱 아이콘
+                dark, b = q.get("dark", [""])[0] == "1", CFG["brand"]
+                icon = q.get("icon", [""])[0] == "1"
+                if b.get("logo"):   # 설정 묶음의 로고
+                    name = (b.get("logo_dark") if dark else "") or b["logo"]
+                    cands, default = [PROFILE_DIR / name, ROOT / name], WEB / "saia-mark.svg"
+                else:
+                    cands, default = [], WEB / ("saia-icon.svg" if icon else "saia-mark-dark.svg" if dark else "saia-mark.svg")
+                path = next((p for p in cands if p.is_file()), default)
+                data = path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "image/svg+xml")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            elif u.path == "/api/project/trash":
+                p = project_by_id(q.get("id", [""])[0])
+                self._json(trashed_chats(p) if p else [])
+            elif u.path == "/api/check":
+                self._json(check_all())
+            elif u.path == "/api/chat/events":
+                c = CHATS.get(q.get("id", [""])[0])
+                self._json(c.events if c else [])
+            elif u.path == "/api/project/artifacts":
+                p = project_by_id(q.get("id", [""])[0])
+                self._json(project_artifacts(p) if p else {})
+            elif u.path == "/api/project/chats":
+                p = project_by_id(q.get("id", [""])[0])
+                self._json(past_chats(p) if p else [])
+            elif u.path == "/api/project/files":
+                p = project_by_id(q.get("id", [""])[0])
+                self._json(project_files(p) if p else {})
+            elif u.path == "/api/project/raw":
+                p = project_by_id(q.get("id", [""])[0])
+                f = safe_path(p, q.get("path", [""])[0])
+                ext = f.suffix.lower()
+                data = f.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", VIEW_TYPES.get(ext, "application/octet-stream" if ext in OFFICE_TYPES else "text/plain; charset=utf-8"))
+                if ext in OFFICE_TYPES:   # 새 창으로 열면 내려받게 한다
+                    self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + urllib.parse.quote(f.name))
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if ext in (".html", ".htm", ".svg"):   # 에이전트가 만든 페이지는 이 앱 화면과 분리된 칸에서 돈다
+                    self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-forms allow-modals")
+                self.end_headers()
+                self.wfile.write(data)
+            elif u.path == "/api/project/file":
+                p = project_by_id(q.get("id", [""])[0])
+                f = safe_path(p, q.get("path", [""])[0])
+                self._json({"name": f.name, "text": f.read_text(encoding="utf-8", errors="replace")})
+            elif u.path == "/mcp":
+                self.send_response(405)
+                self.send_header("Allow", "POST")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            elif u.path == "/api/events":
+                self._sse()
+            else:
+                self._json({"error": "없는 주소"}, 404)
+        except Exception as e:  # noqa: BLE001
+            self._json({"error": str(e)}, 400)
+
+    def _gone(self):
+        """화면 쪽이 연결을 끊었는지 본다(읽을 것이 있는데 비어 있으면 끊긴 것)."""
+        try:
+            r, _, _ = select.select([self.connection], [], [], 0)
+            return bool(r) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        except (OSError, ValueError):
+            return True
+
+    def _sse(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        q = BUS.subscribe()
+        VIEWERS.change(1)
+        last = time.monotonic()
+        try:
+            while True:
+                try:
+                    ev = q.get(timeout=2)
+                    self.wfile.write(("data: " + json.dumps(ev, ensure_ascii=False) + "\n\n").encode("utf-8"))
+                except queue.Empty:
+                    if self._gone():   # 창을 닫았으면 쓰기를 기다리지 않고 바로 안다
+                        break
+                    if time.monotonic() - last < 15:
+                        continue
+                    self.wfile.write(b": ping\n\n")
+                last = time.monotonic()
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+        finally:
+            BUS.unsubscribe(q)
+            VIEWERS.change(-1)
+
+    def _mcp(self):
+        tok = (self.headers.get("Authorization") or "").split("Bearer", 1)[-1].strip()
+        chat = CHATS.get(TOKENS.get(tok, ""))
+        if not chat or not tok:
+            self._json({"error": "unauthorized"}, 401)
+            return
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            msg = json.loads(self.rfile.read(n).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}, 400)
+            return
+        batch = isinstance(msg, list)
+        out = [r for r in (mcp_handle(chat, x) for x in (msg if batch else [msg])) if r is not None]
+        if not out:
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self._json(out if batch else out[0])
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if u.path == "/mcp":
+            self._mcp()
+            return
+        origin = self.headers.get("Origin")
+        port = int(CFG["port"])
+        if origin is not None and origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+            self._json({"error": f"{APP} 화면 밖에서 온 요청은 받지 않습니다"}, 403)
+            return
+        try:
+            b = self._body()
+            if u.path == "/api/project/create":
+                self._json(create_project(b.get("name", ""), b.get("location", ""), b.get("grade", "공개"), b.get("purpose", ""), b.get("lang", "ko")))
+            elif u.path == "/api/project/roles":
+                self._json(set_project_roles(b.get("id"), b.get("roles"), b.get("opts")))
+            elif u.path == "/api/project/add":
+                self._json(add_project(b.get("name", ""), b.get("path", ""), b.get("grade", "공개"), b.get("purpose", ""), b.get("lang", "ko")))
+            elif u.path == "/api/tools/add":
+                self._json(add_tool(b.get("path", ""), b.get("file_name", ""), b.get("data", ""), b.get("agents")))
+            elif u.path == "/api/tools/agents":
+                self._json(set_tool_agents(b.get("name", ""), b.get("agents")))
+            elif u.path == "/api/tools/remove":
+                remove_tool(b.get("name", ""))
+                self._json({"ok": True})
+            elif u.path == "/api/chat/retry":
+                CHATS[b["id"]].retry(b.get("at"), b.get("text"), b.get("files"))
+                self._json({"ok": True})
+            elif u.path == "/api/chat/restore":
+                self._json(restore_chat(b.get("project"), b.get("file")))
+            elif u.path == "/api/agent/login":
+                login_agent(b.get("agent", ""))
+                self._json({"ok": True})
+            elif u.path == "/api/agent/logout":
+                logout_agent(b.get("agent", ""))
+                self._json({"ok": True})
+            elif u.path == "/api/local":
+                self._json(save_local_settings(b))
+            elif u.path == "/api/local/check":
+                lm = clean_local(b)
+                self._json(check_local(str(b.get("key") or "").strip() or None, lm))
+            elif u.path == "/api/agent/use":
+                set_agent_use(b.get("agent", ""), b.get("use"))
+                self._json({"ok": True})
+            elif u.path == "/api/project/remove":
+                for c in [c for c in CHATS.values() if c.project["id"] == b.get("id") and c.status != "closed"]:
+                    c.close()
+                with PROJ_LOCK:
+                    save_projects([p for p in load_projects() if p["id"] != b.get("id")])
+                self._json({"ok": True})
+            elif u.path == "/api/chat/delete":
+                self._json({"moved": delete_chat(b.get("project"), b.get("id"))})
+            elif u.path == "/api/chat/open":
+                self._json(open_chat(b.get("project"), b.get("agent"), setup=b.get("setup")).info())
+            elif u.path == "/api/chat/rename":
+                self._json(rename_chat(b.get("id"), b.get("title")))
+            elif u.path == "/api/chat/prompt":
+                files = [str(x) for x in (b.get("files") or [])]
+                if len(files) > MAX_FILES:   # 말없이 자르지 않고 알린다
+                    raise ValueError(f"파일은 한 번에 {MAX_FILES}개까지 붙일 수 있습니다(지금 {len(files)}개)")
+                for x in files:   # 과제 폴더 안의 파일만 붙일 수 있다
+                    if not safe_path(CHATS[b["id"]].project, x).is_file():
+                        raise ValueError(f"붙인 파일을 찾지 못했습니다: {x}")
+                text = b.get("text", "").strip() or ("붙인 파일을 봐 주세요" if files else "")
+                if not text:
+                    raise ValueError("보낼 글이 없습니다")
+                CHATS[b["id"]].prompt(text, meta={"files": files} if files else None)
+                self._json({"ok": True})
+            elif u.path == "/api/chat/auth":
+                CHATS[b["id"]].choose_login(b.get("method"))
+                self._json({"ok": True})
+            elif u.path == "/api/project/upload":
+                self._json(save_upload(b.get("id"), b.get("name", ""), b.get("data", "")))
+            elif u.path == "/api/chat/reopen":
+                self._json(reopen_chat(b.get("project"), b.get("file")).info())
+            elif u.path == "/api/chat/option":
+                CHATS[b["id"]].set_option(b["config"], b.get("value"))
+                self._json({"ok": True})
+            elif u.path == "/api/chat/cancel":
+                CHATS[b["id"]].cancel()
+                self._json({"ok": True})
+            elif u.path == "/api/chat/permission":
+                CHATS[b["id"]].answer_permission(b["pid"], b.get("option"))
+                self._json({"ok": True})
+            elif u.path == "/api/chat/close":
+                c = CHATS.get(b["id"])
+                if c:
+                    c.close()
+                self._json({"ok": True})
+            elif u.path == "/api/chat/forward":
+                forward(b["from"], b["to"], b.get("text", ""), b.get("note", ""))
+                self._json({"ok": True})
+            elif u.path == "/api/pick-folder":
+                self._json({"path": pick_folder(b.get("initial", ""), b.get("title", "폴더 선택"))})
+            elif u.path == "/api/open-file":
+                p = project_by_id(b.get("id"))
+                target = safe_path(p, b.get("path", "")) if p else None
+                if target is None or not target.is_file():
+                    raise ValueError("파일이 없습니다")
+                if IS_WIN:
+                    os.startfile(str(target))  # noqa: S606  이 PC의 기본 프로그램(PowerPoint, 한글 등)으로 연다
+                self._json({"ok": True, "opened": str(target)})
+            elif u.path == "/api/open-folder":
+                p = project_by_id(b.get("id"))
+                target = safe_path(p, b["path"]) if p and b.get("path") else None
+                if target is not None and not target.exists():
+                    raise ValueError("파일이 없습니다")
+                if p and IS_WIN:
+                    before = explorer_windows()
+                    if target is not None and target.is_file():
+                        subprocess.Popen(f'explorer /select,"{target}"')  # noqa: S602,S603  탐색기에서 파일을 고른 채로 연다
+                        name = target.parent.name
+                    else:
+                        os.startfile(str(target or p["path"]))  # noqa: S606
+                        name = Path(target or p["path"]).name
+                    threading.Thread(target=front_explorer, args=(before, name), daemon=True).start()
+                self._json({"ok": bool(p), "opened": str(target or (p or {}).get("path", ""))})
+            else:
+                self._json({"error": "없는 주소"}, 404)
+        except KeyError:
+            self._json({"error": "채팅을 찾지 못했습니다"}, 400)
+        except Exception as e:  # noqa: BLE001
+            self._json({"error": str(e)}, 400)
+
+
+def print_check():
+    r = check_all()
+    for aid, v in r["agents"].items():
+        print(f"{'[확인]' if v['ok'] else '[없음]'} {CFG['agents'][aid]['name']}: {v['detail']}")
+    if "local" in CFG["agents"]:
+        print(f"{'[확인]' if r['local'].get('ok') else '[문제]'} {agent_label('local')}: {r['local'].get('detail')}")
+    for g, v in r["gates"].items():
+        print(f"{'[확인]' if v['ok'] else '[문제]'} 게이트 {g}: {v['detail']}")
+
+
+class Viewers:
+    """화면(브라우저 창)이 몇 개 붙어 있는지와 마지막으로 붙어 있던 때."""
+
+    def __init__(self):
+        self.n = 0
+        self.seen = 0.0
+        self.lock = threading.Lock()
+
+    def change(self, d):
+        with self.lock:
+            self.n += d
+            self.seen = time.monotonic()
+
+    def idle_for(self):
+        with self.lock:
+            return 0.0 if self.n > 0 else (time.monotonic() - self.seen if self.seen else -1.0)
+
+
+VIEWERS = Viewers()
+
+
+def alert(text):
+    """검은 창 없이 켠 앱에서 사람에게 알린다."""
+    log(text)
+    if IS_WIN:
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, str(text), APP, 0x40)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def app_browser():
+    """주소창 없는 앱 창을 열 수 있는 브라우저(Edge, Chrome). 설정의 app_browser가 있으면 그것을 쓴다."""
+    if CFG.get("app_browser"):
+        v = CFG["app_browser"]
+        return list(v) if isinstance(v, list) else [str(v)]
+    for env, rel in (("ProgramFiles(x86)", r"Microsoft\Edge\Application\msedge.exe"), ("ProgramFiles", r"Microsoft\Edge\Application\msedge.exe"),
+                     ("ProgramFiles", r"Google\Chrome\Application\chrome.exe"), ("ProgramFiles(x86)", r"Google\Chrome\Application\chrome.exe"),
+                     ("LOCALAPPDATA", r"Google\Chrome\Application\chrome.exe")):
+        base = os.environ.get(env)
+        if base and (Path(base) / rel).is_file():
+            return [str(Path(base) / rel)]
+    for name in ("msedge", "chrome", "google-chrome", "chromium"):
+        found = shutil.which(name)
+        if found:
+            return [found]
+    return None
+
+
+def open_app_window(url):
+    """앱 창을 연다. 이 앱 전용 브라우저 폴더를 써서 평소 쓰는 브라우저와 따로 돈다. 열지 못하면 None."""
+    exe = app_browser()
+    if not exe:
+        return None
+    prof = ROOT / "runtime" / "app-window"
+    prof.mkdir(parents=True, exist_ok=True)
+    args = exe + [f"--app={url}", f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check", "--window-size=1440,920"]
+    try:
+        return subprocess.Popen(args, creationflags=HIDE)
+    except OSError as e:
+        log(f"앱 창을 열지 못했습니다: {e}")
+        return None
+
+
+def probe(url):
+    """그 주소에 이 앱이 이미 켜져 있으면 앱 이름을, 다른 프로그램이면 ''를, 아무것도 없으면 None을 준다."""
+    try:
+        with urllib.request.urlopen(url + "/api/state", timeout=2) as r:
+            return (json.loads(r.read().decode("utf-8")).get("brand") or {}).get("name") or ""
+    except urllib.error.HTTPError:
+        return ""
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+SHORTCUT_PS = r"""
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$sh = New-Object -ComObject WScript.Shell
+foreach ($dir in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs'))) {
+  $l = $sh.CreateShortcut((Join-Path $dir ($env:SAIA_LNK_NAME + '.lnk')))
+  $l.TargetPath = $env:SAIA_LNK_TARGET
+  $l.Arguments = $env:SAIA_LNK_ARGS
+  $l.WorkingDirectory = $env:SAIA_LNK_DIR
+  $l.IconLocation = $env:SAIA_LNK_ICON
+  $l.Description = $env:SAIA_LNK_DESC
+  $l.Save()
+  Write-Output $l.FullName
+}
+"""
+
+
+def app_icon():
+    icon = CFG["brand"].get("icon") or ""
+    for p in ([PROFILE_DIR / icon, ROOT / icon] if icon else []) + [WEB / "saia.ico"]:
+        if p.is_file():
+            return p
+    return None
+
+
+def make_shortcuts():
+    """바탕화면과 시작 메뉴에 앱 바로가기를 만든다. 누르면 검은 창 없이 앱 창이 열린다."""
+    if not IS_WIN:
+        print("바로가기는 Windows에서만 만듭니다.")
+        return
+    exe = Path(sys.executable)
+    pyw = exe.with_name("pythonw.exe")
+    target = pyw if pyw.is_file() else exe
+    icon = app_icon()
+    if icon:   # Windows는 같은 경로의 아이콘을 기억해 두므로, 그림이 바뀌면 이름이 다른 사본을 가리키게 한다
+        import hashlib
+        dst = ROOT / "runtime" / "icons" / f"{icon.stem}-{hashlib.md5(icon.read_bytes()).hexdigest()[:8]}{icon.suffix}"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists():
+            shutil.copyfile(icon, dst)
+        icon = dst
+    env = dict(os.environ, SAIA_LNK_NAME=APP, SAIA_LNK_TARGET=str(target), SAIA_LNK_ARGS=f'"{ROOT / "saia.py"}" --app',
+               SAIA_LNK_DIR=str(ROOT), SAIA_LNK_ICON=f"{icon},0" if icon else str(target),
+               SAIA_LNK_DESC=f"{APP} ({CFG['brand'].get('subtitle', '')})")
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_PS], env=env, capture_output=True)
+    made = [x for x in r.stdout.decode("utf-8", "replace").splitlines() if x.strip()]
+    if r.returncode == 0 and made:
+        print("바로가기를 만들었습니다:")
+        for m in made:
+            print("  " + m)
+        print(f"바탕화면이나 시작 메뉴의 {APP} 아이콘을 누르면 앱 창이 열립니다. 창을 닫으면 {APP}도 꺼집니다.")
+        try:   # 아이콘 캐시를 새로 읽게 한다
+            subprocess.run(["ie4uinit.exe", "-show"], capture_output=True, timeout=30, creationflags=HIDE)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        print("바로가기를 만들지 못했습니다.")
+        print(r.stderr.decode("utf-8", "replace")[-800:])
+
+
+def keep_window_icon(stop):
+    """앱 창(Edge·Chrome)의 작업 표시줄 아이콘을 바로가기 아이콘(.ico)으로 바꿔 둔다.
+    브라우저는 앱 창 아이콘으로 16픽셀 탭 아이콘을 늘려 써서 흐리게 보이므로, 크기별 그림이 든 .ico를 창에 직접 넣는다."""
+    if not IS_WIN:
+        return
+    icon = app_icon()
+    if not icon or icon.suffix.lower() != ".ico":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        try:   # 화면 배율에 맞는 크기(예: 150%면 48픽셀)를 고르게 한다
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:  # noqa: BLE001
+            user32.SetProcessDPIAware()
+        user32.LoadImageW.restype = wintypes.HANDLE
+        user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        user32.SendMessageW.restype = wintypes.LPARAM
+        user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        big = user32.LoadImageW(None, str(icon), 1, user32.GetSystemMetrics(11), user32.GetSystemMetrics(12), 0x10)   # SM_CXICON
+        small = user32.LoadImageW(None, str(icon), 1, user32.GetSystemMetrics(49), user32.GetSystemMetrics(50), 0x10)   # SM_CXSMICON
+        if not big:
+            return
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def each(hwnd, _):
+            if user32.IsWindowVisible(hwnd):
+                title, cls = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
+                user32.GetWindowTextW(hwnd, title, 256)
+                user32.GetClassNameW(hwnd, cls, 64)
+                if title.value == APP and cls.value.startswith("Chrome_WidgetWin"):   # 앱 창은 제목이 앱 이름뿐이다
+                    user32.SendMessageW(hwnd, 0x80, 1, big)            # WM_SETICON, ICON_BIG
+                    user32.SendMessageW(hwnd, 0x80, 0, small or big)   # ICON_SMALL
+            return True
+        cb = proc(each)
+        t0 = time.monotonic()
+        while not stop.is_set():
+            user32.EnumWindows(cb, 0)
+            stop.wait(1.5 if time.monotonic() - t0 < 30 else 8)   # 창이 열린 뒤 브라우저가 아이콘을 다시 넣어도 곧 바꿔 둔다
+    except Exception as e:  # noqa: BLE001
+        log(f"앱 창 아이콘을 바꾸지 못했습니다: {e}")
+
+
+def run_app():
+    """앱처럼 켠다: 검은 창 없이 서버를 뒤에서 켜고 앱 창을 연다. 앱 창을 닫으면 서버와 에이전트도 끈다."""
+    if sys.stdout is None or Path(sys.executable).name.lower() == "pythonw.exe":   # 검은 창이 없으면 기록을 파일로 남긴다
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        out = open(LOG_DIR / "app.log", "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = out
+    port = int(CFG["port"])
+    url = f"http://127.0.0.1:{port}"
+    running = probe(url)
+    if running == APP:   # 이미 켜져 있으면 창만 하나 더 연다
+        if not open_app_window(url) and IS_WIN:
+            os.startfile(url)  # noqa: S606
+        return
+    if running is not None:
+        alert(f"{port}번 포트를 다른 프로그램이 쓰고 있어 {APP}를 켜지 못했습니다. 설정 파일(saia.json)의 port를 다른 번호로 바꿔 주세요.")
+        return
+    migrate_ids()
+    restore_chats()
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    except OSError as e:
+        alert(f"{APP}를 켜지 못했습니다({port}번 포트): {e}")
+        return
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    stop_icon = threading.Event()
+    threading.Thread(target=keep_window_icon, args=(stop_icon,), daemon=True).start()
+    log(f"{APP} 앱: {url}")
+    win = open_app_window(url)
+    if not win and IS_WIN:
+        os.startfile(url)  # noqa: S606   브라우저 탭으로 연다
+    grace = float(CFG.get("app_grace", 15))   # 창이 잠시 끊겨도(새로 고침 등) 이만큼은 기다린다
+    started = time.monotonic()
+    try:
+        while True:
+            time.sleep(1)
+            if win and win.poll() is None:
+                continue
+            idle = VIEWERS.idle_for()
+            if idle < 0 and time.monotonic() - started < 120:   # 화면이 아직 한 번도 붙지 않았으면 조금 더 기다린다
+                continue
+            if idle >= grace or idle < 0:
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_icon.set()
+        log(f"{APP} 앱 창을 닫아 서버를 끕니다")
+        for c in list(CHATS.values()):
+            c.stop()
+        srv.shutdown()
+
+
+def main():
+    if "--install" in sys.argv:
+        install()
+        return
+    if "--check" in sys.argv:
+        print_check()
+        return
+    if "--app" in sys.argv:
+        run_app()
+        return
+    if "--shortcut" in sys.argv:
+        make_shortcuts()
+        return
+    migrate_ids()
+    restore_chats()
+    port = int(CFG["port"])
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+    url = f"http://127.0.0.1:{port}"
+    log(f"{APP} 화면: {url}  (이 창을 닫으면 꺼집니다)")
+    if "--no-browser" not in sys.argv and IS_WIN:
+        try:
+            os.startfile(url)  # noqa: S606
+        except OSError:
+            pass
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for c in list(CHATS.values()):
+            c.stop()
+
+
+if __name__ == "__main__":
+    main()

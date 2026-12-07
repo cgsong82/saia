@@ -1,0 +1,130 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="SAIA, S&J AI Atelier" width="420">
+  </picture>
+</p>
+
+# SAIA (S&J AI Atelier)
+
+English | [한국어](README.ko.md)
+
+SAIA lets Claude, Codex and a local model work together in one project folder, each in its own role. The chat that you open, called the main chat, leads the work. On its own, it passes large repetitive tasks to a worker model and asks a review model to check the results. The screen and the server both run on your PC, and the server uses only the Python standard library.
+
+SAIA connects to agents through the Agent Client Protocol (ACP), a standard protocol for agents. Claude and Codex sign in with their own subscription accounts. A local model connects through OpenCode, and any server that accepts OpenAI-style requests can be used (Ollama, LM Studio, vLLM and others).
+
+## Requirements
+
+- Windows 10 or 11
+- Python 3.10 or later
+- Node.js (npm), to install the Claude and Codex connectors and OpenCode
+- An account for each agent you plan to use: a Claude subscription for Claude and a ChatGPT subscription for Codex (one of the two is enough)
+- Optional: a local model server that accepts OpenAI-style requests, on your PC or inside your organization
+
+## Install and run
+
+1. Download this repository and put it in any folder.
+2. Run `install.bat` once. It installs the programs that connect Claude and Codex to SAIA (ACP adapters), the Codex CLI used for Codex sign-in, and OpenCode. It then checks the connections.
+3. Run `run.bat`. A command window opens, and SAIA opens in your browser. Closing the command window stops SAIA.
+4. Sign in to Claude and Codex once. Use the "Sign in" button in the Models window, or the sign-in button that appears when you first open a chat. A new window opens, and you finish signing in in your browser. SAIA keeps its sign-in data and records in the `runtime` folder, so they do not mix with your own Claude Code or ChatGPT records.
+
+`check.bat` only tests the connections to the agent programs, the local model server and the gates (the MCP servers set in the settings).
+
+### Use SAIA as an app
+
+Run `create-shortcut.bat` once to add a SAIA icon to the desktop and the Start menu. The icon starts the server in the background without a command window and opens a SAIA window without an address bar (an app window of Edge or Chrome). Closing this window also stops the server and the agents. If SAIA is already running, the icon opens one more window.
+
+The app window uses its own browser folder (`runtime\app-window`), so it does not share sign-ins or history with the browser you normally use. When SAIA runs without a command window, it writes its log to `runtime\logs\app.log`. If another program already uses the same port, SAIA does not start and shows a message. In that case, change `port` in `saia.json` to another number.
+
+## Connect a local model
+
+Open "Models" at the bottom left, click "Settings" on the local model line, and fill in these fields.
+
+| Field | What to enter |
+|---|---|
+| Name | The name shown on screen (for example, Qwen or DeepSeek) |
+| Server address | `http://127.0.0.1:11434/v1` (Ollama), `http://127.0.0.1:1234/v1` (LM Studio), `http://server-address:8000/v1` (vLLM) |
+| Model | The model name that the server provides. "Test connection" lists the models on the server. |
+| Key | Only for servers that need a key. SAIA stores the key in `runtime\api_key.txt`, not in the settings file. |
+| This server keeps data inside | Check this box if the server runs on your PC or inside your organization. Only models with this box checked can be used in "Local models only" projects. |
+
+New settings apply to chats that you open after saving. When you open a local model chat, SAIA updates `opencode.json` in the project folder to match the current settings and keeps any other entries that you added yourself. You can also set the key in the environment variable `SAIA_API_KEY`. If this variable is set, SAIA uses it first.
+
+## How to use
+
+- Create a project with "New project" on the left. SAIA creates a folder named after the project and adds rule files (`CLAUDE.md`, `AGENTS.md`), `purpose.md`, `worklog.md` and a `results` folder. Projects created on the Korean screen use Korean names for these (`목적.md`, `작업기록.md`, `결과`). To add a folder that you already have, use "Use an existing folder". SAIA does not change the files in that folder and adds only the rule files that are missing.
+- When you create a project, choose its "Allowed models". "External models allowed" lets the project use every agent. "Local models only" uses only the local models marked as keeping data inside, so questions and file contents are not sent to outside servers.
+- "＋ Chat" opens the new chat window. Set the title, the agent, model, reasoning level and mode for each role, and the reference folders, then open the chat. The window starts with the settings that you last used in that project.
+- The roles are Main (this chat itself), Worker and Review. By default, Main is Claude, Worker is the local model and Review is Codex. The main chat assigns work with `ask_role` from the chat tool (`saia-chat`). If no worker chat is open, SAIA opens one. For each question from a person, the main chat can assign work to Worker up to 6 times and to Review once.
+- When the main chat asks for a review, it checks the same result file itself while the review chat works. It then applies the "must fix" items from both checks and tells the person where the two checks disagreed and which one it followed.
+- Worker chats stay hidden and appear only as a count next to the main chat name (for example, +2). A worker chat that is waiting for approval or sign-in always appears as a tab.
+- The "Pass to another chat" button under an answer sends that answer to another chat in the same project. Text passed between chats is recorded in `.saia\conversation-log.md` in the project folder (`.saia\대화기록.md` in Korean projects).
+- The "＋" button under the input box attaches files or images (up to 10 at a time). SAIA saves attached files in the `attachments` folder of the project (`첨부` in Korean projects).
+- Files that an agent creates appear as file buttons under the answer. The right panel shows HTML, image, PDF, Markdown and CSV files directly. For slides (pptx), Hangul documents (hwpx) and Word documents (docx), it shows the PDF with the same name, if there is one.
+- Agents write the work log with the `add_worklog` tool, and SAIA fills in the date, time and author.
+- "Models" at the bottom left shows how many models are connected. Its window lists "Connected models", which are ready to use, and "Models that need setup", which still need sign-in or settings. For each model, it shows whether the model is installed and signed in, and the account usage for Claude and Codex. Models that are not installed or have no server address do not appear in the new chat window.
+- "My tools" installs skills (a folder with SKILL.md, a `.skill` file or a `.zip` file) for each agent. Installed tools apply to chats that you open afterwards.
+- SAIA creates one Python virtual environment for each project (`runtime\venvs`) and points the agents' `python` and `pip` to it.
+- Chats that you did not close come back after you restart SAIA. When you send a message, the chat starts again and continues the earlier conversation.
+- "한 / EN" at the top right switches the screen between Korean and English. At first, SAIA follows the browser language. Projects created on the English screen get English rule files (`templates\project-en`).
+
+## Settings
+
+Settings are applied in three layers. SAIA starts from the defaults in the code, applies the settings bundle (the `profile` folder), and then applies your personal settings (`saia.json`). `saia.example.json` shows an example of personal settings.
+
+| Key | Meaning |
+|---|---|
+| `port` | Port of the screen address (default 8791) |
+| `app_browser` | Browser program for the app window (if empty, SAIA looks for Edge, then Chrome) |
+| `work_root` | Default location for new projects |
+| `local_model` | Name, description, server address and model of the local model, and whether the server keeps data inside |
+| `roles` | Default roles for new projects (`main`, `worker`, `review`) |
+| `agents` | Agents to use and their commands. To use Gemini (Antigravity CLI), add `"gemini": {}`. |
+| `gate_url`, `gates` | Address and names of the MCP servers (gates) attached to every chat |
+| `api_key_env`, `api_key_file` | Name of the environment variable and the file that hold the key sent to the local model server and the gates |
+| `relay_limit`, `role_limits` | How many times a chat can pass work to other chats or roles for one question from a person |
+
+### Settings bundle (for organizations)
+
+To give many people in an organization the same settings, create a `profile` folder inside the SAIA folder and put `profile.json` in it. This file accepts the same keys as the personal settings, plus the following.
+
+| Key | Meaning |
+|---|---|
+| `brand` | Name (`name`), subtitle (`subtitle`), logo files (`logo`, and `logo_dark` for the dark screen) and shortcut icon (`icon`, .ico) shown on screen. File paths are relative to the `profile` folder. |
+| `labels` | Names of the "Allowed models" choices (`external_ok`, `local_only`) and the phrase that describes the local model (`local_kind`) |
+| `labels_en` | The same names for the English screen |
+| `tool_prefix` | Start of the tool names that agents see (default `saia`, as in `saia-chat`) |
+| `state_dir` | Name of the internal record folder inside each project folder (default `.saia`) |
+| `grade_rules` | Text added to the rule files for each "Allowed models" choice |
+
+If a `profile\templates\project` folder exists, SAIA uses it as the template for the rule files of new projects. Templates can use `{{name}}`, `{{purpose}}`, `{{grade_label}}`, `{{grade_rule}}`, `{{gate_rule}}`, `{{app}}`, `{{chat_tool}}`, `{{state_dir}}` and `{{date}}`. The environment variable `SAIA_PROFILE` can point to a settings bundle folder in another location. The `profile` folder and personal settings files are not committed to the repository.
+
+## Cautions
+
+- The `runtime` folder holds the Claude and Codex sign-in data, keys and chat records. Remove this folder before you give SAIA to anyone else.
+- Do not write the local model server key in a settings file.
+- In "Local models only" projects, you can open only local models marked as keeping data inside, and you cannot pass text to outside agents.
+
+## Files
+
+| File | Contents |
+|---|---|
+| `saia.py` | Screen server and agent connection (ACP) |
+| `saia_bridge.py` | Relay that connects the gates and the chat tool to agents without HTTP support (Gemini) |
+| `web\index.html`, `web\saia-mark.svg`, `web\saia-mark-dark.svg` | Screen and default symbol (light and dark screens) |
+| `web\saia-icon.svg`, `web\saia-icon-*.png`, `web\saia.ico` | App icon (PNG in several sizes for the app window and browser tab, ICO for shortcuts) |
+| `web\i18n.js`, `web\i18n-en.js` | Code that switches the screen to English, and the English dictionary |
+| `templates\project\`, `templates\project-en\` | Templates for the rule files of new projects (Korean, English) |
+| `docs\logo-light.svg`, `docs\logo-dark.svg` | Horizontal logo (light and dark screens) |
+| `saia.example.json` | Example of personal settings |
+| `install.bat`, `run.bat`, `check.bat` | Install, run (with a command window and a browser tab) and connection check |
+| `create-shortcut.bat` | Creates app shortcuts on the desktop and in the Start menu |
+| `tests\` | Tests that check server functions with fake agents (`python tests\run_mock.py` and others) |
+| `LICENSE` | Full text of the license (Apache License 2.0) |
+| `README.ko.md` | This document in Korean |
+
+## License
+
+SAIA is released under the [Apache License 2.0](LICENSE).
+
+Copyright 2026 cgsong82 (S&J AI Atelier)
