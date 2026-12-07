@@ -116,6 +116,7 @@ print("ok")
         pg = b.new_page(viewport={"width": 1300, "height": 900})
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.on("response", lambda r: errors.append(f"{r.status} {r.url}") if "/api/" in r.url and r.status >= 400 else None)
         pg.goto(base + "/")
         pg.evaluate("I18N.set('ko')")
         pg.wait_for_load_state()
@@ -126,6 +127,14 @@ print("ok")
         body = pg.inner_text(".dlg")
         assert ver in body and "9.9.9" in body and "새 기능" in body and pg.inner_text("#ugo") == "내려받는 곳 열기", body
         pg.screenshot(path="/tmp/ui_update.png")
+        # 단추를 실제로 누른다: 지금 확인, 그리고 업데이트(소스로 실행할 때는 내려받는 곳을 새 창으로 연다)
+        pg.click("#uchk")
+        pg.wait_for_function("document.querySelector('#uchk').textContent === '지금 확인'")
+        assert not pg.locator(".toast").count() or "없는 주소" not in pg.inner_text("body"), pg.inner_text("body")[-300:]
+        with pg.context.expect_page() as newp:
+            pg.click("#ugo")
+        assert newp.value.url.rstrip("/").endswith("/page"), newp.value.url
+        # 서버로 가는 요청이 모두 성공했는지(없는 주소 404가 없어야 한다)
         assert not errors, errors
         b.close()
     print("화면: 왼쪽 아래에 '새 버전 9.9.9', 버전 창에 지금 버전, 새 버전, 바뀐 점")

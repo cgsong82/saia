@@ -588,11 +588,11 @@ function dlgUpdate(){
     box.querySelector("#uauto").onchange=async e=>{try{S.upd=await api("/api/update/settings",{check:e.target.checked});toast(e.target.checked?"새 버전을 확인합니다":"새 버전 확인을 껐습니다")}catch(err){toast(err.message)}renderVer()}};
   fill();
   d.querySelector("#uchk").onclick=async e=>{const b=e.currentTarget;b.disabled=true;b.textContent="확인 중…";
-    try{S.upd=await api("/api/update/check")}catch(err){toast(err.message)}b.disabled=false;b.textContent="지금 확인";fill();renderVer()};
+    try{S.upd=await api("/api/update/check",{})}catch(err){toast(err.message)}b.disabled=false;b.textContent="지금 확인";fill();renderVer()};
   d.querySelector("#ugo").onclick=async e=>{const b=e.currentTarget,u=S.upd||{};
     if(u.mode!=="installer"){if(u.page)window.open(u.page,"_blank");return}
     b.disabled=true;b.textContent="내려받는 중…";
-    try{const r=await api("/api/update/apply");if(r.open){window.open(r.open,"_blank");return}
+    try{const r=await api("/api/update/apply",{});if(r.open){window.open(r.open,"_blank");return}
       d.querySelector("#ubody").innerHTML=`<div class="hint">${esc(r.detail||"")}</div><div class="hint">이 창은 곧 닫힙니다. 열려 있던 채팅은 다시 열면 이어집니다.</div>`;
       d.querySelector("#uchk").hidden=true;b.hidden=true}catch(err){toast(err.message);b.disabled=false;b.textContent=`${u.latest}로 업데이트`}};
 }
