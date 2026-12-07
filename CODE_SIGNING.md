@@ -18,7 +18,7 @@ Until then, release files are not signed, and Windows may show "Windows protecte
 - All release files are built by GitHub Actions on GitHub-hosted Windows runners from the source in this repository. The workflow is [`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml), and the installer script is [`installer/saia.iss`](installer/saia.iss). Build scripts count as source code and follow the same review rules.
 - A release starts when the approver publishes a GitHub release with a version tag (`v<version>`). The workflow checks that the tag matches the version in `saia.py`, builds `SAIA.exe`, tests it, builds the installer from it, and tests a silent install and uninstall.
 - Every signing request is approved by hand in SignPath. No file built on a personal computer is signed.
-- Only files built from this repository are signed. Python and the libraries that PyInstaller packs into `SAIA.exe` are open source and are not signed separately as SAIA's own work.
+- Only files built from this repository are signed. `SAIA.exe` also contains components made by others, packed in by PyInstaller: Python, the open source libraries pywebview and pythonnet, and Microsoft's WebView2 libraries (`Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.WinForms.dll`, `WebView2Loader.dll`), which connect SAIA to the WebView2 engine built into Windows. These components are not signed as SAIA's own work.
 - The product name in the file metadata is `SAIA`, and the product version matches the release tag.
 
 ## Team roles

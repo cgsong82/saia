@@ -33,7 +33,7 @@ You can install SAIA as a Windows program or run it from source with Python.
 
 1. Install Node.js from [nodejs.org](https://nodejs.org). The Claude and Codex connectors run on it.
 2. Download `SAIA-Setup-<version>.exe` from [Releases](https://github.com/cgsong82/saia/releases) and run it. SAIA is installed for your user account only (in `%LOCALAPPDATA%\Programs\SAIA`), so no administrator rights are needed. Release files are not code-signed yet, so Windows may show "Windows protected your PC". Click "More info", then "Run anyway".
-3. Start SAIA from the Start menu or the desktop shortcut.
+3. Start SAIA from the Start menu or the desktop shortcut. SAIA opens in its own window, drawn by WebView2, the web engine built into Windows. You can pin it to the taskbar like any other app, and closing the window stops SAIA. On a PC without WebView2, SAIA opens in an Edge or Chrome app window instead.
 4. Open "Models" at the bottom left and press "Install" to install the connectors in a new window. When it finishes, press "Check again" and sign in to Claude and Codex.
 
 "Version" at the bottom left shows the installed version. When a new version is out, it shows "New version" and a button that downloads the new installer, closes SAIA, installs the update and opens SAIA again. Settings and sign-ins are kept. SAIA keeps its settings, sign-ins and records in the install folder. To remove SAIA, open Settings, Apps, Installed apps and uninstall SAIA. The uninstaller asks whether to delete the settings and sign-in data as well. Files in your project folders stay.
@@ -51,9 +51,9 @@ Each release also includes `SAIA.exe`, the same program as a single file, for th
 
 #### Use SAIA as an app
 
-Run `create-shortcut.bat` once to add a SAIA icon to the desktop and the Start menu. The icon starts the server in the background without a command window and opens a SAIA window without an address bar (an app window of Edge or Chrome). Closing this window also stops the server and the agents. If SAIA is already running, the icon opens one more window.
+Run `create-shortcut.bat` once to add a SAIA icon to the desktop and the Start menu. The icon starts the server in the background without a command window and opens a SAIA window without an address bar. From source, this is an app window of Edge or Chrome; if you install pywebview (`pip install pywebview`), SAIA opens its own WebView2 window as the Windows program does. Closing this window also stops the server and the agents. If SAIA is already running, the icon opens one more window.
 
-The app window uses its own browser folder (`runtime\app-window`), so it does not share sign-ins or history with the browser you normally use. When SAIA runs without a command window, it writes its log to `runtime\logs\app.log`. If another program already uses the same port, SAIA does not start and shows a message. In that case, change `port` in `saia.json` to another number.
+The app window keeps its screen settings in `runtime\webview` (or `runtime\app-window` for the Edge or Chrome window), so it does not share sign-ins or history with the browser you normally use. When SAIA runs without a command window, it writes its log to `runtime\logs\app.log`. If another program already uses the same port, SAIA does not start and shows a message. In that case, change `port` in `saia.json` to another number.
 
 ## Connect a local model
 
@@ -98,7 +98,8 @@ Settings are applied in three layers. SAIA starts from the defaults in the code,
 | Key | Meaning |
 |---|---|
 | `port` | Port of the screen address (default 8791) |
-| `app_browser` | Browser program for the app window (if empty, SAIA looks for Edge, then Chrome) |
+| `app_window` | App window: `auto` (SAIA's own WebView2 window when available, otherwise an Edge or Chrome app window), `webview` or `browser` |
+| `app_browser` | Browser program for the Edge or Chrome app window (if empty, SAIA looks for Edge, then Chrome) |
 | `work_root` | Default location for new projects |
 | `local_model` | Name, description, server address and model of the local model, and whether the server keeps data inside |
 | `roles` | Default roles for new projects (`main`, `worker`, `review`) |
@@ -142,7 +143,7 @@ If a `profile\templates\project` folder exists, SAIA uses it as the template for
 | `saia.example.json` | Example of personal settings |
 | `install.bat`, `run.bat`, `check.bat` | Install, run (with a command window and a browser tab) and connection check |
 | `create-shortcut.bat` | Creates app shortcuts on the desktop and in the Start menu |
-| `tests\` | Tests that check server functions with fake agents (`python tests\run_mock.py` and others), the SAIA.exe and installer checks (`exe_smoke.py`, `setup_smoke.py`) and the README screenshots (`readme_shots.py`, fictional sample data) |
+| `tests\` | Tests that check server functions with fake agents (`python tests\run_mock.py` and others), the SAIA.exe, app window and installer checks (`exe_smoke.py`, `webview_smoke.py`, `setup_smoke.py`) and the README screenshots (`readme_shots.py`, fictional sample data) |
 | `docs\screenshots\` | Screenshots used in the README |
 | `installer\` | Installer script (`saia.iss`, Inno Setup), version information for SAIA.exe (`make_version.py`) and release notes |
 | `.github\workflows\build-exe.yml` | Builds SAIA.exe and the installer on GitHub (Windows), tests both and attaches them to each release |

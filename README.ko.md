@@ -33,7 +33,7 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 
 1. [nodejs.org](https://nodejs.org)에서 Node.js를 설치합니다. Claude와 Codex의 연결 프로그램이 Node.js에서 실행됩니다.
 2. [Releases](https://github.com/cgsong82/saia/releases)에서 `SAIA-Setup-<버전>.exe`를 내려받아 실행합니다. SAIA는 지금 사용자 계정에만 설치되므로(`%LOCALAPPDATA%\Programs\SAIA`) 관리자 권한이 필요 없습니다. 아직 코드 서명이 없는 프로그램이라 "Windows의 PC 보호" 창이 나올 수 있습니다. 이때는 "추가 정보"를 누른 뒤 "실행"을 누릅니다.
-3. 시작 메뉴나 바탕화면 바로가기에서 SAIA를 엽니다.
+3. 시작 메뉴나 바탕화면 바로가기에서 SAIA를 엽니다. SAIA는 Windows에 들어 있는 웹 엔진(WebView2)으로 자기 창을 띄웁니다. 다른 앱처럼 작업 표시줄에 고정할 수 있고, 창을 닫으면 SAIA도 꺼집니다. WebView2가 없는 PC에서는 Edge나 Chrome의 앱 창으로 엽니다.
 4. 왼쪽 아래의 "모델 상태"를 열고 "설치"를 누르면 새 창에서 연결 프로그램이 설치됩니다. 설치가 끝나면 "다시 확인"을 누르고 Claude와 Codex에 로그인합니다.
 
 왼쪽 아래 "버전"에 설치된 버전이 보입니다. 새 버전이 나오면 "새 버전"으로 바뀌고, 업데이트 단추를 누르면 새 설치 프로그램을 내려받아 SAIA를 닫고 설치한 뒤 다시 엽니다. 설정과 로그인 정보는 그대로 남습니다. SAIA는 설정, 로그인 정보, 기록을 설치 폴더에 저장합니다. SAIA를 지우려면 설정, 앱, 설치된 앱에서 SAIA를 제거합니다. 제거할 때 설정과 로그인 정보도 지울지 묻습니다. 과제 폴더 안의 파일은 지우지 않습니다.
@@ -51,9 +51,9 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 
 #### 앱처럼 사용하기
 
-`create-shortcut.bat`을 한 번 실행하면 바탕화면과 시작 메뉴에 SAIA 아이콘이 생깁니다. 아이콘을 누르면 명령 창 없이 서버가 실행되고, 주소창이 없는 SAIA 창(Edge나 Chrome의 앱 창)이 열립니다. 이 창을 닫으면 서버와 에이전트도 함께 종료됩니다. SAIA가 이미 실행 중일 때 아이콘을 다시 누르면 창만 하나 더 열립니다.
+`create-shortcut.bat`을 한 번 실행하면 바탕화면과 시작 메뉴에 SAIA 아이콘이 생깁니다. 아이콘을 누르면 명령 창 없이 서버가 실행되고, 주소창이 없는 SAIA 창이 열립니다. 소스로 실행하면 Edge나 Chrome의 앱 창으로 열리고, pywebview를 설치하면(`pip install pywebview`) Windows 프로그램처럼 SAIA 자체 창(WebView2)으로 열립니다. 이 창을 닫으면 서버와 에이전트도 함께 종료됩니다. SAIA가 이미 실행 중일 때 아이콘을 다시 누르면 창만 하나 더 열립니다.
 
-앱 창은 SAIA 전용 브라우저 폴더(`runtime\app-window`)를 사용하므로, 평소에 사용하는 브라우저의 로그인 정보나 기록과 섞이지 않습니다. 명령 창 없이 실행할 때의 기록은 `runtime\logs\app.log`에 남습니다. 다른 프로그램이 SAIA와 같은 포트를 사용하고 있으면 SAIA는 실행되지 않고 알림 창을 띄웁니다. 이때는 `saia.json`의 `port`를 다른 번호로 바꿉니다.
+앱 창은 화면 설정을 SAIA 전용 폴더(`runtime\webview`, Edge나 Chrome 앱 창이면 `runtime\app-window`)에 두므로, 평소에 사용하는 브라우저의 로그인 정보나 기록과 섞이지 않습니다. 명령 창 없이 실행할 때의 기록은 `runtime\logs\app.log`에 남습니다. 다른 프로그램이 SAIA와 같은 포트를 사용하고 있으면 SAIA는 실행되지 않고 알림 창을 띄웁니다. 이때는 `saia.json`의 `port`를 다른 번호로 바꿉니다.
 
 ## 로컬 모델 연결
 
@@ -98,7 +98,8 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 | 키 | 뜻 |
 |---|---|
 | `port` | 화면 주소의 포트(기본 8791) |
-| `app_browser` | 앱 창을 열 브라우저의 실행 파일(비워 두면 Edge, Chrome 순서로 찾음) |
+| `app_window` | 앱 창 방식: `auto`(WebView2가 있으면 SAIA 자체 창, 없으면 Edge나 Chrome 앱 창), `webview`, `browser` |
+| `app_browser` | Edge나 Chrome 앱 창을 열 브라우저의 실행 파일(비워 두면 Edge, Chrome 순서로 찾음) |
 | `work_root` | 새 과제를 만드는 기본 위치 |
 | `local_model` | 로컬 모델의 이름, 설명, 서버 주소, 모델, 외부로 나가지 않는 서버인지 여부 |
 | `roles` | 새 과제의 기본 역할(`main`, `worker`, `review`) |
@@ -142,7 +143,7 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 | `saia.example.json` | 개인 설정의 예 |
 | `install.bat`, `run.bat`, `check.bat` | 설치, 실행(명령 창과 브라우저 탭으로 실행), 연결 점검 |
 | `create-shortcut.bat` | 바탕화면과 시작 메뉴에 앱 바로가기 만들기 |
-| `tests\` | 시험용 가짜 에이전트로 서버 기능을 확인하는 시험(`python tests\run_mock.py` 등), SAIA.exe와 설치 프로그램 점검(`exe_smoke.py`, `setup_smoke.py`), README 화면 사진(`readme_shots.py`, 가상 예시 자료) |
+| `tests\` | 시험용 가짜 에이전트로 서버 기능을 확인하는 시험(`python tests\run_mock.py` 등), SAIA.exe, 앱 창, 설치 프로그램 점검(`exe_smoke.py`, `webview_smoke.py`, `setup_smoke.py`), README 화면 사진(`readme_shots.py`, 가상 예시 자료) |
 | `docs\screenshots\` | README에 넣은 화면 사진 |
 | `installer\` | 설치 프로그램 스크립트(`saia.iss`, Inno Setup), SAIA.exe의 버전 정보(`make_version.py`), 릴리스 안내문 |
 | `.github\workflows\build-exe.yml` | GitHub(Windows)에서 SAIA.exe와 설치 프로그램을 만들고 시험한 뒤 릴리스에 붙임 |
