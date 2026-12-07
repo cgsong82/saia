@@ -60,6 +60,16 @@ def start():
                          if (app / "runtime" / "logs" / "app.log").exists() else "기록 없음")
 
 
+def saia_page(b):
+    """창이 SAIA 화면을 다 열 때까지 기다린다(처음에는 빈 페이지일 수 있다)."""
+    for _ in range(60):
+        hit = [x for c in b.contexts for x in c.pages if "127.0.0.1:18961" in x.url]
+        if hit:
+            return hit[0]
+        time.sleep(0.5)
+    raise AssertionError("SAIA 화면이 열리지 않음: " + str([x.url for c in b.contexts for x in c.pages]))
+
+
 def close_and_wait(p):
     wins = windows_of(None)
     assert wins, "SAIA 창을 찾지 못함"
@@ -76,7 +86,7 @@ p = start()
 try:
     with sync_playwright() as pw:
         b = pw.chromium.connect_over_cdp("http://127.0.0.1:9333")
-        pg = next(x for c in b.contexts for x in c.pages if "127.0.0.1:18961" in x.url)
+        pg = saia_page(b)
         pg.wait_for_selector("#btnVer", timeout=30000)
         ua = pg.evaluate("navigator.userAgent")
         assert "Edg/" in ua, ua
@@ -98,7 +108,7 @@ try:
     p = start()
     with sync_playwright() as pw:
         b = pw.chromium.connect_over_cdp("http://127.0.0.1:9333")
-        pg = next(x for c in b.contexts for x in c.pages if "127.0.0.1:18961" in x.url)
+        pg = saia_page(b)
         pg.wait_for_selector("#btnVer", timeout=30000)
         assert "Version" in pg.inner_text("#btnVer"), pg.inner_text("#btnVer")
         b.close()
