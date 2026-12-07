@@ -89,6 +89,17 @@ Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flag
 Filename: "{app}\{#ExeName}"; Flags: nowait; Check: RestartAfterUpdate
 
 [Code]
+function SetEnvironmentVariable(lpName, lpValue: String): Boolean;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
+function InitializeSetup(): Boolean;
+begin
+  // An older app may start setup with its own PyInstaller variables. The app started at the end
+  // must unpack itself afresh instead of looking for the old app's temporary folder.
+  SetEnvironmentVariable('PYINSTALLER_RESET_ENVIRONMENT', '1');
+  Result := True;
+end;
+
 function RestartAfterUpdate(): Boolean;
 begin
   Result := WizardSilent() and (ExpandConstant('{param:SAIARESTART|0}') = '1');

@@ -3,8 +3,10 @@
 Usage: python tests/setup_smoke.py dist/SAIA-Setup-<version>.exe <version> [app id]
 An app built on SAIA passes its own setup file and app id (the app name comes from the setup file name).
 """
+import json
 import os
 import subprocess
+import urllib.request
 import sys
 import tempfile
 import time
@@ -14,6 +16,7 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
 setup, version = Path(sys.argv[1]).resolve(), sys.argv[2]
 APPID = sys.argv[3] if len(sys.argv) > 3 else "{7D4B2C1E-5A3F-4E8B-9C6D-2F1A0B3E4D5C}"
+PORT = int(sys.argv[4]) if len(sys.argv) > 4 else 8791   # 설치된 앱이 켜지는 포트(설정 묶음의 port)
 NAME = setup.name.split("-Setup-")[0]
 EXE = NAME + ".exe"
 app = Path(tempfile.mkdtemp(prefix="saia-setup-")) / NAME
@@ -44,16 +47,21 @@ assert Path(entry["InstallLocation"].rstrip("\\")) == app, entry
 assert menu.is_file(), menu
 print("설치:", entry["DisplayName"], entry["DisplayVersion"], "/ 시작 메뉴 바로가기 있음 /", out)
 
-# 업데이트 단추와 같은 방식(/SILENT /SAIARESTART=1)으로 다시 설치하면 끝난 뒤 SAIA가 다시 켜진다
-r = subprocess.run([str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SAIARESTART=1", f"/DIR={app}"], timeout=300)
+# 업데이트 단추와 같은 방식(/SILENT /SAIARESTART=1)으로 다시 설치하면 끝난 뒤 앱이 다시 켜진다.
+# 업데이트 단추는 꺼지는 앱에서 설치를 시작하므로, 그 앱의 PyInstaller 환경 변수(_PYI_...)가 넘어온 상황을 흉내 낸다.
+# 다시 켜진 앱이 화면 서버까지 켜야 성공이다(부품을 못 찾으면 오류 창만 띄운 채 프로세스는 남는다).
+stale = dict(os.environ, _PYI_APPLICATION_HOME_DIR=str(app.parent / "_MEI_gone"), _PYI_ARCHIVE_FILE=str(app / EXE), _PYI_PARENT_PROCESS_LEVEL="1")
+r = subprocess.run([str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SAIARESTART=1", f"/DIR={app}"], timeout=300, env=stale)
 assert r.returncode == 0, ("update install", r.returncode)
 started = False
-for _ in range(30):
-    if EXE in subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True).stdout:
-        started = True
-        break
-    time.sleep(1)
-assert started, f"업데이트 설치 뒤 {NAME}가 다시 켜지지 않음"
+for _ in range(90):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/state", timeout=2) as resp:
+            started = json.loads(resp.read().decode())["brand"]["name"] == NAME
+            break
+    except Exception:  # noqa: BLE001
+        time.sleep(1)
+assert started, f"업데이트 설치 뒤 {NAME}가 다시 켜지지 않음(화면 서버가 응답하지 않음)"
 subprocess.run(["taskkill", "/IM", EXE, "/T", "/F"], capture_output=True)
 subprocess.run(["taskkill", "/IM", "msedge.exe", "/T", "/F"], capture_output=True)   # 앱 창
 time.sleep(3)

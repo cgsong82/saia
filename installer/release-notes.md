@@ -1,7 +1,7 @@
 ## What's new in {version}
 
-- An organization can now build its own Windows program from SAIA, with its name, icon and settings bundle packed inside. Such a program installs into its own folder, keeps its own settings file and can be installed next to SAIA.
-- Nothing changes in how SAIA itself works. From 0.2.1, update with "Version" at the bottom left.
+- After the update button installs a new version, SAIA opens again correctly. In 0.2.2, a "Failed to load Python DLL" message could appear at that point. The update itself was installed, and SAIA opened normally from the Start menu.
+- Since 0.2.2, an organization can build its own Windows program from SAIA, with its name, icon and settings bundle packed inside, and install it next to SAIA.
 
 ## Install
 

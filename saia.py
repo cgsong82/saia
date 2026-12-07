@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.2.2"
+APP_VERSION = "0.2.3"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -4269,10 +4269,11 @@ def apply_update():
           f"Start-Process -FilePath '{q}' -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/SAIARESTART=1'")
     flags = 0x00000200 | HIDE   # CREATE_NEW_PROCESS_GROUP: SAIA가 꺼져도 남는다
     cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", ps]
+    env = fresh_env()
     try:
-        subprocess.Popen(cmd, creationflags=flags | 0x01000000)   # CREATE_BREAKAWAY_FROM_JOB
+        subprocess.Popen(cmd, creationflags=flags | 0x01000000, env=env)   # CREATE_BREAKAWAY_FROM_JOB
     except OSError:
-        subprocess.Popen(cmd, creationflags=flags)
+        subprocess.Popen(cmd, creationflags=flags, env=env)
     log(f"새 판 {info['latest']}을 설치하려고 {APP}를 닫습니다")
     threading.Timer(1.5, quit_for_update).start()
     return {"ok": True, "detail": f"{info['latest']} 판을 설치합니다. 잠시 뒤 {APP}가 다시 열립니다"}
@@ -4299,6 +4300,15 @@ def save_update_setting(on):
     reload_config()
     start_update_loop()
     return check_update()
+
+
+def fresh_env():
+    """이 프로그램이 꺼진 뒤에도 남을 프로세스에 줄 환경 변수.
+    SAIA.exe(PyInstaller 한 파일)는 켤 때 부품을 임시 폴더에 풀고 그 위치를 _PYI_ 환경 변수로 남긴다. 이 값이 넘어가면
+    나중에 켜지는 새 SAIA.exe가 이미 지워진 옛 폴더를 찾다가 'Failed to load Python DLL'로 멈추므로, 지우고 새로 풀게 한다."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("_PYI_", "_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
 
 
 def quit_for_update():

@@ -37,6 +37,28 @@ def post(path, body):
 r = subprocess.run([str(app / exe.name), "--version"], capture_output=True, timeout=120)
 print("--version:", r.returncode, r.stdout.decode("utf-8", "replace").strip() or "(창 프로그램이라 출력 없음)")
 
+# 꺼지는 앱이 남긴 PyInstaller 환경 변수를 받은 채 켜지는 경우(업데이트 뒤 다시 켜기). 흉내 낸 값으로 문제를 재현하고,
+# PYINSTALLER_RESET_ENVIRONMENT=1이면 새로 풀어 정상으로 켜지는지 본다.
+stale = dict(__import__("os").environ, _PYI_APPLICATION_HOME_DIR=str(work / "_MEI_gone"), _PYI_ARCHIVE_FILE=str(app / exe.name),
+             _PYI_PARENT_PROCESS_LEVEL="1")
+
+
+def version_with(env):
+    pr = subprocess.Popen([str(app / exe.name), "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    try:
+        out = pr.communicate(timeout=40)[0].decode("utf-8", "replace").strip()
+        return pr.returncode, out
+    except subprocess.TimeoutExpired:   # 실패하면 오류 창을 띄운 채 멈춘다
+        subprocess.run(["taskkill", "/PID", str(pr.pid), "/T", "/F"], capture_output=True)
+        return None, ""
+
+
+rc, out = version_with(stale)
+print("옛 환경 변수를 받은 채 켜기:", "재현됨(켜지지 않음)" if not out.startswith(NAME) else "재현 안 됨(그대로 켜짐)")
+rc, out = version_with(dict(stale, PYINSTALLER_RESET_ENVIRONMENT="1"))
+assert rc == 0 and out.startswith(NAME), (rc, out)
+print("PYINSTALLER_RESET_ENVIRONMENT=1이면 새로 풀어 켜짐:", out)
+
 r = subprocess.run([str(app / exe.name), "--pick-folder", "", "t"], capture_output=True, timeout=120,
                    env=dict(__import__("os").environ, SAIA_TK_CHECK="1"))
 assert r.stdout.decode().startswith("tk "), (r.returncode, r.stdout, r.stderr)   # 폴더 고르기 창(tkinter)이 함께 묶였다
