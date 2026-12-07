@@ -1506,22 +1506,64 @@ def front_explorer(before, name, wait=3.0):
             h = next((x for x in explorer_windows() if x not in before), None)
         if not h:   # 이미 열려 있던 같은 폴더 창을 다시 쓴 경우
             h = next((x for x, t in explorer_windows().items() if t == name), None)
-        if not h:
-            return
-        fg = u.GetForegroundWindow()
-        me = ctypes.windll.kernel32.GetCurrentThreadId()
-        other = u.GetWindowThreadProcessId(fg, None) if fg else 0
-        joined = bool(other and other != me and u.AttachThreadInput(me, other, True))
-        try:
-            if u.IsIconic(h):
-                u.ShowWindow(h, 9)   # 최소화되어 있으면 되돌린다
-            u.BringWindowToTop(h)
-            u.SetForegroundWindow(h)
-        finally:
-            if joined:
-                u.AttachThreadInput(me, other, False)
-        if u.GetForegroundWindow() != h:
-            u.SwitchToThisWindow(h, True)
+        if h:
+            raise_window(h)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def raise_window(h):
+    """창을 앞으로 올린다. 지금 앞에 있는 창의 입력에 잠깐 붙어서(AttachThreadInput) 그 권한으로 올린다."""
+    u, ctypes, wintypes = _user32()
+    fg = u.GetForegroundWindow()
+    me = ctypes.windll.kernel32.GetCurrentThreadId()
+    other = u.GetWindowThreadProcessId(fg, None) if fg else 0
+    joined = bool(other and other != me and u.AttachThreadInput(me, other, True))
+    try:
+        if u.IsIconic(h):
+            u.ShowWindow(h, 9)   # 최소화되어 있으면 되돌린다
+        u.BringWindowToTop(h)
+        u.SetForegroundWindow(h)
+    finally:
+        if joined:
+            u.AttachThreadInput(me, other, False)
+    if u.GetForegroundWindow() != h:
+        u.SwitchToThisWindow(h, True)
+
+
+def top_windows():
+    """보이는 최상위 창 {창 번호: 제목}(제목이 있는 것만). Windows가 아니거나 실패하면 빈 사전."""
+    if not IS_WIN:
+        return {}
+    try:
+        u, ctypes, wintypes = _user32()
+        out = {}
+
+        def each(h, _):
+            if u.IsWindowVisible(h):
+                buf = ctypes.create_unicode_buffer(512)
+                u.GetWindowTextW(h, buf, 512)
+                if buf.value:
+                    out[h] = buf.value
+            return True
+        u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(each), 0)
+        return out
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def front_opened(before, stem, wait=25.0):
+    """기본 프로그램(PowerPoint, 한글 등)으로 연 파일의 창을 앞으로 가져온다.
+    이 앱이 연 프로그램 창도 탐색기처럼 뒤에 열리므로, 제목에 파일 이름이 든 창이 나타나면 앞으로 올린다."""
+    key = stem.lower()
+    end = time.time() + wait
+    try:
+        while time.time() < end:
+            time.sleep(0.3)
+            hits = [h for h, t in top_windows().items() if key in t.lower() and t != APP]
+            if hits:
+                raise_window(next((h for h in hits if h not in before), hits[0]))
+                return
     except Exception:  # noqa: BLE001
         pass
 
@@ -3540,7 +3582,9 @@ class Handler(BaseHTTPRequestHandler):
                 if target is None or not target.is_file():
                     raise ValueError("파일이 없습니다")
                 if IS_WIN:
+                    before = top_windows()
                     os.startfile(str(target))  # noqa: S606  이 PC의 기본 프로그램(PowerPoint, 한글 등)으로 연다
+                    threading.Thread(target=front_opened, args=(before, target.stem), daemon=True).start()
                 self._json({"ok": True, "opened": str(target)})
             elif u.path == "/api/open-folder":
                 p = project_by_id(b.get("id"))
