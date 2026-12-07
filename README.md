@@ -90,7 +90,7 @@ To give many people in an organization the same settings, create a `profile` fol
 
 | Key | Meaning |
 |---|---|
-| `brand` | Name (`name`), subtitle (`subtitle`), logo files (`logo`, and `logo_dark` for the dark screen) and shortcut icon (`icon`, .ico) shown on screen. File paths are relative to the `profile` folder. |
+| `brand` | Name (`name`), subtitle (`subtitle`), logo files (`logo`, and `logo_dark` for the dark screen) and app icon (`icon`, .ico, used for shortcuts, the app window and the browser tab) shown on screen. File paths are relative to the `profile` folder. |
 | `labels` | Names of the "Allowed models" choices (`external_ok`, `local_only`) and the phrase that describes the local model (`local_kind`) |
 | `labels_en` | The same names for the English screen |
 | `tool_prefix` | Start of the tool names that agents see (default `saia`, as in `saia-chat`) |

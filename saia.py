@@ -3107,9 +3107,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 b = CFG["brand"]
-                logos = [WEB / "saia-mark.svg", WEB / "saia-mark-dark.svg", WEB / "saia-icon.svg", WEB / "saia-icon-256.png"] + [PROFILE_DIR / b[k] for k in ("logo", "logo_dark") if b.get(k)]
+                logos = [WEB / "saia-mark.svg", WEB / "saia-mark-dark.svg", WEB / "saia-icon.svg", WEB / "saia-icon-256.png"] + [PROFILE_DIR / b[k] for k in ("logo", "logo_dark", "icon") if b.get(k)]
                 ver = str(int(max((p.stat().st_mtime for p in logos if p.is_file()), default=0)))   # 로고가 바뀌면 브라우저가 새로 받게
-                if b.get("logo"):   # 설정 묶음의 로고를 탭 아이콘으로
+                if b.get("icon") and app_icon():   # 설정 묶음의 앱 아이콘(.ico, 크기별 그림)을 탭과 앱 창 아이콘으로
+                    icons = f'<link rel="icon" href="/brand-icon?v={ver}">'
+                elif b.get("logo"):   # 설정 묶음의 로고를 탭 아이콘으로
                     icons = f'<link rel="icon" href="/brand-logo?icon=1&v={ver}">'
                 else:   # 크기별 그림을 주어 작업 표시줄에서도 흐리지 않게 한다
                     icons = "".join(f'<link rel="icon" type="image/png" sizes="{n}x{n}" href="/saia-icon-{n}.png?v={ver}">'
@@ -3145,6 +3147,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(tools_state())
             elif u.path == "/api/local":
                 self._json(local_settings())
+            elif u.path == "/brand-icon":   # 설정 묶음의 앱 아이콘(없으면 기본 아이콘)
+                path = app_icon() or (WEB / "saia.ico")
+                data = path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "image/x-icon")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "max-age=3600")
+                self.end_headers()
+                self.wfile.write(data)
             elif u.path == "/brand-logo":   # ?dark=1이면 어두운 화면용(따로 없으면 같은 그림), ?icon=1이면 바탕 있는 앱 아이콘
                 dark, b = q.get("dark", [""])[0] == "1", CFG["brand"]
                 icon = q.get("icon", [""])[0] == "1"

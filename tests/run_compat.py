@@ -49,11 +49,12 @@ threading.Thread(target=msrv.serve_forever, daemon=True).start()
 prof = app / "profile"
 (prof / "templates" / "project").mkdir(parents=True)
 (prof / "org-mark.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"><title>org</title></svg>', encoding="utf-8")
+shutil.copyfile(SRC / "web" / "saia.ico", prof / "org.ico")   # 기관 앱 아이콘(시험에서는 기본 아이콘 사본)
 (prof / "templates" / "project" / "CLAUDE.md").write_text("# {{name}}\n\n기관 규칙. kira-chat을 쓴다. 등급 {{grade}}\n- {{grade_rule}}\n", encoding="utf-8")
 (prof / "templates" / "project" / "AGENTS.md").write_text("CLAUDE.md를 따른다.\n", encoding="utf-8")
 (prof / "templates" / "project" / "작업기록.md").write_text("| {{date}} | KIRA | 과제 공간을 만듦 |\n", encoding="utf-8")
 (prof / "profile.json").write_text(json.dumps({
-    "brand": {"name": "KIRA", "subtitle": "Org Research Assistant", "logo": "org-mark.svg"},
+    "brand": {"name": "KIRA", "subtitle": "Org Research Assistant", "logo": "org-mark.svg", "icon": "org.ico"},
     "labels": {"external_ok": "외부 모델 허용", "local_only": "원내 모델만", "local_kind": "원내 서버 모델"},
     "tool_prefix": "kira", "state_dir": ".kira", "api_key_env": "KIRA_API_KEY",
     "local_model": {"name": "DeepSeek", "note": "원내 서버", "internal": True},
@@ -124,6 +125,9 @@ try:
     page = urllib.request.urlopen(base + "/").read().decode("utf-8")
     assert "<title>KIRA</title>" in page and "Org Research Assistant" in page and '"kira-theme"' in page and "SAIA" not in page
     assert b"<title>org</title>" in urllib.request.urlopen(base + "/brand-logo").read()
+    assert "/brand-icon?v=" in page and "/saia-icon-" not in page, page[:600]   # 탭 아이콘은 기관 앱 아이콘
+    with urllib.request.urlopen(base + "/brand-icon") as r:
+        assert r.headers["Content-Type"] in ("image/x-icon", "image/vnd.microsoft.icon") and r.read() == (prof / "org.ico").read_bytes()
     print("이름·로고·라벨: KIRA, 원내 모델만, DeepSeek(원내 서버)")
 
     # 옛 이름 옮기기

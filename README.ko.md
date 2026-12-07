@@ -90,7 +90,7 @@ SAIA는 표준 규약인 ACP(Agent Client Protocol)로 에이전트와 연결합
 
 | 키 | 뜻 |
 |---|---|
-| `brand` | 화면에 표시할 이름(`name`), 부제(`subtitle`), 로고 파일(`logo`, 어두운 화면용 `logo_dark`), 바로가기 아이콘(`icon`, .ico). 파일 경로는 `profile` 폴더를 기준으로 합니다. |
+| `brand` | 화면에 표시할 이름(`name`), 부제(`subtitle`), 로고 파일(`logo`, 어두운 화면용 `logo_dark`), 앱 아이콘(`icon`, .ico. 바로가기, 앱 창, 브라우저 탭에 씀). 파일 경로는 `profile` 폴더를 기준으로 합니다. |
 | `labels` | 과제의 '쓸 수 있는 모델' 선택지 이름(`external_ok`, `local_only`)과 로컬 모델을 소개하는 말(`local_kind`) |
 | `labels_en` | 영어 화면에서 사용하는 같은 이름 |
 | `tool_prefix` | 에이전트에게 보이는 도구 이름의 앞부분(기본 `saia`, 예: `saia-chat`) |
