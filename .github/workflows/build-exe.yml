@@ -13,6 +13,8 @@ on:
       - "tests/setup_smoke.py"
       - ".github/workflows/build-exe.yml"
     tags: ["v*"]
+  release:
+    types: [published]   # a release made on the GitHub page also builds and attaches the files
   workflow_dispatch:
 
 permissions:
@@ -21,7 +23,7 @@ permissions:
 
 concurrency:
   group: build-exe-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   build:
