@@ -18,7 +18,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18799, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"], "gates": [],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"], "gates": [],
     "agents": {"claude": {"cmd": [sys.executable, fake, "--termauth"]},
                "codex": {"cmd": [sys.executable, fake],   # Codex CLI 대신: CODEX_HOME에 로그인 파일을 만들고 지운다
                          "login_cmd": [sys.executable, "-c", "import os,pathlib; pathlib.Path(os.environ['CODEX_HOME'],'auth.json').write_text('{}')"],

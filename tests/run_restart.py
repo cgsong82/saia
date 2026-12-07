@@ -20,7 +20,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18793, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"local": {"cmd": [sys.executable, fake, "--load"]}, "claude": {"cmd": [sys.executable, fake]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18793"
 events = []

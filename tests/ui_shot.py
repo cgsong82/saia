@@ -25,7 +25,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18792, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": dict(local={"cmd": [sys.executable, fake, "--longtitle", "--config"]}, claude={"cmd": [sys.executable, fake, "--startup", "--config", "--manyopts"]},
                    codex={"cmd": [sys.executable, "-c", "import sys; sys.stderr.write('로그인이 필요합니다\\n')"]}, gemini={})}), encoding="utf-8")
 (app / "runtime" / "codex-home").mkdir(parents=True, exist_ok=True)
@@ -166,7 +166,7 @@ try:
         pg.click("#aPick")
         pg.wait_for_selector("#optMenu [data-path]", timeout=5000)
         pg.screenshot(path=str(OUT / "9_picker.png"))
-        pg.click("#optMenu [data-path='.saia/대화기록.md']")
+        pg.click("#optMenu [data-path='.saia/conversation-log.md']")
         pg.wait_for_timeout(500)
         pg.screenshot(path=str(OUT / "9_talk.png"))
         pg.click("[data-arttoggle]")
@@ -220,29 +220,29 @@ try:
         pg.keyboard.press("Enter")
         pg.wait_for_selector("[data-perm]", timeout=15000)
         pg.click("[data-perm] >> nth=0")
-        pg.wait_for_selector("[data-art='결과/chart.html']", timeout=15000)
-        pg.click("[data-art='결과/chart.html']")
+        pg.wait_for_selector("[data-art='results/chart.html']", timeout=15000)
+        pg.click("[data-art='results/chart.html']")
         pg.wait_for_timeout(800)
         pg.screenshot(path=str(OUT / "14_art.png"))
         pg.click("#aDir")
-        r = pg.evaluate("api('/api/open-folder',{id:curProject().id,path:'결과/chart.html'})")
+        r = pg.evaluate("api('/api/open-folder',{id:curProject().id,path:'results/chart.html'})")
         print("폴더 단추:", r)
         assert r["ok"] and r["opened"].endswith("chart.html"), r
         bad = pg.evaluate("api('/api/open-folder',{id:curProject().id,path:'../../x'}).then(()=>'통과',e=>e.message)")
         print("과제 밖 경로:", bad)
         assert bad != "통과"
-        pdir = work / "연구" / "2027" / "기초연금 수급 분석" / "결과"
+        pdir = work / "연구" / "2027" / "기초연금 수급 분석" / "results"
         (pdir / "발표_codex.pptx").write_bytes(b"PK fake")
         (pdir / "발표_codex.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
         (pdir / "문서.hwpx").write_bytes(b"PK fake")
-        pg.evaluate("openArt(curProject(),'결과/발표_codex.pptx')")
+        pg.evaluate("openArt(curProject(),'results/발표_codex.pptx')")
         pg.wait_for_selector(".offcard", timeout=5000)
         assert pg.locator(".abody.office iframe").count() == 1
         print("pptx 칸:", pg.inner_text(".offcard").replace("\n", " / "))
         pg.screenshot(path=str(OUT / "14b_office.png"))
-        r = pg.evaluate("api('/api/open-file',{id:curProject().id,path:'결과/발표_codex.pptx'})")
+        r = pg.evaluate("api('/api/open-file',{id:curProject().id,path:'results/발표_codex.pptx'})")
         assert r["ok"], r
-        pg.evaluate("openArt(curProject(),'결과/문서.hwpx')")
+        pg.evaluate("openArt(curProject(),'results/문서.hwpx')")
         pg.wait_for_function("document.querySelector('.offcard') && document.querySelector('.offcard').innerText.includes('한글')", timeout=5000)
         assert pg.locator(".abody.office iframe").count() == 0
         pg.click("#aClose")
@@ -284,7 +284,7 @@ try:
         pg.wait_for_timeout(800)
         assert (old / "메모.txt").read_text(encoding="utf-8") == "손대지 말 것"
         assert (old / "CLAUDE.md").read_text(encoding="utf-8") == "# 원래 규칙"
-        assert (old / "AGENTS.md").exists() and (old / "결과").is_dir() and "이어서" in (old / "목적.md").read_text(encoding="utf-8")
+        assert (old / "AGENTS.md").exists() and (old / "results").is_dir() and "이어서" in (old / "purpose.md").read_text(encoding="utf-8")
         print("이미 있는 폴더 넣기:", sorted(x.name for x in old.iterdir()))
         pg.screenshot(path=str(OUT / "20_oldadded.png"))
         # 채팅 지우기와 되살리기

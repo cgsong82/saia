@@ -40,7 +40,7 @@ RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
 WEB = RES / "web"
 PROFILE_DIR = Path(os.environ["SAIA_PROFILE"]) if os.environ.get("SAIA_PROFILE") else ROOT / "profile"   # 설정 묶음
-USER_CONFIG = ROOT / "saia.json"   # 개인 설정(없으면 옛 이름 kira.json을 읽는다)
+USER_CONFIG = ROOT / "saia.json"   # 개인 설정
 PROJECTS_FILE = ROOT / "projects.json"
 LOG_DIR = ROOT / "runtime" / "logs"
 CHOICES_FILE = ROOT / "runtime" / "choices.json"   # 에이전트별로 마지막에 고른 모델·추론 수준
@@ -51,28 +51,9 @@ OPTIONS_FILE = ROOT / "runtime" / "agent_options.json"   # 에이전트별로 �
 KEY_FILE = ROOT / "runtime" / "api_key.txt"   # 설정 창에서 넣은 키(설정 파일에는 키를 적지 않는다)
 IS_WIN = os.name == "nt"
 HIDE = 0x08000000 if IS_WIN else 0   # CREATE_NO_WINDOW: 검은 창 없이 켠 앱에서 명령 창이 번쩍이지 않게 한다
-RULE_FILES = {"claude.md", "agents.md", "gemini.md", "목적.md", "purpose.md"}
-# 과제 폴더 안의 기록 파일과 폴더 이름. 영어 화면에서 만든 과제는 영어 이름을 쓴다.
-PROJECT_NAMES = {
-    "ko": {"purpose": "목적.md", "worklog": "작업기록.md", "results": "결과", "attachments": "첨부", "talk": "대화기록.md"},
-    "en": {"purpose": "purpose.md", "worklog": "worklog.md", "results": "results", "attachments": "attachments", "talk": "conversation-log.md"},
-}
-TEMPLATE_FILE_KEYS = {"purpose.md": "purpose", "목적.md": "purpose", "worklog.md": "worklog", "작업기록.md": "worklog"}   # 틀 파일 이름 → 과제에 둘 이름
-
-
-def pnames(p):
-    """과제의 기록 파일과 폴더 이름(목적, 작업기록, 결과, 첨부, 대화기록)."""
-    return PROJECT_NAMES["en" if (p or {}).get("lang") == "en" else "ko"]
-
-
-def folder_lang(folder, lang):
-    """이미 있는 폴더는 들어 있는 기록 파일의 이름으로 언어를 정한다. 없으면 화면 언어를 따른다."""
-    for code in ("ko", "en"):
-        n = PROJECT_NAMES[code]
-        if (folder / n["purpose"]).exists() or (folder / n["worklog"]).exists():
-            return code
-    return lang
-AGENT_ALIAS = {"deepseek": "local"}   # 옛 이름 → 지금 이름(옛 기록과 설정을 그대로 읽기 위해)
+RULE_FILES = {"claude.md", "agents.md", "gemini.md", "purpose.md"}
+# 과제 폴더 안의 기록 파일과 폴더 이름. 화면 언어와 관계없이 영어 이름을 쓴다(한국어는 화면 글과 규칙 파일의 내용에만 쓴다).
+NAMES = {"purpose": "purpose.md", "worklog": "worklog.md", "results": "results", "attachments": "attachments", "talk": "conversation-log.md"}
 
 # 에이전트 목록. 기본으로 켜는 것은 DEFAULT_AGENTS이고, 나머지는 개인 설정에 이름만 넣으면 켜진다.
 KNOWN_AGENTS = {
@@ -121,34 +102,12 @@ DEFAULT_CONFIG = {
 }
 
 
-def canon(agent_id):
-    """옛 에이전트 이름을 지금 이름으로 바꾼다."""
-    return AGENT_ALIAS.get(agent_id, agent_id)
-
-
 def _layer(path):
-    """설정 파일 하나를 읽어, 옛 키 이름을 지금 키로 옮겨 돌려준다."""
+    """설정 파일 하나를 읽는다. 읽지 못하면 빈 설정."""
     try:
-        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    lm = dict(d.get("local_model") or {})
-    if d.get("kira_url") and "base_url" not in lm:   # 옛 설정: 서버 주소 + /api
-        lm["base_url"] = str(d.pop("kira_url")).rstrip("/") + "/api"
-    d.pop("kira_url", None)
-    if d.get("deepseek_model") and "model" not in lm:
-        lm["model"] = d.pop("deepseek_model")
-    d.pop("deepseek_model", None)
-    if lm:
-        d["local_model"] = lm
-    if d.get("kira_key_file") and "api_key_file" not in d:
-        d["api_key_file"] = d.pop("kira_key_file")
-    d.pop("kira_key_file", None)
-    if "agents" in d:
-        d["agents"] = {canon(k): v for k, v in (d["agents"] or {}).items()}
-    if "roles" in d:
-        d["roles"] = {k: canon(v) for k, v in (d["roles"] or {}).items()}
-    return d
 
 
 def _merge(cfg, layer):
@@ -165,8 +124,7 @@ def _merge(cfg, layer):
 def load_config():
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))
     cfg["agents"] = {k: dict(KNOWN_AGENTS[k]) for k in DEFAULT_AGENTS}
-    user = USER_CONFIG if USER_CONFIG.exists() else ROOT / "kira.json"
-    for layer in (_layer(PROFILE_DIR / "profile.json"), _layer(user)):
+    for layer in (_layer(PROFILE_DIR / "profile.json"), _layer(USER_CONFIG)):
         for aid in (layer.get("agents") or {}):   # 이름만 넣어도 알려진 에이전트는 기본 설정을 가져온다
             if aid not in cfg["agents"] and aid in KNOWN_AGENTS:
                 cfg["agents"][aid] = dict(KNOWN_AGENTS[aid])
@@ -198,46 +156,6 @@ def reload_config():
     CFG["api_key_file"] = fresh["api_key_file"]
     if "local" in fresh["agents"] and "local" in CFG["agents"]:
         CFG["agents"]["local"].update({k: fresh["agents"]["local"][k] for k in ("name", "note", "external")})
-
-
-def migrate_ids():
-    """옛 이름(deepseek)으로 저장된 상태 파일을 지금 이름(local)으로 바꾼다. 바꾸기 전에 .bak으로 남긴다."""
-    def fix(path, fn):
-        try:
-            raw = path.read_text(encoding="utf-8")
-        except OSError:
-            return
-        if not any(f'"{old}"' in raw for old in AGENT_ALIAS):
-            return
-        try:
-            data = json.loads(raw)
-        except ValueError:
-            return
-        new = fn(data)
-        if new != data:
-            bak = path.with_name(path.name + ".bak")
-            if not bak.exists():
-                bak.write_text(raw, encoding="utf-8")
-            path.write_text(json.dumps(new, ensure_ascii=False, indent=2), encoding="utf-8")
-            log(f"옛 에이전트 이름을 바꿨습니다: {path.name} (원본은 {bak.name})")
-
-    def projects(items):
-        out = []
-        for p in items:
-            p = dict(p)
-            if isinstance(p.get("roles"), dict):
-                p["roles"] = {k: canon(v) for k, v in p["roles"].items()}
-            if isinstance(p.get("role_opts"), dict):
-                p["role_opts"] = {k: (dict(v, agent=canon(v.get("agent"))) if isinstance(v, dict) else v) for k, v in p["role_opts"].items()}
-            out.append(p)
-        return out
-
-    keyed = lambda d: {canon(k): v for k, v in d.items()} if isinstance(d, dict) else d
-    fix(PROJECTS_FILE, lambda d: projects(d) if isinstance(d, list) else d)
-    for f in (CHOICES_FILE, OPTIONS_FILE, USE_FILE, USAGE_FILE):
-        fix(f, keyed)
-    fix(ROOT / "runtime" / "tools.json",
-        lambda d: [dict(t, agents=[canon(a) for a in t.get("agents", [])]) for t in d] if isinstance(d, list) else d)
 
 
 def log(msg):
@@ -595,7 +513,7 @@ def local_url(path=""):
 
 
 def resolve_exe(name):
-    """PATH → 흔한 설치 위치 순으로 찾는다(director의 방식을 따름). 못 찾으면 None."""
+    """PATH → 흔한 설치 위치 순으로 찾는다. 못 찾으면 None."""
     if Path(name).is_absolute():
         return name if Path(name).exists() else None
     found = shutil.which(name)
@@ -827,12 +745,6 @@ def check_local(key=None, lm=None):
         return {"ok": False, "detail": f"연결 안 됨 ({type(e).__name__})", "models": []}
 
 
-def user_config_path():
-    """개인 설정 파일. saia.json이 없고 옛 kira.json이 있으면 그 파일을 쓴다."""
-    old = ROOT / "kira.json"
-    return USER_CONFIG if USER_CONFIG.exists() or not old.exists() else old
-
-
 def key_source():
     env = CFG.get("api_key_env") or ""
     if env and os.environ.get(env):
@@ -862,13 +774,11 @@ def clean_local(b):
 def save_local_settings(b):
     """설정 창에서 넣은 로컬 모델 설정을 개인 설정 파일에 쓴다. 키는 설정 파일이 아니라 runtime 폴더에 따로 둔다."""
     lm = clean_local(b)
-    path = user_config_path()
+    path = USER_CONFIG
     try:
         data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     except (OSError, ValueError):
         raise ValueError(f"개인 설정 파일을 읽지 못했습니다: {path.name}") from None
-    for old in ("kira_url", "deepseek_model"):   # 옛 키는 새 설정으로 옮긴다
-        data.pop(old, None)
     data["local_model"] = lm
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     key = str(b.get("key") or "").strip()
@@ -1120,10 +1030,8 @@ def lay_template(folder, name, grade, purpose, only_missing=False, lang="ko"):
     tpl = TEMPLATE_EN if en else TEMPLATE
     rules = {**(GRADE_RULES_EN if en else GRADE_RULES), **(CFG.get("grade_rules_en" if en else "grade_rules") or {})}
     gates = ", ".join(f"{PREFIX}-{g}" for g in CFG["gates"]) if CFG.get("gate_url") else ""
-    names = PROJECT_NAMES["en" if en else "ko"]
-    target = lambda n: names[TEMPLATE_FILE_KEYS[n]] if n in TEMPLATE_FILE_KEYS else n   # 목적·작업기록 틀은 과제 언어의 이름으로 둔다
     skip = {".keep"} | ({"GEMINI.md"} if "gemini" not in CFG["agents"] else set())
-    files = sorted(target(p.name) for p in tpl.iterdir() if p.is_file() and p.name not in skip and p.suffix == ".md")
+    files = sorted(p.name for p in tpl.iterdir() if p.is_file() and p.name not in skip and p.suffix == ".md")
     labels = CFG.get("labels_en") or {}
     grade_label = {"공개": labels.get("external_ok"), "비공개": labels.get("local_only")}.get(grade) if en else None
     local_name = (CFG["agents"].get("local") or {}).get("name", "로컬 모델")
@@ -1136,14 +1044,14 @@ def lay_template(folder, name, grade, purpose, only_missing=False, lang="ko"):
               "grade_rule": rules.get(grade, "").replace("{local}", local_name)}
     for src in tpl.rglob("*"):
         rel = src.relative_to(tpl)
-        dst = folder / (target(rel.name) if len(rel.parts) == 1 else rel)
+        dst = folder / rel
         if src.is_dir():
             dst.mkdir(parents=True, exist_ok=True)
         elif src.name not in skip and not (only_missing and dst.exists()):
             dst.parent.mkdir(parents=True, exist_ok=True)
             text = re.sub(r"\n{3,}", "\n\n", fill(src.read_text(encoding="utf-8"), values))   # 빈 항목이 남긴 빈 줄을 줄인다
             dst.write_text(text, encoding="utf-8")
-    (folder / names["results"]).mkdir(exist_ok=True)
+    (folder / NAMES["results"]).mkdir(exist_ok=True)
     (folder / STATE / "chats").mkdir(parents=True, exist_ok=True)
     write_agent_configs(folder)
     return "en" if en else "ko"
@@ -1167,7 +1075,7 @@ def _merge_json_file(path, change):
     return True
 
 
-OUR_PROVIDERS = {"kira", "local", "saia"}   # 이 앱이 예전에 쓴 OpenCode 제공자 이름(다시 만들 때 지운다)
+OUR_PROVIDERS = {"local", "saia", PREFIX}   # 이 앱이 쓰는 OpenCode 제공자 이름(다시 만들 때 지운다)
 
 
 CONFIG_LOCK = threading.Lock()
@@ -1185,7 +1093,7 @@ def _write_agent_configs(folder):
     env = CFG.get("api_key_env") or ""
     gates = list(CFG["gates"]) if CFG.get("gate_url") else []
     base = (CFG.get("gate_url") or "").rstrip("/")
-    ours = lambda name: any(name.startswith(p + "-") for p in {"kira", "saia", PREFIX})
+    ours = lambda name: any(name.startswith(p + "-") for p in {"saia", PREFIX})
 
     def opencode(d):
         d.setdefault("$schema", "https://opencode.ai/config.json")
@@ -1248,7 +1156,7 @@ def add_project(name, path, grade, purpose="", lang="ko"):
     name = name.strip() or folder.name
     known = next((p for p in load_projects() if Path(p["path"]).resolve() == folder.resolve()), None)
     if not known:
-        lang = lay_template(folder, name, grade, purpose, only_missing=True, lang=folder_lang(folder, lang))
+        lang = lay_template(folder, name, grade, purpose, only_missing=True, lang=lang)
     return register_project(name, str(folder), grade, lang)
 
 
@@ -1366,7 +1274,7 @@ def project_files(p):
         f = folder / name
         return f.read_text(encoding="utf-8", errors="replace") if f.exists() else ""
     results = []
-    n = pnames(p)
+    n = NAMES
     rdir = folder / n["results"]
     if rdir.is_dir():
         for f in sorted(rdir.glob("*"), key=lambda x: x.stat().st_mtime, reverse=True):
@@ -1375,8 +1283,8 @@ def project_files(p):
     return {"worklog": read(n["worklog"]), "purpose": read(n["purpose"]), "talk": read(f"{STATE}/{n['talk']}"), "results": results}
 
 
-SKIP_DIRS = {STATE, ".kira", ".saia", ".git", "node_modules", "__pycache__", ".venv", ".claude", ".codex", ".gemini", ".opencode"}
-SKIP_FILES = {"작업기록.md", "worklog.md"}
+SKIP_DIRS = {STATE, ".saia", ".git", "node_modules", "__pycache__", ".venv", ".claude", ".codex", ".gemini", ".opencode"}
+SKIP_FILES = {"worklog.md"}
 VIEW_TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".svg": "image/svg+xml",
               ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
               ".pdf": "application/pdf", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8",
@@ -1386,7 +1294,7 @@ VIEW_TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=u
 
 OFFICE_TYPES = {".pptx", ".ppt", ".hwpx", ".hwp", ".docx", ".doc", ".xlsx", ".xls"}   # 화면에서 미리 볼 수 없어 파일 열기로 보는 형식
 TEMPLATE_NAMES = ({f.name for t in (TEMPLATE, TEMPLATE_EN) if t.is_dir() for f in t.iterdir()} | {"opencode.json", ".mcp.json"}
-                  | {v for n in PROJECT_NAMES.values() for k, v in n.items() if k in ("purpose", "worklog")})   # 이 앱이 만드는 연결 설정도 뺀다
+                  | {NAMES["purpose"], NAMES["worklog"]})   # 이 앱이 만드는 연결 설정도 뺀다
 
 
 def project_artifacts(p, limit=150):
@@ -1394,7 +1302,7 @@ def project_artifacts(p, limit=150):
     root = Path(p["path"])
     groups = {"results": [], "attachments": [], "others": [], "records": []}
     rule = {n.lower() for n in RULE_FILES}
-    n = pnames(p)
+    n = NAMES
 
     def item(f):
         st = f.stat()
@@ -2539,7 +2447,7 @@ def chat_from_log(p, f, evs):
     if not evs or not ready:
         return None
     opened = next((e for e in evs if e.get("kind") == "opened"), {})
-    agent = canon(opened.get("agent") or f.stem.split("_")[1])
+    agent = (opened.get("agent") or f.stem.split("_")[1])
     if agent not in CFG["agents"] or (p["grade"] == "비공개" and CFG["agents"][agent].get("external")):
         return None
     c = Chat(p, agent, chat_id=evs[0].get("chat") or f.stem.rsplit("_", 1)[-1], log_file=f,
@@ -2597,7 +2505,7 @@ def past_chats(p):
         if not users or not any(e.get("kind") == "ready" for e in evs):
             continue
         opened = next((e for e in evs if e.get("kind") == "opened"), {})
-        agent = canon(opened.get("agent") or f.stem.split("_")[1])
+        agent = (opened.get("agent") or f.stem.split("_")[1])
         first = strip_head(users[0].get("text", "")).strip().splitlines()
         ren = next((e for e in reversed(evs) if e.get("kind") == "renamed"), None)
         custom = (ren or {}).get("title") or (opened.get("title") if opened.get("custom") else "")
@@ -2620,7 +2528,7 @@ def save_upload(project_id, name, data):
     raw = base64.b64decode(data.split(",", 1)[-1])
     if len(raw) > 30 * 1024 * 1024:
         raise ValueError("파일이 너무 큽니다(30MB까지)")
-    d = Path(p["path"]) / pnames(p)["attachments"]
+    d = Path(p["path"]) / NAMES["attachments"]
     d.mkdir(exist_ok=True)
     stem, suf = Path(name).stem, Path(name).suffix
     f = d / f"{time.strftime('%Y%m%d')}_{stem}{suf}"
@@ -2676,7 +2584,7 @@ def trashed_chats(p):
         users = [e for e in evs if e.get("kind") == "user"]
         opened = next((e for e in evs if e.get("kind") == "opened"), {})
         first = strip_head(users[0].get("text", "")).strip().splitlines() if users else []
-        out.append({"file": f.name, "agent": canon(opened.get("agent") or f.stem.split("_")[1]), "turns": len(users),
+        out.append({"file": f.name, "agent": (opened.get("agent") or f.stem.split("_")[1]), "turns": len(users),
                     "first": (first[0] if first else "이름 없는 채팅")[:80],
                     "last": time.strftime("%m-%d %H:%M", time.localtime(evs[-1].get("t", f.stat().st_mtime) if evs else f.stat().st_mtime))})
     return out
@@ -2745,7 +2653,7 @@ def open_chat(project_id, agent_id, role="main", parent=None, setup=None):
     p = project_by_id(project_id)
     if not p:
         raise ValueError("과제를 찾지 못했습니다")
-    agent_id = canon(agent_id)
+    agent_id = (agent_id)
     if agent_id not in CFG["agents"]:
         raise ValueError("알 수 없는 에이전트입니다")
     if p["grade"] == "비공개" and CFG["agents"][agent_id].get("external"):
@@ -2804,7 +2712,7 @@ def open_chat(project_id, agent_id, role="main", parent=None, setup=None):
 
 def talk_log(project, head, body):
     en = project.get("lang") == "en"
-    talk = Path(project["path"]) / STATE / pnames(project)["talk"]
+    talk = Path(project["path"]) / STATE / NAMES["talk"]
     first = "" if talk.exists() else ("# Conversation log\n\nText passed between chats, in order.\n" if en
                                       else "# 대화기록\n\n채팅 사이에 넘긴 글을 순서대로 남긴다.\n")
     with open(talk, "a", encoding="utf-8") as f:
@@ -2953,7 +2861,7 @@ CHAT_INSTRUCTIONS = (f"{APP} 과제의 다른 채팅과 일을 주고받는 연�
                      "일을 맡긴 뒤에는 답이 올 때까지 같은 일을 따로 하지 않고, 받는 채팅이 만들거나 고치는 파일을 열거나 시험하지 않는다. "
                      "다만 검토를 맡긴 동안에는 같은 결과 파일을 스스로 점검해도 된다(검토가 끝날 때까지 결과 파일은 고치지 않는다). "
                      "답을 받은 뒤에 마지막 파일을 확인하고, 그다음에 작업기록을 적는다. "
-                     "작업기록은 add_worklog 도구로 남기고 작업기록 파일(작업기록.md 또는 worklog.md)을 직접 고치지 않는다(여러 채팅이 함께 고치면 앞의 기록이 지워질 수 있다). "
+                     "작업기록은 add_worklog 도구로 남기고 작업기록 파일(worklog.md)을 직접 고치지 않는다(여러 채팅이 함께 고치면 앞의 기록이 지워질 수 있다). "
                      "같은 과제의 다른 메인 채팅이 만든 파일은 읽기만 하고, 고쳐야 하면 새 이름으로 저장한다. "
                      f"다른 채팅의 진행 상황을 알려고 {STATE} 폴더의 파일을 읽지 않는다.")
 CHAT_TOOLS = [
@@ -2974,7 +2882,7 @@ CHAT_TOOLS = [
          "message_id": {"type": "string", "description": "send_to_chat이나 ask_role이 알려 준 message_id"},
          "wait_seconds": {"type": "integer", "description": "기다릴 시간(초). 최대 50, 기본 40"}},
          "required": ["message_id"]}},
-    {"name": "add_worklog", "description": ("과제의 작업기록 파일(작업기록.md 또는 worklog.md) 표 맨 아래에 한 줄을 덧붙인다. 그 파일을 직접 고치지 말고 이 도구를 쓴다. "
+    {"name": "add_worklog", "description": ("과제의 작업기록 파일(worklog.md) 표 맨 아래에 한 줄을 덧붙인다. 그 파일을 직접 고치지 말고 이 도구를 쓴다. "
                                             f"날짜·시각과 작업자(에이전트와 모델 이름)는 {APP}가 채운다."),
      "inputSchema": {"type": "object", "properties": {
          "did": {"type": "string", "description": "한 일(한 줄)"},
@@ -3221,7 +3129,7 @@ def tool_add_worklog(caller, args):
     model = caller.model_name()
     who = CFG["agents"][caller.agent_id]["name"] + (f"({model})" if model else "")
     en = caller.project.get("lang") == "en"
-    f = Path(caller.project["path"]) / pnames(caller.project)["worklog"]
+    f = Path(caller.project["path"]) / NAMES["worklog"]
     row = f"| {time.strftime('%Y-%m-%d %H:%M')} | {who} | {did} | {files} |"
     with WORKLOG_LOCK:
         if not f.exists():
@@ -3816,7 +3724,6 @@ def run_app():
     if running is not None:
         alert(f"{port}번 포트를 다른 프로그램이 쓰고 있어 {APP}를 켜지 못했습니다. 설정 파일(saia.json)의 port를 다른 번호로 바꿔 주세요.")
         return
-    migrate_ids()
     restore_chats()
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
@@ -3874,7 +3781,6 @@ def main():
     if "--app" in sys.argv or (FROZEN and "--no-browser" not in sys.argv and "--server" not in sys.argv):   # SAIA.exe를 그냥 누르면 앱 창으로
         run_app()
         return
-    migrate_ids()
     restore_chats()
     port = int(CFG["port"])
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)

@@ -60,7 +60,7 @@ def winpath(pg, path, name):
 
 
 SCENES = {
-    "ko": {"name": "1인가구 소득 분석", "purpose": "연령대별 1인가구의 소득 분포를 정리한다", "data": "자료/1인가구_예시.csv",
+    "ko": {"name": "1인가구 소득 분석", "purpose": "연령대별 1인가구의 소득 분포를 정리한다", "data": "data/1인가구_예시.csv",
            "ask": "연령대별 1인가구의 소득 분위 분포를 정리해 줘. 직업 응답 분류는 내부 작업에 맡기고, 그래프도 만들어 줘."},
     "en": {"name": "One-person household income", "purpose": "Summarize the income of one-person households by age group",
            "data": "data/one_person_households_sample.csv",
@@ -70,7 +70,7 @@ SCENES = {
 def make_app():
     work = Path(tempfile.mkdtemp(prefix="saia-demo-"))
     app = work / "app"
-    shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json", "runtime", "__pycache__", "saia.json", "kira.json", "profile", ".git"))
+    shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json", "runtime", "__pycache__", "saia.json", "profile", ".git"))
     demo = str(SRC / "tests" / "demo_agent.py")
     (app / "saia.json").write_text(json.dumps({
         "port": PORT, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"), "project_venv": False,

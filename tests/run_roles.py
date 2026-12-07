@@ -19,7 +19,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18799, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"local": {"cmd": [sys.executable, fake]}, "claude": {"cmd": [sys.executable, fake]},
                "codex": {"cmd": [sys.executable, fake, "--config"]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18799"
@@ -147,7 +147,7 @@ try:
 
     # 7) 같은 파일을 다른 메인이 고치면 두 채팅에 알린다(자기 작업자와는 알리지 않는다)
     cf = wait_for(lambda e: e["kind"] == "conflict" and e["chat"] == a["id"])
-    assert cf["path"] == "결과/test.md" and cf["other_id"] == b["id"], cf
+    assert cf["path"] == "results/test.md" and cf["other_id"] == b["id"], cf
     assert cf["by"] in ("DeepSeek · 내부 작업", "Codex · 검토"), cf   # A의 작업자가 고친 파일을 B도 고쳤다
     assert not any(e["kind"] == "conflict" and e["chat"] == a["id"] and e.get("other_id") in (w, rv) for e in events)
     print("같은 파일 알림:", cf["path"], "←", cf["other"])
@@ -156,9 +156,9 @@ try:
     th = [threading.Thread(target=ask, args=(x, "기록 남겨")) for x in (a["id"], b["id"])]
     [t.start() for t in th]
     [t.join() for t in th]
-    log_text = (Path(p["path"]) / "작업기록.md").read_text(encoding="utf-8")
+    log_text = (Path(p["path"]) / "worklog.md").read_text(encoding="utf-8")
     rows = [l for l in log_text.splitlines() if "시험 작업" in l]
-    assert len(rows) == 2 and all(l.startswith("| 20") and "| Claude" in l and "결과/test.md" in l for l in rows), log_text
+    assert len(rows) == 2 and all(l.startswith("| 20") and "| Claude" in l and "results/test.md" in l for l in rows), log_text
     print("작업기록 두 줄:", rows[0][:50], "…")
 
     # 9) 역할 바꾸기, 비공개 과제

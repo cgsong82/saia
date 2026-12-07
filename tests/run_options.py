@@ -1,4 +1,4 @@
-"""모델·추론 수준·모드 고르기 시험: 새 방식(configOptions)과 예전 방식(models·modes), 원내 모델 숨김, 기억과 되살리기."""
+"""모델·추론 수준·모드 고르기 시험: 새 방식(configOptions)과 예전 방식(models·modes), 로컬 모델 숨김, 기억과 되살리기."""
 import json
 import os
 import shutil
@@ -17,7 +17,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18795, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"claude": {"cmd": [sys.executable, fake, "--config", "--load", "--noloadopts"]}, "local": {"cmd": [sys.executable, fake, "--config"]},
                "codex": {"cmd": [sys.executable, fake, "--legacy"]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18795"
@@ -100,7 +100,7 @@ try:
     ready(d["id"])
     od = opts(d["id"])
     assert "model" not in od and "effort" in od, od
-    print("원내 모델은 모델 고르기를 숨김:", od)
+    print("로컬 모델은 모델 고르기를 숨김:", od)
     c = call("/api/chat/open", {"project": p["id"], "agent": "codex"})
     ready(c["id"])
     print("예전 방식 에이전트:", opts(c["id"]))

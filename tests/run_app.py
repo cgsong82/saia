@@ -21,7 +21,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent
 work = Path(tempfile.mkdtemp(prefix="saia-app-"))
 app = work / "app"
-shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", ".git", "projects.json", "runtime", "__pycache__", "kira.json", "saia.json", "profile"))
+shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", ".git", "projects.json", "runtime", "__pycache__", "saia.json", "profile"))
 winlog = work / "windows.jsonl"
 PORT = 18794
 

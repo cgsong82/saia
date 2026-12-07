@@ -153,7 +153,7 @@ def role_prompt(rid, sid, last):
 
 
 def log_prompt(rid, sid):
-    text, err = mcp_tool("add_worklog", {"did": f"시험 작업 {os.getpid()}", "files": "결과/test.md"})
+    text, err = mcp_tool("add_worklog", {"did": f"시험 작업 {os.getpid()}", "files": "results/test.md"})
     update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ("거절: " if err else "") + text}})
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 
@@ -225,26 +225,26 @@ def run_prompt(rid, params):
     if "맡겨" in text.split("\n")[-1] and SERVERS:
         return relay_prompt(rid, sid, text.split("\n")[-1])
     if "그림" in text:   # 에이전트가 자기 도구로 결과 파일을 직접 쓰는 경우
-        os.makedirs("결과", exist_ok=True)
-        with open(os.path.join("결과", "chart.html"), "w", encoding="utf-8") as f:
+        os.makedirs("results", exist_ok=True)
+        with open(os.path.join("results", "chart.html"), "w", encoding="utf-8") as f:
             f.write("<!doctype html><meta charset=utf-8><h1>시험 그림</h1><script>document.body.append(' 스크립트 실행됨')</script>")
     if "서버 목록" in text:
         sys.stderr.write("servers=" + json.dumps([{k: s.get(k) for k in ("name", "type", "command")} for s in SERVERS], ensure_ascii=False) + "\n")
     update(sid, {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "질문을 읽고 게이트를 부른다."}})
     if "--longtitle" in sys.argv:
-        long = 'cd "C:/Analysis/x" && cat > "결과/20261206_시험.md" <<\'EOF\'\n# 2020년 65세 이상 1인가구는 몇 가구인가?\n' + "| 구분 | 가구 수 |\n" * 40 + "EOF"
+        long = 'cd "C:/Analysis/x" && cat > "results/20261206_시험.md" <<\'EOF\'\n# 2020년 65세 이상 1인가구는 몇 가구인가?\n' + "| 구분 | 가구 수 |\n" * 40 + "EOF"
         update(sid, {"sessionUpdate": "tool_call", "toolCallId": "t0", "title": long, "kind": "execute", "status": "completed", "rawInput": {"command": long}})
-    update(sid, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "saia-synthpop: count", "kind": "fetch", "status": "in_progress",
+    update(sid, {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "saia-stats: count", "kind": "fetch", "status": "in_progress",
                  "rawInput": {"year": 2020, "unit": "household"}})
     update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed",
                  "content": [{"type": "content", "content": {"type": "text", "text": "{\"합계\": 1737745}"}}]})
     perm = request("session/request_permission", {"sessionId": sid,
-        "toolCall": {"toolCallId": "t2", "title": "결과 파일 쓰기", "kind": "edit", "locations": [{"path": "결과/test.md"}]},
+        "toolCall": {"toolCallId": "t2", "title": "결과 파일 쓰기", "kind": "edit", "locations": [{"path": "results/test.md"}]},
         "options": [{"optionId": "a1", "name": "Allow", "kind": "allow_once"}, {"optionId": "a2", "name": "Always", "kind": "allow_always"},
                     {"optionId": "r1", "name": "Reject", "kind": "reject_once"}]})
     outcome = (perm.get("result") or {}).get("outcome", {})
     if outcome.get("outcome") == "selected" and outcome.get("optionId", "").startswith("a"):
-        r = request("fs/write_text_file", {"sessionId": sid, "path": "결과/test.md", "content": "# 시험\n\n값: 1,737,745\n"})
+        r = request("fs/write_text_file", {"sessionId": sid, "path": "results/test.md", "content": "# 시험\n\n값: 1,737,745\n"})
         wrote = "error" not in r
     else:
         wrote = False
@@ -320,7 +320,7 @@ for line in sys.stdin:
         sys.stderr.write(f"mcpServers={len(p.get('mcpServers', []))} cwd={p.get('cwd')}\n")
         send({"jsonrpc": "2.0", "id": rid, "result": dict({"sessionId": "s1"}, **session_extra())})
         if "--startup" in sys.argv:   # codex-acp처럼 게이트 연결 결과를 도구 줄로 알린다
-            for g in ("synthpop", "datasets", "knpm", "fiscalkr"):
+            for g in ("stats", "data", "docs", "budget"):
                 update("s1", {"sessionUpdate": "tool_call", "toolCallId": f"mcp_startup.saia-{g}.x", "kind": "other",
                               "title": f"mcp__saia-{g}__startup", "status": "failed",
                               "content": [{"type": "content", "content": {"type": "text", "text": f"[codex-acp] MCP server `saia-{g}` was not started, because the Codex config already defines an MCP server with this name."}}]})

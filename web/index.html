@@ -338,7 +338,7 @@ function inline(s){
   s=s.replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
   s=s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g,"$1<i>$2</i>");
   s=s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
-  s=s.replace(/\[([^\]]+)\]\(((?:\/?[A-Za-z]:[\\/]|\.?\/?(?:결과|첨부|results|attachments)[\\/])[^)]+)\)/g,'<a href="#" data-artlink="$2" title="$2">$1</a>');   // 과제 안 파일 링크
+  s=s.replace(/\[([^\]]+)\]\(((?:\/?[A-Za-z]:[\\/]|\.?\/?(?:results|attachments)[\\/])[^)]+)\)/g,'<a href="#" data-artlink="$2" title="$2">$1</a>');   // 과제 안 파일 링크
   return s;
 }
 function md(src){
@@ -433,10 +433,7 @@ function L(k,d){return (S.labels||{})[k]||d}
 function gradeName(g){return ((S.labels||{}).grades||{})[g]||g}
 function localName(){const a=S.agents.local;return a?a.name+(a.note?"("+a.note+")":""):"로컬 모델"}
 function secretBadge(){return `<span class="grade secret" title="질문과 파일 내용이 밖의 서버로 나가지 않도록 ${esc(localName())}만 씁니다">${esc(gradeName("비공개"))}</span>`}
-// 과제 폴더 안의 기록 파일과 폴더 이름. 영어 화면에서 만든 과제는 영어 이름을 쓴다(서버의 PROJECT_NAMES와 같음)
-const PNAMES={ko:{purpose:"목적.md",worklog:"작업기록.md",talk:"대화기록.md"},en:{purpose:"purpose.md",worklog:"worklog.md",talk:"conversation-log.md"}};
-function pnames(p){return PNAMES[((p||curProject()||{}).lang)==="en"?"en":"ko"]}
-function talkPath(p){return (S.stateDir||".saia")+"/"+pnames(p).talk}
+function talkPath(){return (S.stateDir||".saia")+"/conversation-log.md"}   // 과제 안의 파일 이름은 화면 언어와 관계없이 영어(서버의 NAMES와 같음)
 function projChats(pid){return Object.values(S.chats).filter(c=>c.project===pid&&c.status!=="closed")}
 function curProject(){return S.projects.find(p=>p.id===S.cur)}
 
@@ -895,7 +892,7 @@ function projRel(p,href){   // 에이전트가 적은 파일 경로를 과제 �
   return h.includes("..")?null:h}
 function artToggleMark(p){const tg=document.querySelector("[data-arttoggle]");if(tg)tg.classList.toggle("on",!!S.art[p.id])}
 function openArt(p,path){S.art[p.id]=path;renderArt(p);artToggleMark(p)}   // 채팅 화면은 그대로 두고 오른쪽 판만 바꾼다
-function artLabel(path,p){return {"작업기록.md":"작업기록","worklog.md":"작업기록","목적.md":"목적","purpose.md":"목적",[talkPath(p)]:"대화기록"}[path]||String(path).split("/").pop()}
+function artLabel(path){return {"worklog.md":"작업기록","purpose.md":"목적",[talkPath()]:"대화기록"}[path]||String(path).split("/").pop()}
 async function toggleArt(p){
   if(S.art[p.id]){S.art[p.id]=null;renderArt(p);artToggleMark(p);return}
   openArt(p,"__board__");
@@ -922,7 +919,7 @@ async function renderArt(p){
   if(!path){el.hidden=true;el.innerHTML="";el._board=null;return}
   if(path==="__board__"){renderBoard(p);return}
   el.hidden=false;el._board=null;const ext=extOf(path),url=`/api/project/raw?id=${p.id}&path=${encodeURIComponent(path)}&v=${Date.now()}`;
-  el.innerHTML=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><button class="ghost" id="aBack" title="작업 현황으로 돌아가기">←</button><button class="ghost apick" id="aPick" title="${esc(path)}">${esc(artLabel(path,p))} ▾</button><span class="sp" style="flex:1"></span>
+  el.innerHTML=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><button class="ghost" id="aBack" title="작업 현황으로 돌아가기">←</button><button class="ghost apick" id="aPick" title="${esc(path)}">${esc(artLabel(path))} ▾</button><span class="sp" style="flex:1"></span>
     <button class="ghost" id="aReload" title="다시 읽기">새로 고침</button><button class="ghost" id="aDir" title="이 파일이 있는 폴더를 탐색기에서 엽니다">폴더</button><button class="ghost" id="aOpen" title="브라우저 새 창에서 엽니다">새 창</button><button class="ghost" id="aClose" title="닫기">✕</button></div><div class="abody" id="abody"></div>`;
   const body=$("#abody");
   if(["html","htm","pdf"].includes(ext))body.innerHTML=`<iframe src="${url}" ${ext==="pdf"?"":'sandbox="allow-scripts allow-popups allow-forms allow-modals"'}></iframe>`;
@@ -937,7 +934,7 @@ async function renderArt(p){
     body.querySelector("#aDir2").onclick=()=>api("/api/open-folder",{id:p.id,path}).catch(e=>toast(e.message));}
   else if(["png","jpg","jpeg","gif","webp","svg"].includes(ext))body.innerHTML=`<img src="${url}" alt="">`;
   else{try{const r=await fetch(url);const txt=await r.text();
-    body.innerHTML=ext==="md"?`<div class="md">${md(path===talkPath(p)?txt.replace(/^# (대화기록|Conversation log)\n+[^\n]*\n/,"# $1\n"):txt)}</div>`:ext==="csv"?`<div class="md">${csvTable(txt)}</div>`:`<pre>${esc(txt.length>200000?txt.slice(0,200000)+"\n…(줄임)":txt)}</pre>`}
+    body.innerHTML=ext==="md"?`<div class="md">${md(path===talkPath()?txt.replace(/^# (대화기록|Conversation log)\n+[^\n]*\n/,"# $1\n"):txt)}</div>`:ext==="csv"?`<div class="md">${csvTable(txt)}</div>`:`<pre>${esc(txt.length>200000?txt.slice(0,200000)+"\n…(줄임)":txt)}</pre>`}
     catch(e){body.innerHTML=`<pre>${esc(e.message)}</pre>`}}
   $("#aClose").onclick=()=>{S.art[p.id]=null;renderArt(p);artToggleMark(p)};
   $("#aPick").onclick=ev=>{ev.stopPropagation();artMenu(p)};
@@ -964,7 +961,7 @@ function boardData(p,c){
       if(/startup|guardian/i.test(id)||/Guardian Review/.test(u.title||""))continue;
       const s=steps.get(id)||{title:"",status:"pending",t:e.t};if(u.title)s.title=u.title;if(u.status)s.status=u.status;steps.set(id,s)}}
   const ins=new Map(),outs=new Map(),kindOf={},cmds=[];
-  const skip=r=>!r||r.startsWith((S.stateDir||".saia")+"/")||/^(claude|agents|gemini|목적|작업기록|purpose|worklog)\.md$|^\.mcp\.json$|^opencode\.json$/i.test(r);   // 규칙·기록 파일은 입력으로 세지 않는다
+  const skip=r=>!r||r.startsWith((S.stateDir||".saia")+"/")||/^(claude|agents|gemini|purpose|worklog)\.md$|^\.mcp\.json$|^opencode\.json$/i.test(r);   // 규칙·기록 파일은 입력으로 세지 않는다
   for(const e of ev){
     if(e.kind==="user")for(const f of ((e.meta||{}).files||[]))ins.set(f,{path:f,how:"붙인 파일",t:e.t});
     if(e.kind==="update"){const u=e.update||{},id=u.toolCallId;
@@ -974,11 +971,11 @@ function boardData(p,c){
           if(r==null&&inRefs(c,l.path)){ins.set("ref:"+l.path,{path:l.path,how:"참고 폴더",t:e.t,ref:true});continue}   // 참고 폴더에서 읽은 파일
           if(!skip(r)&&!outs.has(r))ins.set(r,{path:r,how:"읽은 파일",t:e.t})}
         else if(u.rawInput&&(u.rawInput.command||u.rawInput.cmd))cmds.push({t:e.t,s:JSON.stringify(u.rawInput).replace(/\\\\/g,"/")})}}
-    if(e.kind==="artifacts")for(const f of (e.files||[])){if(/^(claude|agents|gemini|목적|purpose)\.md$|^\.mcp\.json$|^opencode\.json$/i.test(f.path))continue;   // 과제 규칙·설정 파일은 출력이 아니다
+    if(e.kind==="artifacts")for(const f of (e.files||[])){if(/^(claude|agents|gemini|purpose)\.md$|^\.mcp\.json$|^opencode\.json$/i.test(f.path))continue;   // 과제 규칙·설정 파일은 출력이 아니다
       outs.set(f.path,{path:f.path,t:e.t,size:f.size});ins.delete(f.path)}}
   const kids=c&&!isKid(c)?projChats(p.id).filter(k=>k.parent===c.id):[];
   for(const k of kids)for(const e of (k.events||[]))if(e.kind==="artifacts")for(const f of (e.files||[])){   // 이 채팅이 맡긴 작업자가 만든 파일
-    if(/^(claude|agents|gemini|목적|purpose)\.md$|^\.mcp\.json$|^opencode\.json$/i.test(f.path)||(outs.has(f.path)&&outs.get(f.path).t>=e.t))continue;
+    if(/^(claude|agents|gemini|purpose)\.md$|^\.mcp\.json$|^opencode\.json$/i.test(f.path)||(outs.has(f.path)&&outs.get(f.path).t>=e.t))continue;
     outs.set(f.path,{path:f.path,t:e.t,size:f.size,by:k.title});ins.delete(f.path)}
   for(const f of ((S.pfiles[p.id]||{}).list||[])){   // 명령으로 다룬 과제 파일(Codex처럼 셸 명령으로 읽는 경우)
     if(ins.has(f.path)||outs.has(f.path)||skip(f.path)||f.name.length<6)continue;
@@ -1154,7 +1151,7 @@ function dlgNew(){
   const base=()=>pa.value.trim().replace(/[\\/]+$/,"").split(/[\\/]/).pop();
   const prev=()=>{const n=nm.value.trim(),h=d.querySelector("#nprev");
     if(mode==="old"){nm.placeholder=base()?base()+" (폴더 이름)":"비우면 폴더 이름";
-      h.textContent="폴더 안의 파일은 고치지 않습니다. 과제 규칙 파일(CLAUDE.md, 목적.md, 작업기록.md 등)과 결과 폴더 가운데 없는 것만 넣습니다.";return}
+      h.textContent="폴더 안의 파일은 고치지 않습니다. 과제 규칙 파일(CLAUDE.md, purpose.md, worklog.md 등)과 results 폴더 가운데 없는 것만 넣습니다.";return}
     nm.placeholder="예: 기초연금 수급 분석";
     h.textContent=n?"만들 폴더: "+joinPath(loc.value.trim()||root,n):"만들 위치 아래에 과제 이름으로 새 폴더를 만듭니다."};
   nm.oninput=prev;loc.oninput=prev;pa.oninput=prev;prev();

@@ -18,7 +18,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18791, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"local": {"cmd": [sys.executable, fake]}, "claude": {"cmd": [sys.executable, fake]}}}), encoding="utf-8")
 env = dict(os.environ, SAIA_API_KEY="test-key", SAIA_FAKE_PICK=str(work / "고른 폴더"))
 srv = subprocess.Popen([sys.executable, str(app / "saia.py"), "--no-browser"], env=env)
@@ -88,14 +88,14 @@ try:
     print("만들 위치 지정:", p2["path"], "/ 로고 응답 확인")
     names = sorted(x.name for x in folder.iterdir())
     print("과제 폴더:", names)
-    assert {"CLAUDE.md", "AGENTS.md", "목적.md", "작업기록.md", ".mcp.json", "opencode.json", "결과", ".saia"} <= set(names)
+    assert {"CLAUDE.md", "AGENTS.md", "purpose.md", "worklog.md", ".mcp.json", "opencode.json", "results", ".saia"} <= set(names)
     assert "GEMINI.md" not in names   # Gemini를 켜지 않았으면 깔지 않는다
     oc = json.loads((folder / "opencode.json").read_text(encoding="utf-8"))
     assert oc["model"] == "saia/test-model" and oc["provider"]["saia"]["options"]["baseURL"] == "http://127.0.0.1:9/api", oc
-    assert oc["provider"]["saia"]["options"]["apiKey"] == "{env:SAIA_API_KEY}" and set(oc["mcp"]) == {"saia-synthpop", "saia-datasets", "saia-knpm", "saia-fiscalkr"}
+    assert oc["provider"]["saia"]["options"]["apiKey"] == "{env:SAIA_API_KEY}" and set(oc["mcp"]) == {"saia-stats", "saia-data", "saia-docs", "saia-budget"}
     rules = (folder / "CLAUDE.md").read_text(encoding="utf-8")
-    assert "{{" not in rules and "saia-chat" in rules and "saia-synthpop" in rules and "KIRA" not in rules and "\n\n\n" not in rules
-    assert "{{" not in (folder / "작업기록.md").read_text(encoding="utf-8") and "로컬 모델만" not in rules
+    assert "{{" not in rules and "saia-chat" in rules and "saia-stats" in rules and "\n\n\n" not in rules
+    assert "{{" not in (folder / "worklog.md").read_text(encoding="utf-8") and "로컬 모델만" not in rules
     c1 = call("/api/chat/open", {"project": p["id"], "agent": "local"})
     wait_for(lambda e: e["chat"] == c1["id"] and e["kind"] == "status" and e["status"] == "idle")
     ready = wait_for(lambda e: e["chat"] == c1["id"] and e["kind"] == "ready")
@@ -105,7 +105,7 @@ try:
     print("허락 요청 선택지:", [o["kind"] for o in perm["options"]])
     call("/api/chat/permission", {"id": c1["id"], "pid": perm["pid"], "option": "a1"})
     wait_for(lambda e: e["chat"] == c1["id"] and e["kind"] == "turn_end")
-    assert (folder / "결과" / "test.md").exists(), "파일이 써지지 않음"
+    assert (folder / "results" / "test.md").exists(), "파일이 써지지 않음"
     text = "".join(e["update"]["content"]["text"] for e in events if e["chat"] == c1["id"] and e["kind"] == "update"
                    and e["update"].get("sessionUpdate") == "agent_message_chunk")
     print("답:", text.replace("\n", " / "))
@@ -115,7 +115,7 @@ try:
     perm2 = wait_for(lambda e: e["chat"] == c2["id"] and e["kind"] == "permission")
     call("/api/chat/permission", {"id": c2["id"], "pid": perm2["pid"], "option": "r1"})
     wait_for(lambda e: e["chat"] == c2["id"] and e["kind"] == "turn_end")
-    talk = (folder / ".saia" / "대화기록.md").read_text(encoding="utf-8")
+    talk = (folder / ".saia" / "conversation-log.md").read_text(encoding="utf-8")
     assert "→" in talk and "검증해 줘" in talk
     print("대화기록 첫 줄들:", talk.splitlines()[:4])
     files = call(f"/api/project/files?id={p['id']}")

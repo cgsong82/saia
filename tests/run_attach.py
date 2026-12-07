@@ -19,7 +19,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18798, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"claude": {"cmd": [sys.executable, fake]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18798"
 events = []
@@ -67,7 +67,7 @@ try:
     a = call("/api/project/upload", {"id": p["id"], "name": "그래프 시안.png", "data": "data:image/png;base64," + PNG})
     b = call("/api/project/upload", {"id": p["id"], "name": "표.csv", "data": base64.b64encode("구분,값\n계,1\n".encode()).decode()})
     b2 = call("/api/project/upload", {"id": p["id"], "name": "표.csv", "data": base64.b64encode(b"x").decode()})
-    assert a["path"].startswith("첨부/") and a["path"].endswith("_그래프 시안.png") and b2["path"] != b["path"], (a, b, b2)
+    assert a["path"].startswith("attachments/") and a["path"].endswith("_그래프 시안.png") and b2["path"] != b["path"], (a, b, b2)
     assert (Path(p["path"]) / a["path"]).read_bytes() == base64.b64decode(PNG)
     c = call("/api/chat/open", {"project": p["id"], "agent": "claude"})
     wait_for(lambda e: e["chat"] == c["id"] and e["kind"] == "status" and e["status"] == "idle")

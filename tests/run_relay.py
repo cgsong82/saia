@@ -17,7 +17,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18794, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"local": {"cmd": [sys.executable, fake]}, "claude": {"cmd": [sys.executable, fake]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18794"
 events = []
@@ -104,7 +104,7 @@ try:
     assert ans.count("DeepSeek 채팅의 답") == 3 and "횟수(3번)" in ans, ans
     print("횟수 상한: 3번 맡기고 4번째는 거절됨")
     # 4) 대화기록
-    talk = (Path(p["path"]) / ".saia" / "대화기록.md").read_text(encoding="utf-8")
+    talk = (Path(p["path"]) / ".saia" / "conversation-log.md").read_text(encoding="utf-8")
     assert "Claude → DeepSeek (에이전트가 맡김)" in talk and "DeepSeek → Claude (답)" in talk
     print("대화기록 항목 수:", talk.count("\n## "))
     # 5) 열쇠 없이 /mcp 를 부르면 거절

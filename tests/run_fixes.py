@@ -18,7 +18,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18803, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"local": {"cmd": [sys.executable, fake, "--slowinit"]}, "claude": {"cmd": [sys.executable, fake]},
                "codex": {"cmd": [sys.executable, fake, "--config"]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18803"
@@ -81,8 +81,8 @@ try:
     a = call("/api/chat/open", {"project": p["id"], "agent": "claude"})
     wait_for(lambda e: e["chat"] == a["id"] and e["kind"] == "ready")
     for i in range(11):
-        (Path(p["path"]) / "결과" / f"자료{i}.csv").write_text("a,b\n1,2\n", encoding="utf-8")
-    r = call("/api/chat/prompt", {"id": a["id"], "text": "비교해 줘", "files": [f"결과/자료{i}.csv" for i in range(11)]})
+        (Path(p["path"]) / "results" / f"자료{i}.csv").write_text("a,b\n1,2\n", encoding="utf-8")
+    r = call("/api/chat/prompt", {"id": a["id"], "text": "비교해 줘", "files": [f"results/자료{i}.csv" for i in range(11)]})
     assert "10개까지" in r.get("error", "") and "11개" in r["error"], r
     assert not any(e["chat"] == a["id"] and e["kind"] == "user" for e in events)
     print("파일 11개:", r["error"])

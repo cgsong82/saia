@@ -13,7 +13,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SRC))
-import saia as kira  # noqa: E402
+import saia  # noqa: E402
 
 work = Path(tempfile.mkdtemp(prefix="saia-retry-"))
 app = work / "app"
@@ -21,7 +21,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18805, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"], "gates": [], "project_venv": False,
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"], "gates": [], "project_venv": False,
     "agents": {"local": {"cmd": [sys.executable, fake]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18805"
 events = []
@@ -88,7 +88,7 @@ try:
     last = prompts(c["id"])[-1]
     assert last.startswith("[이전 대화]") and "첫 질문 가" in last and "둘째 질문 나" not in last and last.endswith("둘째 질문 고침"), last
     evs = call(f"/api/chat/events?id={c['id']}")
-    vis = kira.visible_events(evs)
+    vis = saia.visible_events(evs)
     assert [e["text"] for e in vis if e["kind"] == "user"] == ["첫 질문 가", "둘째 질문 고침"]
     assert any(e["kind"] == "ready" and e.get("retry") for e in vis)
     print("고쳐 보내기: 새 세션에서 앞의 대화(첫 질문)만 넘기고, 버린 시도(둘째 질문 나)는 넘기지 않음")
@@ -96,7 +96,7 @@ try:
     turn(c["id"], 4)
     last = prompts(c["id"])[-1]
     assert not last.startswith("[이전 대화]") and last == "첫 질문 가", last
-    vis = kira.visible_events(call(f"/api/chat/events?id={c['id']}"))
+    vis = saia.visible_events(call(f"/api/chat/events?id={c['id']}"))
     assert [e["text"] for e in vis if e["kind"] == "user"] == ["첫 질문 가"]
     print("첫 글 다시 시도: 앞의 대화 없이 새로 시작, 뒤의 대화는 접힘")
     try:

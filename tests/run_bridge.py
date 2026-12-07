@@ -68,7 +68,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18797, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"gemini": {"cmd": [sys.executable, fake, "--nohttp"]}, "claude": {"cmd": [sys.executable, fake]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18797"
 events = []
@@ -135,11 +135,11 @@ try:
     call("/api/chat/prompt", {"id": c["id"], "text": "그림 만들어 줘"})
     art = wait_for(lambda e: e in events[n:] and e["chat"] == c["id"] and e["kind"] == "artifacts")
     paths = [f["path"] for f in art["files"]]
-    assert "결과/chart.html" in paths and "작업기록.md" not in paths and "CLAUDE.md" not in paths, paths
-    with urllib.request.urlopen(base + "/api/project/raw?id=" + p["id"] + "&path=" + urllib.parse.quote("결과/chart.html")) as r:
+    assert "results/chart.html" in paths and "worklog.md" not in paths and "CLAUDE.md" not in paths, paths
+    with urllib.request.urlopen(base + "/api/project/raw?id=" + p["id"] + "&path=" + urllib.parse.quote("results/chart.html")) as r:
         assert "sandbox" in r.headers["Content-Security-Policy"] and r.headers["Content-Type"].startswith("text/html")
     arts = call(f"/api/project/artifacts?id={p['id']}")
-    assert {x["path"] for x in arts["results"]} == {"결과/chart.html", "결과/test.md"} and not arts["others"], arts
+    assert {x["path"] for x in arts["results"]} == {"results/chart.html", "results/test.md"} and not arts["others"], arts
     assert [x["name"] for x in arts["records"]] == ["작업기록", "목적", "대화기록"], arts["records"]
     print("결과 보기: 만든 파일", paths, "/ HTML은 격리해서 내줌 / 결과물 목록:", [x["name"] for x in arts["results"]], [x["name"] for x in arts["records"]])
     # 4) 밖에서 온 요청 막기

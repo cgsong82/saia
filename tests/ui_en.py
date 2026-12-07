@@ -16,12 +16,12 @@ OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/saia-en")
 OUT.mkdir(parents=True, exist_ok=True)
 work = Path(tempfile.mkdtemp(prefix="saia-uien-"))
 app = work / "app"
-shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", ".git", "projects.json", "runtime", "__pycache__", "kira.json", "saia.json", "profile"))
+shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", ".git", "projects.json", "runtime", "__pycache__", "saia.json", "profile"))
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18805, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
     "local_model": {"name": "Qwen", "note": "lab server", "base_url": "http://127.0.0.1:9/v1", "model": "qwen3"},
-    "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "knpm"],
+    "gate_url": "http://127.0.0.1:9", "gates": ["stats", "docs"],
     "agents": dict(local={"cmd": [sys.executable, fake, "--config"]}, claude={"cmd": [sys.executable, fake, "--config"]},
                    codex={"cmd": [sys.executable, fake, "--config"]})}), encoding="utf-8")
 srv = subprocess.Popen([sys.executable, str(app / "saia.py"), "--no-browser"], env=dict(os.environ, SAIA_API_KEY="k"),
@@ -57,7 +57,7 @@ try:
         pg.wait_for_timeout(900)
         folder = work / "projects" / "Pension study"
         rules = (folder / "CLAUDE.md").read_text(encoding="utf-8")
-        assert "This folder is a SAIA project workspace" in rules and "saia-synthpop" in rules and "Write in English" in rules, rules[:300]
+        assert "This folder is a SAIA project workspace" in rules and "saia-stats" in rules and "Write in English" in rules, rules[:300]
         assert "External models allowed" in (folder / "purpose.md").read_text(encoding="utf-8") and (folder / "results").is_dir()
         pg.screenshot(path=str(OUT / "3_home.png"))
         collect(pg)
@@ -105,7 +105,7 @@ try:
         pg.wait_for_timeout(1200)
         assert pg.evaluate("I18N.lang") == "ko" and "새 과제" in pg.inner_text("aside")
         b.close()
-    junk = {x for x in missing if x.startswith(("/", "결과/", "첨부/", "results/", "attachments/")) or x in ("Pension study", "Regional households")}
+    junk = {x for x in missing if x.startswith(("/", "results/", "attachments/")) or x in ("Pension study", "Regional households")}
     left = sorted(missing - junk)
     print("번역이 빠진 화면 글:", len(left))
     for x in left:

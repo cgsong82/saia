@@ -19,7 +19,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18800, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": dict(local={"cmd": [sys.executable, fake, "--config"]}, claude={"cmd": [sys.executable, fake, "--config"]},
                    codex={"cmd": [sys.executable, fake, "--config"]})}), encoding="utf-8")
 srv = subprocess.Popen([sys.executable, str(app / "saia.py"), "--no-browser"], env=dict(os.environ, SAIA_API_KEY="k", SAIA_NO_PROBE="1"),
@@ -121,7 +121,7 @@ try:
         assert "1인가구 발표자료 2쪽" in pg.inner_text(".citem.live")
         # 연결이 끊겼다 돌아와도 쓰던 글과 붙인 파일, 펼쳐 둔 작업 과정이 남는다
         pg.fill("#view textarea", "길게 쓰던 질문")
-        pg.evaluate("(()=>{const c=S.chats[S.tab[S.cur]];c._atts=[{name:'원자료.csv',path:'결과/원자료.csv'}];c._open={pc0:1};renderAtts(c)})()")
+        pg.evaluate("(()=>{const c=S.chats[S.tab[S.cur]];c._atts=[{name:'원자료.csv',path:'results/원자료.csv'}];c._open={pc0:1};renderAtts(c)})()")
         pg.evaluate("resync()")
         pg.wait_for_timeout(1500)
         assert pg.input_value("#view textarea") == "길게 쓰던 질문"

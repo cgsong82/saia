@@ -20,7 +20,7 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 gem = work / "gemini-skills"
 (app / "saia.json").write_text(json.dumps({
     "port": 18801, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
-    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
+    "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["stats", "data", "docs", "budget"],
     "agents": {"gemini": {"skills_dir": str(gem)}}}), encoding="utf-8")
 base = "http://127.0.0.1:18801"
 
@@ -76,7 +76,7 @@ try:
             time.sleep(0.1)
     st = call("/api/tools")
     assert [a["id"] for a in st["agents"]] == ["claude", "codex", "local", "gemini"] and st["agents"][3]["shared"], st["agents"]
-    assert [c["name"] for c in st["common"]][0] == "saia-synthpop" and st["mine"] == []
+    assert [c["name"] for c in st["common"]][0] == "saia-stats" and st["mine"] == []
     t = call("/api/tools/add", {"path": str(src), "agents": ["claude", "codex", "local"]})
     assert t["name"] == "hwpx-test" and t["description"] == "한글 문서를 만든다. 두 줄 설명.", t
     for d in (claude, codex, ds):

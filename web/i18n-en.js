@@ -74,7 +74,7 @@ window.I18N_EN = {
   "만들기": "Create",
   "넣기": "Add",
   "만들 위치 아래에 과제 이름으로 새 폴더를 만듭니다.": "A new folder named after the project is created in this location.",
-  "폴더 안의 파일은 고치지 않습니다. 과제 규칙 파일(CLAUDE.md, 목적.md, 작업기록.md 등)과 결과 폴더 가운데 없는 것만 넣습니다.": "Files in the folder are not changed. Only missing project rule files (CLAUDE.md, purpose and work log files) and the results folder are added.",
+  "폴더 안의 파일은 고치지 않습니다. 과제 규칙 파일(CLAUDE.md, purpose.md, worklog.md 등)과 results 폴더 가운데 없는 것만 넣습니다.": "Files in the folder are not changed. Only missing project rule files (CLAUDE.md, purpose.md, worklog.md and others) and the results folder are added.",
   "과제 폴더를 만들 위치 고르기": "Choose where to create the project folder",
   "과제로 쓸 폴더 고르기": "Choose a folder for the project",
   "과제를 목록에서 제거": "Remove project from list",
