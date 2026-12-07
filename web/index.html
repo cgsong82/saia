@@ -285,7 +285,7 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .dlg .radios label{display:flex;gap:5px;align-items:center;margin:0;color:var(--text)}
 .dlg .radios input{width:auto}
 .dlg .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
-.dlg .hint{font-size:12px;color:var(--muted);margin-top:4px;word-break:break-all}
+.dlg .hint{font-size:12px;color:var(--muted);margin-top:4px;word-break:keep-all;overflow-wrap:anywhere}
 html[lang=en] .dlg .hint{word-break:normal;overflow-wrap:anywhere}
 .pick{display:flex;gap:6px}.pick input{flex:1;min-width:0}
 .menu{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 24px rgba(0,0,0,.12);padding:4px;z-index:8;min-width:190px}
@@ -477,7 +477,7 @@ function fillModels(d){
   const row=r=>`<div class="mrow"><span class="dot ${r.ready?"ok":r.avail?"wait":"none"}"></span>
       <span class="nm">${esc(S.agents[r.k].name)}</span>
       <span class="sub"><b>${esc(r.state)}</b><br>${esc(r.lg.how||"")}${r.ready&&r.choices?`<br>새 채팅 설정: ${esc(r.choices)}`:""}</span>
-      <span class="btns">${r.k==="local"?`<button class="ghost" data-lset>설정</button>`:""}${r.lg.logout&&r.lg.signed_in?`<button class="ghost" data-logout="${r.k}">로그아웃</button>`:r.lg.login&&r.lg.signed_in===false?`<button class="ghost" data-login="${r.k}">로그인</button>`:""}</span>
+      <span class="btns">${!r.avail&&r.need==="설치 필요"&&r.k!=="gemini"?`<button class="ghost" data-install>설치</button>`:""}${r.k==="local"?`<button class="ghost" data-lset>설정</button>`:""}${r.lg.logout&&r.lg.signed_in?`<button class="ghost" data-logout="${r.k}">로그아웃</button>`:r.lg.login&&r.lg.signed_in===false?`<button class="ghost" data-login="${r.k}">로그인</button>`:""}</span>
       ${usageHtml(r.usage)?`<span></span><span></span><div class="usage">${usageHtml(r.usage)}</div>`:""}</div>`;
   box.innerHTML=`<div class="mtop">${esc((c.time||"").slice(11,16))}에 확인함<button class="ghost" id="mre">다시 확인</button></div>
     ${sec("use","연결된 모델",`${on.length}개`)}${S.modelSec.use?`<div class="mrows">${on.map(row).join("")||'<div class="hint">연결된 모델이 없습니다. 아래에서 로그인하거나 설정하세요</div>'}</div>`:""}
@@ -487,6 +487,8 @@ function fillModels(d){
     <div class="hint" style="margin-top:8px">사용량은 계정 전체 기준이며, 그 모델로 대화할 때마다 새로 받습니다.${(n=>n.length?" 사용량을 알려 주지 않는 모델: "+esc(n.join(", "))+".":"")(["local","gemini"].filter(k=>S.agents[k]).map(k=>S.agents[k].name))}</div>`;
   box.querySelector("#mre").onclick=runCheck;
   box.querySelectorAll("[data-lset]").forEach(b=>b.onclick=dlgLocal);
+  box.querySelectorAll("[data-install]").forEach(b=>b.onclick=async()=>{   // 연결 프로그램 설치(새 창)
+    try{await api("/api/install",{});toast('새 창에서 설치가 끝나면 "다시 확인"을 누르십시오')}catch(e){toast(e.message)}});
   box.querySelectorAll("[data-msec]").forEach(h=>h.onclick=()=>{const k=h.dataset.msec;S.modelSec[k]=!S.modelSec[k];fillModels(d)});
   box.querySelectorAll("[data-login]").forEach(b=>b.onclick=async()=>{const nm=S.agents[b.dataset.login].name;
     try{await api("/api/agent/login",{agent:b.dataset.login});toast(`새 창에서 ${nm} 로그인을 마친 뒤 "다시 확인"을 누르십시오`)}catch(e){toast(e.message)}});

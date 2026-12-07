@@ -34,8 +34,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-ROOT = Path(__file__).resolve().parent
-WEB = ROOT / "web"
+APP_VERSION = "0.1.0"
+FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
+RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
+ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
+WEB = RES / "web"
 PROFILE_DIR = Path(os.environ["SAIA_PROFILE"]) if os.environ.get("SAIA_PROFILE") else ROOT / "profile"   # 설정 묶음
 USER_CONFIG = ROOT / "saia.json"   # 개인 설정(없으면 옛 이름 kira.json을 읽는다)
 PROJECTS_FILE = ROOT / "projects.json"
@@ -76,18 +79,18 @@ KNOWN_AGENTS = {
     "local": {"name": "로컬 모델", "note": "", "mark": "L", "cmd": ["opencode", "acp"], "external": False,
               "env": {"OPENCODE_CONFIG_DIR": "runtime/opencode-home"},   # 내 도구(스킬)를 이 앱 전용 폴더에서 읽게 한다
               "skills_dir": "runtime/opencode-home/skills",
-              "install": "OpenCode가 설치되어 있지 않습니다. {app} 폴더의 install.bat을 실행한 뒤 다시 여세요."},
+              "install": "OpenCode가 설치되어 있지 않습니다. 모델 상태 창에서 '설치'를 누른 뒤 다시 여세요."},
     "claude": {"name": "Claude", "note": "Anthropic", "mark": "C", "cmd": ["claude-agent-acp"], "external": True,
                "env": {"CLAUDE_CONFIG_DIR": "runtime/claude-home"},   # 이 앱의 Claude 로그인·설정·기록을 개인 Claude Code와 나눈다
                "skills_dir": "runtime/claude-home/skills",
                "login": "terminal", "login_file": ".credentials.json",   # 로그인은 새 창에서 Claude 명령으로 한다
                "login_args": ["--cli", "auth", "login", "--claudeai"], "logout_args": ["--cli", "auth", "logout"],
-               "install": "Claude 연결 프로그램(claude-agent-acp)이 설치되어 있지 않습니다. {app} 폴더의 install.bat을 실행한 뒤 다시 여세요."},
+               "install": "Claude 연결 프로그램(claude-agent-acp)이 설치되어 있지 않습니다. 모델 상태 창에서 '설치'를 누른 뒤 다시 여세요."},
     "codex": {"name": "Codex", "note": "OpenAI", "mark": "X", "cmd": ["codex-acp"], "external": True,
               "env": {"CODEX_HOME": "runtime/codex-home"},   # 이 앱의 Codex 기록을 개인 ChatGPT·Codex 기록과 나눈다
               "login_file": "auth.json", "skills_dir": "runtime/codex-home/skills",
               "login_cmd": ["codex", "login"], "logout_cmd": ["codex", "logout"],   # Codex CLI로 로그인한다(새 창, 브라우저)
-              "install": "Codex 연결 프로그램(codex-acp)이 설치되어 있지 않습니다. {app} 폴더의 install.bat을 실행한 뒤 다시 여세요."},
+              "install": "Codex 연결 프로그램(codex-acp)이 설치되어 있지 않습니다. 모델 상태 창에서 '설치'를 누른 뒤 다시 여세요."},
     "gemini": {"name": "Gemini", "note": "Google", "mark": "G", "cmd": ["agy", "acp"], "external": True,
                "login_note": "이 PC의 Antigravity 로그인을 같이 씁니다(Windows 자격 증명 관리자)",
                "skills_dir": "~/.gemini/config/skills", "skills_shared": True,   # Antigravity 앱과 함께 쓰는 폴더
@@ -184,8 +187,8 @@ APP = CFG["brand"]["name"]          # 화면과 안내 문구에 쓰는 앱 이�
 PREFIX = CFG["tool_prefix"]         # 에이전트에게 보이는 도구 이름 앞부분
 STATE = CFG["state_dir"]            # 과제 폴더 안의 내부 기록 폴더 이름
 CHAT_TOOL = f"{PREFIX}-chat"
-TEMPLATE = PROFILE_DIR / "templates" / "project" if (PROFILE_DIR / "templates" / "project").is_dir() else ROOT / "templates" / "project"
-TEMPLATE_EN = PROFILE_DIR / "templates" / "project-en" if (PROFILE_DIR / "templates" / "project-en").is_dir() else ROOT / "templates" / "project-en"
+TEMPLATE = PROFILE_DIR / "templates" / "project" if (PROFILE_DIR / "templates" / "project").is_dir() else RES / "templates" / "project"
+TEMPLATE_EN = PROFILE_DIR / "templates" / "project-en" if (PROFILE_DIR / "templates" / "project-en").is_dir() else RES / "templates" / "project-en"
 
 
 def reload_config():
@@ -311,7 +314,7 @@ def login_info(agent_id):
     home = agent_home(agent_id)
     if home and spec.get("login_file"):
         can = bool(login_command(agent_id))
-        hint = "install.bat을 다시 실행하면 이 창에서 로그인할 수 있습니다" if not can and spec.get("login_cmd") else ""
+        hint = "모델 상태 창에서 '설치'를 다시 누르면 이 창에서 로그인할 수 있습니다" if not can and spec.get("login_cmd") else ""
         return {"how": f"{APP} 전용 로그인을 씁니다", "signed_in": (home / spec["login_file"]).exists(), "logout": True,
                 "login": can, "hint": hint}
     return {"how": spec.get("login_note") or f"이 PC의 {spec['name']} 로그인을 같이 씁니다", "signed_in": None,
@@ -644,6 +647,48 @@ def run_tool(cmd):
 INSTALL_PKGS = ["@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp", "@openai/codex"]   # codex: 모델 상태 창의 로그인 단추용
 
 
+def self_command(*args):
+    """이 앱을 다른 동작으로 다시 실행하는 명령(SAIA.exe면 exe, 아니면 python saia.py)."""
+    if FROZEN:
+        return [sys.executable, *args]
+    exe = Path(sys.executable)
+    if exe.name.lower() == "pythonw.exe" and exe.with_name("python.exe").is_file():   # 글이 보이는 창이 필요하다
+        exe = exe.with_name("python.exe")
+    return [str(exe), str(ROOT / "saia.py"), *args]
+
+
+def open_install_window():
+    """연결 프로그램 설치를 새 명령 창에서 실행한다. 끝나면 사람이 창을 닫는다."""
+    if not resolve_exe("npm"):
+        raise ValueError("Node.js(npm)를 찾지 못했습니다. https://nodejs.org 에서 Node.js를 설치한 뒤 SAIA를 다시 켜고 '설치'를 누르세요")
+    cmd = self_command("--install", "--pause")
+    if IS_WIN:
+        subprocess.Popen(cmd, cwd=str(ROOT), creationflags=0x00000010)   # CREATE_NEW_CONSOLE
+    else:
+        subprocess.Popen(cmd, cwd=str(ROOT))
+
+
+def use_console():
+    """SAIA.exe(창 프로그램)로 설치나 점검을 할 때 글을 보일 명령 창을 붙인다."""
+    if not (FROZEN and IS_WIN) or sys.stdout is not None:
+        return
+    import ctypes
+    k = ctypes.windll.kernel32
+    if not k.AttachConsole(-1):   # 명령 창에서 실행했으면 그 창에, 아니면 새 창을 연다
+        k.AllocConsole()
+    k.SetConsoleOutputCP(65001)
+    sys.stdout = sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+    sys.stdin = open("CONIN$", "r", encoding="utf-8")
+
+
+def pause_end():
+    if "--pause" in sys.argv:
+        try:
+            input("\n끝났습니다. Enter를 누르면 이 창이 닫힙니다. ")
+        except (EOFError, OSError):
+            pass
+
+
 def install():
     npm = resolve_exe("npm")
     if not npm:
@@ -666,6 +711,17 @@ VENV_DIR = ROOT / "runtime" / "venvs"   # 과제마다 하나: runtime\venvs\<�
 VENV_LOCK = threading.Lock()
 
 
+def base_python():
+    """과제 가상환경을 만들 파이썬 명령. SAIA.exe로 실행 중이면 이 PC에 설치된 파이썬을 찾는다. 없으면 None."""
+    if not FROZEN:
+        return [sys.executable]
+    for name, extra in (("py", ["-3"]), ("python", [])):
+        exe = shutil.which(name)
+        if exe and "windowsapps" not in exe.lower():   # Microsoft Store로 넘기는 빈 실행 파일은 뺀다
+            return [exe, *extra]
+    return None
+
+
 def venv_bin(path):
     return path / ("Scripts" if IS_WIN else "bin")
 
@@ -684,8 +740,12 @@ def project_venv(p):
         made = False
         try:
             if not py.exists():
+                base = base_python()
+                if not base:
+                    log("가상환경을 만들 파이썬을 찾지 못했습니다. 에이전트는 PC 기본 환경을 씁니다")
+                    return None, False
                 VENV_DIR.mkdir(parents=True, exist_ok=True)
-                r = subprocess.run([sys.executable, "-m", "venv", str(path)], capture_output=True, timeout=300, creationflags=hide)
+                r = subprocess.run([*base, "-m", "venv", str(path)], capture_output=True, timeout=300, creationflags=hide)
                 if r.returncode != 0 or not py.exists():
                     log(f"가상환경을 만들지 못했습니다({p['name']}): {r.stderr.decode('utf-8', 'replace')[-300:]}")
                     return None, False
@@ -1491,8 +1551,8 @@ def pick_folder(initial="", title="폴더 선택"):
         raise ValueError("폴더 고르기 창이 이미 열려 있습니다")
     try:
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
-        r = subprocess.run([sys.executable, "-c", PICK_TK, start, title], capture_output=True, env=env, timeout=900)
-        if r.returncode == 0:
+        r = subprocess.run([sys.executable, "-c", PICK_TK, start, title], capture_output=True, env=env, timeout=900) if not FROZEN else None
+        if r is not None and r.returncode == 0:
             out = r.stdout.decode("utf-8", "replace").strip()
             return str(Path(out)) if out else ""
         if not IS_WIN:
@@ -2926,7 +2986,8 @@ def chat_server_entry(chat):
 
 def stdio_bridge(s):
     auth = next((h["value"] for h in s.get("headers", []) if h.get("name", "").lower() == "authorization"), "")
-    return {"name": s["name"], "command": sys.executable, "args": [str(ROOT / "saia_bridge.py"), s["url"]],
+    args = ["--bridge", s["url"]] if FROZEN else [str(RES / "saia_bridge.py"), s["url"]]
+    return {"name": s["name"], "command": sys.executable, "args": args,
             "env": [{"name": "SAIA_BRIDGE_AUTH", "value": auth}, {"name": "PYTHONIOENCODING", "value": "utf-8"}]}
 
 
@@ -3305,6 +3366,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             elif u.path == "/api/chat/restore":
                 self._json(restore_chat(b.get("project"), b.get("file")))
+            elif u.path == "/api/install":
+                open_install_window()
+                self._json({"ok": True})
             elif u.path == "/api/agent/login":
                 login_agent(b.get("agent", ""))
                 self._json({"ok": True})
@@ -3517,7 +3581,7 @@ def make_shortcuts():
         return
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")
-    target = pyw if pyw.is_file() else exe
+    target = exe if FROZEN else pyw if pyw.is_file() else exe
     icon = app_icon()
     if icon:   # Windows는 같은 경로의 아이콘을 기억해 두므로, 그림이 바뀌면 이름이 다른 사본을 가리키게 한다
         import hashlib
@@ -3526,7 +3590,7 @@ def make_shortcuts():
         if not dst.exists():
             shutil.copyfile(icon, dst)
         icon = dst
-    env = dict(os.environ, SAIA_LNK_NAME=APP, SAIA_LNK_TARGET=str(target), SAIA_LNK_ARGS=f'"{ROOT / "saia.py"}" --app',
+    env = dict(os.environ, SAIA_LNK_NAME=APP, SAIA_LNK_TARGET=str(target), SAIA_LNK_ARGS="" if FROZEN else f'"{ROOT / "saia.py"}" --app',
                SAIA_LNK_DIR=str(ROOT), SAIA_LNK_ICON=f"{icon},0" if icon else str(target),
                SAIA_LNK_DESC=f"{APP} ({CFG['brand'].get('subtitle', '')})")
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", SHORTCUT_PS], env=env, capture_output=True)
@@ -3645,17 +3709,21 @@ def run_app():
 
 
 def main():
-    if "--install" in sys.argv:
-        install()
+    if "--version" in sys.argv:
+        print(f"{APP} {APP_VERSION}")
         return
-    if "--check" in sys.argv:
-        print_check()
+    if "--bridge" in sys.argv:   # SAIA.exe 안의 다리(http를 지원하지 않는 에이전트용)
+        import saia_bridge
+        saia_bridge.main(sys.argv[sys.argv.index("--bridge") + 1])
         return
-    if "--app" in sys.argv:
+    for flag, job in (("--install", install), ("--check", print_check), ("--shortcut", make_shortcuts)):
+        if flag in sys.argv:
+            use_console()
+            job()
+            pause_end()
+            return
+    if "--app" in sys.argv or (FROZEN and "--no-browser" not in sys.argv and "--server" not in sys.argv):   # SAIA.exe를 그냥 누르면 앱 창으로
         run_app()
-        return
-    if "--shortcut" in sys.argv:
-        make_shortcuts()
         return
     migrate_ids()
     restore_chats()

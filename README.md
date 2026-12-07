@@ -13,15 +13,32 @@ SAIA lets Claude, Codex and a local model work together in one project folder, e
 
 SAIA connects to agents through the Agent Client Protocol (ACP), a standard protocol for agents. Claude and Codex sign in with their own subscription accounts. A local model connects through OpenCode, and any server that accepts OpenAI-style requests can be used (Ollama, LM Studio, vLLM and others).
 
+![The main chat hands the occupation coding to the worker model and shows the result chart on the right](docs/screenshots/main-en.png)
+
+*The main chat hands a large coding task to the worker model and shows the chart it made on the right. All numbers come from a fictional sample.*
+
 ## Requirements
 
 - Windows 10 or 11
-- Python 3.10 or later
+- Python 3.10 or later, to run SAIA from source (SAIA.exe does not need it, except for per-project Python environments)
 - Node.js (npm), to install the Claude and Codex connectors and OpenCode
 - An account for each agent you plan to use: a Claude subscription for Claude and a ChatGPT subscription for Codex (one of the two is enough)
 - Optional: a local model server that accepts OpenAI-style requests, on your PC or inside your organization
 
 ## Install and run
+
+You can run SAIA as a Windows program (SAIA.exe) or from source with Python.
+
+### Windows program (SAIA.exe)
+
+1. Install Node.js from [nodejs.org](https://nodejs.org). The Claude and Codex connectors run on it.
+2. Download `SAIA.exe` from [Releases](https://github.com/cgsong82/saia/releases) and put it in a folder of its own. SAIA keeps its settings and records next to `SAIA.exe`.
+3. Run `SAIA.exe`. It is not code-signed yet, so the first time Windows may show "Windows protected your PC". Click "More info", then "Run anyway".
+4. Open "Models" at the bottom left and press "Install" to install the connectors in a new window. When it finishes, press "Check again" and sign in to Claude and Codex.
+
+To add a desktop shortcut, right-click `SAIA.exe` and choose "Send to", then "Desktop (create shortcut)". On Windows 11, "Send to" is under "Show more options".
+
+### From source
 
 1. Download this repository and put it in any folder.
 2. Run `install.bat` once. It installs the programs that connect Claude and Codex to SAIA (ACP adapters), the Codex CLI used for Codex sign-in, and OpenCode. It then checks the connections.
@@ -30,13 +47,15 @@ SAIA connects to agents through the Agent Client Protocol (ACP), a standard prot
 
 `check.bat` only tests the connections to the agent programs, the local model server and the gates (the MCP servers set in the settings).
 
-### Use SAIA as an app
+#### Use SAIA as an app
 
 Run `create-shortcut.bat` once to add a SAIA icon to the desktop and the Start menu. The icon starts the server in the background without a command window and opens a SAIA window without an address bar (an app window of Edge or Chrome). Closing this window also stops the server and the agents. If SAIA is already running, the icon opens one more window.
 
 The app window uses its own browser folder (`runtime\app-window`), so it does not share sign-ins or history with the browser you normally use. When SAIA runs without a command window, it writes its log to `runtime\logs\app.log`. If another program already uses the same port, SAIA does not start and shows a message. In that case, change `port` in `saia.json` to another number.
 
 ## Connect a local model
+
+![The Models window lists connected models with their sign-in state and account usage](docs/screenshots/models-en.png)
 
 Open "Models" at the bottom left, click "Settings" on the local model line, and fill in these fields.
 
@@ -51,6 +70,8 @@ Open "Models" at the bottom left, click "Settings" on the local model line, and 
 New settings apply to chats that you open after saving. When you open a local model chat, SAIA updates `opencode.json` in the project folder to match the current settings and keeps any other entries that you added yourself. You can also set the key in the environment variable `SAIA_API_KEY`. If this variable is set, SAIA uses it first.
 
 ## How to use
+
+![The new chat window sets the agent, model, reasoning level and mode for each role](docs/screenshots/new-chat-en.png)
 
 - Create a project with "New project" on the left. SAIA creates a folder named after the project and adds rule files (`CLAUDE.md`, `AGENTS.md`), `purpose.md`, `worklog.md` and a `results` folder. Projects created on the Korean screen use Korean names for these (`목적.md`, `작업기록.md`, `결과`). To add a folder that you already have, use "Use an existing folder". SAIA does not change the files in that folder and adds only the rule files that are missing.
 - When you create a project, choose its "Allowed models". "External models allowed" lets the project use every agent. "Local models only" uses only the local models marked as keeping data inside, so questions and file contents are not sent to outside servers.
@@ -119,7 +140,9 @@ If a `profile\templates\project` folder exists, SAIA uses it as the template for
 | `saia.example.json` | Example of personal settings |
 | `install.bat`, `run.bat`, `check.bat` | Install, run (with a command window and a browser tab) and connection check |
 | `create-shortcut.bat` | Creates app shortcuts on the desktop and in the Start menu |
-| `tests\` | Tests that check server functions with fake agents (`python tests\run_mock.py` and others) |
+| `tests\` | Tests that check server functions with fake agents (`python tests\run_mock.py` and others), the SAIA.exe check (`exe_smoke.py`) and the README screenshots (`readme_shots.py`, fictional sample data) |
+| `docs\screenshots\` | Screenshots used in the README |
+| `.github\workflows\build-exe.yml` | Builds SAIA.exe on GitHub (Windows), checks it and attaches it to each release |
 | `LICENSE` | Full text of the license (Apache License 2.0) |
 | `README.ko.md` | This document in Korean |
 

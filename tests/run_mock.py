@@ -78,7 +78,7 @@ try:
         raise AssertionError("설치되지 않은 에이전트를 열었음")
     except urllib.error.HTTPError as e:
         msg = json.loads(e.read())["error"]
-        assert "install.bat" in msg, msg
+        assert "모델 상태 창에서 '설치'" in msg, msg
         print("설치 안 된 에이전트:", msg)
     logo = urllib.request.urlopen(base + "/brand-logo")
     assert logo.headers["Content-Type"] == "image/svg+xml" and b"<svg" in logo.read()

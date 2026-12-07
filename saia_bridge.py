@@ -3,6 +3,7 @@
 
 http 연결을 지원하지 않는 에이전트(예: Gemini)에게 게이트와 채팅 연결 도구를 붙일 때 SAIA가 띄운다.
   python saia_bridge.py <MCP 주소>      (인증 머리글은 환경 변수 SAIA_BRIDGE_AUTH로 받는다)
+  SAIA.exe --bridge <MCP 주소>         (SAIA.exe로 실행할 때)
 """
 import json
 import os
@@ -11,17 +12,30 @@ import threading
 import urllib.error
 import urllib.request
 
-URL = sys.argv[1]
 AUTH = os.environ.get("SAIA_BRIDGE_AUTH", "")
-STATE = {"session": None}
+STATE = {"session": None, "url": ""}
+IO = {}
 OUT_LOCK = threading.Lock()
+
+
+def std_streams():
+    """표준 입출력(바이트). 창 프로그램(SAIA.exe)은 sys.stdin/stdout이 없을 수 있어 넘겨받은 핸들을 직접 연다."""
+    if sys.stdin is not None and sys.stdout is not None:
+        return sys.stdin.buffer, sys.stdout.buffer
+    import ctypes
+    import msvcrt
+    k = ctypes.windll.kernel32
+    k.GetStdHandle.restype = ctypes.c_void_p
+    fin = os.fdopen(msvcrt.open_osfhandle(k.GetStdHandle(-10), os.O_RDONLY), "rb", buffering=0)
+    fout = os.fdopen(msvcrt.open_osfhandle(k.GetStdHandle(-11), 0), "wb", buffering=0)
+    return fin, fout
 
 
 def write(obj):
     data = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
     with OUT_LOCK:
-        sys.stdout.buffer.write(data)
-        sys.stdout.buffer.flush()
+        IO["out"].write(data)
+        IO["out"].flush()
 
 
 def fail(msg, text):
@@ -35,7 +49,7 @@ def post(msg):
         hdr["Authorization"] = AUTH
     if STATE["session"]:
         hdr["Mcp-Session-Id"] = STATE["session"]
-    req = urllib.request.Request(URL, data=json.dumps(msg).encode("utf-8"), headers=hdr, method="POST")
+    req = urllib.request.Request(STATE["url"], data=json.dumps(msg).encode("utf-8"), headers=hdr, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=900) as r:
             sid = r.headers.get("Mcp-Session-Id")
@@ -70,9 +84,11 @@ def post(msg):
         fail(msg, f"MCP 서버에 닿지 못했습니다: {e}")
 
 
-def main():
+def main(url):
+    STATE["url"] = url
+    IO["in"], IO["out"] = std_streams()
     first = True
-    for raw in sys.stdin.buffer:
+    for raw in IO["in"]:
         line = raw.decode("utf-8", "replace").strip()
         if not line:
             continue
@@ -88,4 +104,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1])

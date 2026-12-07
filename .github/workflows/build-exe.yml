@@ -1,0 +1,54 @@
+name: Build SAIA.exe
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "saia.py"
+      - "saia_bridge.py"
+      - "web/**"
+      - "templates/**"
+      - "tests/exe_smoke.py"
+      - ".github/workflows/build-exe.yml"
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-exe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build SAIA.exe
+        run: >
+          pyinstaller --noconfirm --clean --onefile --windowed --name SAIA
+          --icon web/saia.ico --add-data "web;web" --add-data "templates;templates"
+          --hidden-import saia_bridge saia.py
+
+      - name: Smoke test
+        run: python tests/exe_smoke.py dist/SAIA.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SAIA-windows
+          path: dist/SAIA.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/SAIA.exe

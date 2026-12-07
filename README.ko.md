@@ -13,15 +13,32 @@ SAIA는 과제 폴더 하나를 공동 작업 공간으로 사용하여, 그 안
 
 SAIA는 표준 규약인 ACP(Agent Client Protocol)로 에이전트와 연결합니다. Claude와 Codex는 각자의 구독 계정으로 로그인해 사용하고, 로컬 모델은 OpenAI 방식으로 호출할 수 있는 서버(Ollama, LM Studio, vLLM 등)라면 종류와 관계없이 OpenCode를 거쳐 연결됩니다.
 
+![메인 채팅이 직업 응답 분류를 내부 작업 모델에 맡기고, 만든 그래프를 오른쪽에 보여 주는 화면](docs/screenshots/main-ko.png)
+
+*메인 채팅이 양이 많은 분류 작업을 내부 작업 모델에 맡기고, 직접 만든 그래프를 오른쪽에 보여 주는 화면입니다. 화면의 수치는 모두 가상의 예시 자료입니다.*
+
 ## 준비물
 
 - Windows 10 또는 11
-- Python 3.10 이상
+- Python 3.10 이상: 소스로 실행할 때 필요합니다. SAIA.exe는 과제별 파이썬 가상환경을 쓸 때만 필요합니다.
 - Node.js(npm): Claude와 Codex의 연결 프로그램, OpenCode를 설치할 때 사용합니다.
 - 사용할 에이전트의 계정: Claude는 Claude 구독, Codex는 ChatGPT 구독이 필요합니다. 둘 중 하나만 있어도 사용할 수 있습니다.
 - 로컬 모델 서버(선택): 사용자의 PC나 기관 내부에서 실행되는 OpenAI 방식 서버
 
 ## 설치와 실행
+
+SAIA는 Windows 프로그램(SAIA.exe)으로 실행하거나, 파이썬으로 소스를 직접 실행할 수 있습니다.
+
+### Windows 프로그램(SAIA.exe)
+
+1. [nodejs.org](https://nodejs.org)에서 Node.js를 설치합니다. Claude와 Codex의 연결 프로그램이 Node.js에서 실행됩니다.
+2. [Releases](https://github.com/cgsong82/saia/releases)에서 `SAIA.exe`를 내려받아 전용 폴더에 둡니다. SAIA는 설정과 기록을 `SAIA.exe`와 같은 폴더에 저장합니다.
+3. `SAIA.exe`를 실행합니다. 아직 코드 서명이 없는 프로그램이라 처음 실행할 때 "Windows의 PC 보호" 창이 나올 수 있습니다. 이때는 "추가 정보"를 누른 뒤 "실행"을 누릅니다.
+4. 왼쪽 아래의 "모델 상태"를 열고 "설치"를 누르면 새 창에서 연결 프로그램이 설치됩니다. 설치가 끝나면 "다시 확인"을 누르고 Claude와 Codex에 로그인합니다.
+
+바탕화면 바로가기는 `SAIA.exe`를 오른쪽 단추로 누른 뒤 "보내기"에서 "바탕 화면에 바로 가기 만들기"를 고르면 생깁니다. Windows 11에서는 "보내기"가 "추가 옵션 표시" 안에 있습니다.
+
+### 소스로 실행
 
 1. 이 저장소를 내려받아 원하는 폴더에 둡니다.
 2. `install.bat`을 한 번 실행합니다. 이 파일은 Claude와 Codex를 화면에 연결하는 프로그램(ACP 어댑터), Codex 로그인에 사용하는 Codex CLI, OpenCode를 설치한 뒤 연결 상태를 점검합니다.
@@ -30,13 +47,15 @@ SAIA는 표준 규약인 ACP(Agent Client Protocol)로 에이전트와 연결합
 
 `check.bat`은 에이전트 실행 파일, 로컬 모델 서버, 게이트의 연결 상태만 확인합니다.
 
-### 앱처럼 사용하기
+#### 앱처럼 사용하기
 
 `create-shortcut.bat`을 한 번 실행하면 바탕화면과 시작 메뉴에 SAIA 아이콘이 생깁니다. 아이콘을 누르면 명령 창 없이 서버가 실행되고, 주소창이 없는 SAIA 창(Edge나 Chrome의 앱 창)이 열립니다. 이 창을 닫으면 서버와 에이전트도 함께 종료됩니다. SAIA가 이미 실행 중일 때 아이콘을 다시 누르면 창만 하나 더 열립니다.
 
 앱 창은 SAIA 전용 브라우저 폴더(`runtime\app-window`)를 사용하므로, 평소에 사용하는 브라우저의 로그인 정보나 기록과 섞이지 않습니다. 명령 창 없이 실행할 때의 기록은 `runtime\logs\app.log`에 남습니다. 다른 프로그램이 SAIA와 같은 포트를 사용하고 있으면 SAIA는 실행되지 않고 알림 창을 띄웁니다. 이때는 `saia.json`의 `port`를 다른 번호로 바꿉니다.
 
 ## 로컬 모델 연결
+
+![연결된 모델과 로그인 상태, 계정 사용량을 보여 주는 모델 상태 창](docs/screenshots/models-ko.png)
 
 왼쪽 아래의 "모델 상태"를 열고, 로컬 모델 줄의 "설정"을 눌러 다음 항목을 입력합니다.
 
@@ -51,6 +70,8 @@ SAIA는 표준 규약인 ACP(Agent Client Protocol)로 에이전트와 연결합
 저장한 설정은 새로 여는 채팅부터 적용됩니다. 로컬 모델 채팅을 열 때 SAIA는 과제 폴더의 `opencode.json`을 현재 설정에 맞추어 고치며, 사용자가 직접 추가한 다른 항목은 그대로 둡니다. 키는 환경 변수 `SAIA_API_KEY`로도 지정할 수 있고, 환경 변수가 있으면 그 값을 먼저 사용합니다.
 
 ## 사용 방법
+
+![역할마다 에이전트와 모델, 추론 수준, 모드를 고르는 새 채팅 창](docs/screenshots/new-chat-ko.png)
 
 - 왼쪽의 "새 과제"로 과제를 만듭니다. 과제 이름으로 폴더가 생기고, 그 안에 규칙 파일(`CLAUDE.md`, `AGENTS.md`), `목적.md`, `작업기록.md`, `결과` 폴더가 만들어집니다. 영어 화면에서 만든 과제에는 같은 파일과 폴더가 `purpose.md`, `worklog.md`, `results`처럼 영어 이름으로 만들어집니다. 이미 있는 폴더는 "이미 있는 폴더 쓰기"로 추가합니다. 이때 폴더 안의 파일은 고치지 않고, 없는 규칙 파일만 추가합니다.
 - 과제를 만들 때 "쓸 수 있는 모델"을 고릅니다. "외부 모델 허용"을 고르면 모든 에이전트를 사용할 수 있습니다. "로컬 모델만"을 고르면 질문과 파일 내용이 외부 서버로 전송되지 않도록, 외부로 나가지 않는 서버로 지정한 로컬 모델만 사용합니다.
@@ -119,7 +140,9 @@ SAIA는 표준 규약인 ACP(Agent Client Protocol)로 에이전트와 연결합
 | `saia.example.json` | 개인 설정의 예 |
 | `install.bat`, `run.bat`, `check.bat` | 설치, 실행(명령 창과 브라우저 탭으로 실행), 연결 점검 |
 | `create-shortcut.bat` | 바탕화면과 시작 메뉴에 앱 바로가기 만들기 |
-| `tests\` | 시험용 가짜 에이전트로 서버 기능을 확인하는 시험(`python tests\run_mock.py` 등) |
+| `tests\` | 시험용 가짜 에이전트로 서버 기능을 확인하는 시험(`python tests\run_mock.py` 등), SAIA.exe 점검(`exe_smoke.py`), README 화면 사진(`readme_shots.py`, 가상 예시 자료) |
+| `docs\screenshots\` | README에 넣은 화면 사진 |
+| `.github\workflows\build-exe.yml` | GitHub(Windows)에서 SAIA.exe를 만들고 점검한 뒤 릴리스에 붙임 |
 | `LICENSE` | 라이선스 전문(Apache License 2.0) |
 | `README.md` | 이 문서의 영문판 |
 

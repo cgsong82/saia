@@ -1,0 +1,71 @@
+"""SAIA.exe 점검(Windows 빌드 환경에서 실행): 화면 서버, 묶인 파일, 과제 만들기, exe 안의 다리.
+  python tests/exe_smoke.py dist/SAIA.exe
+"""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+exe = Path(sys.argv[1]).resolve()
+work = Path(tempfile.mkdtemp(prefix="saia-exe-"))
+app = work / "app"
+app.mkdir()
+shutil.copy(exe, app / "SAIA.exe")
+port = 18999
+(app / "saia.json").write_text(json.dumps({"port": port, "work_root": str(work / "projects")}), encoding="utf-8")
+base = f"http://127.0.0.1:{port}"
+
+
+def get(path):
+    with urllib.request.urlopen(base + path, timeout=10) as r:
+        return r.status, r.read()
+
+
+def post(path, body):
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read())
+
+
+r = subprocess.run([str(app / "SAIA.exe"), "--version"], capture_output=True, timeout=120)
+print("--version:", r.returncode, r.stdout.decode("utf-8", "replace").strip() or "(창 프로그램이라 출력 없음)")
+
+srv = subprocess.Popen([str(app / "SAIA.exe"), "--no-browser"])
+try:
+    for _ in range(120):   # 한 파일 exe는 처음에 풀어 놓는 데 시간이 걸린다
+        try:
+            st = json.loads(get("/api/state")[1])
+            break
+        except Exception:  # noqa: BLE001
+            time.sleep(0.5)
+    else:
+        raise SystemExit("화면 서버가 켜지지 않았습니다")
+    assert st["brand"]["name"] == "SAIA", st["brand"]
+    code, page = get("/")
+    assert code == 200 and b"<title>SAIA</title>" in page, page[:200]
+    assert get("/saia-icon-32.png")[0] == 200 and get("/i18n-en.js")[0] == 200   # 묶인 web 파일
+    p = post("/api/project/create", {"name": "Smoke", "grade": "공개", "purpose": "check", "location": "", "lang": "en"})
+    folder = Path(p["path"])
+    names = {x.name for x in folder.iterdir()}
+    assert {"purpose.md", "worklog.md", "results", "CLAUDE.md", "AGENTS.md"} <= names, names   # 묶인 templates
+    assert (app / "projects.json").is_file(), "기록이 exe 옆에 남지 않음"
+    print("화면 서버, 묶인 파일, 과제 만들기: 통과")
+
+    # exe 안의 다리: 창 프로그램이어도 표준 입출력으로 MCP 요청을 넘긴다
+    b = subprocess.Popen([str(app / "SAIA.exe"), "--bridge", base + "/mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         env=dict(__import__("os").environ, SAIA_BRIDGE_AUTH="Bearer wrong"))
+    b.stdin.write((json.dumps({"jsonrpc": "2.0", "id": 0, "method": "initialize",
+                               "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}) + "\n").encode())
+    b.stdin.flush()
+    line = b.stdout.readline()
+    b.kill()
+    msg = json.loads(line)
+    assert msg.get("id") == 0 and ("error" in msg or "result" in msg), msg
+    print("다리:", json.dumps(msg, ensure_ascii=False)[:160])
+finally:
+    srv.kill()
+print("SAIA.exe 점검 통과")
