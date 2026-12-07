@@ -123,6 +123,8 @@ To give many people in an organization the same settings, create a `profile` fol
 
 If a `profile\templates\project` folder exists, SAIA uses it as the template for the rule files of new projects. Templates can use `{{name}}`, `{{purpose}}`, `{{grade_label}}`, `{{grade_rule}}`, `{{gate_rule}}`, `{{app}}`, `{{chat_tool}}`, `{{state_dir}}` and `{{date}}`. The environment variable `SAIA_PROFILE` can point to a settings bundle folder in another location. The `profile` folder and personal settings files are not committed to the repository.
 
+An organization can also build its own Windows program from SAIA with the settings bundle packed inside. Build the exe under the bundle's app name with the `profile` folder added (for example `--name KIRA --add-data "profile;profile"` in the PyInstaller command of `.github/workflows/build-exe.yml`), and build the installer with that name, its own app id and icon (`iscc /DAppName=KIRA "/DAppGuid={{...}" /DIconFile=... installer\saia.iss`). Such a program keeps its personal settings in `<app name>.json` (for example `kira.json`), installs into its own folder and can be installed next to SAIA. Give it a different `port` in the bundle so that both can run at the same time.
+
 ## Cautions
 
 - The `runtime` folder holds the Claude and Codex sign-in data, keys and chat records. Remove this folder before you give SAIA to anyone else.

@@ -3,7 +3,7 @@
 SAIA.exe를 그냥 켜서(앱 창 모드) 창이 SAIA.exe의 것인지, 화면이 뜨는지, 오른쪽 클릭 메뉴와 단축키가 켜졌는지,
 글자를 고를 수 있는지, 화면 설정(언어)이 다시 켜도 남는지, 창을 닫으면 SAIA가 꺼지는지 본다.
 창에는 WebView2의 디버그 포트(SAIA_WEBVIEW_DEBUG_PORT)로 직접 붙어 화면 안에서 자바스크립트를 돌려 본다.
-사용: python tests/webview_smoke.py dist/SAIA.exe
+사용: python tests/webview_smoke.py dist/SAIA.exe   (SAIA 위에 만든 다른 앱도 같다. 앱 이름은 exe 파일 이름에서 읽는다)
 """
 import ctypes
 import json
@@ -21,10 +21,11 @@ import websocket   # websocket-client
 
 sys.stdout.reconfigure(encoding="utf-8")
 src = Path(sys.argv[1]).resolve()
-app = Path(tempfile.mkdtemp(prefix="saia-webview-")) / "SAIA"
+NAME = src.stem
+app = Path(tempfile.mkdtemp(prefix="saia-webview-")) / NAME
 app.mkdir(parents=True)
-shutil.copyfile(src, app / "SAIA.exe")
-(app / "saia.json").write_text(json.dumps({"port": 18961, "work_root": str(app.parent / "work")}), encoding="utf-8")
+shutil.copyfile(src, app / src.name)
+(app / f"{NAME.lower()}.json").write_text(json.dumps({"port": 18961, "work_root": str(app.parent / "work")}), encoding="utf-8")
 env = dict(os.environ, SAIA_WEBVIEW_DEBUG_PORT="9333", SAIA_NO_UPDATE="1", SAIA_NO_PROBE="1")
 u32 = ctypes.windll.user32
 
@@ -38,7 +39,7 @@ def windows_of(pid_names):
         if u32.IsWindowVisible(h):
             buf = ctypes.create_unicode_buffer(256)
             u32.GetWindowTextW(h, buf, 256)
-            if buf.value == "SAIA":
+            if buf.value == NAME:
                 pid = wintypes.DWORD()
                 u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
                 out = subprocess.run(["tasklist", "/FI", f"PID eq {pid.value}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
@@ -49,7 +50,7 @@ def windows_of(pid_names):
 
 
 def start():
-    p = subprocess.Popen([str(app / "SAIA.exe")], env=env)
+    p = subprocess.Popen([str(app / src.name)], env=env)
     for _ in range(90):
         try:
             with urllib.request.urlopen("http://127.0.0.1:9333/json/version", timeout=2):
@@ -117,14 +118,14 @@ try:
     ua = pg.js("navigator.userAgent")
     assert "Edg/" in ua, ua
     assert pg.js("getComputedStyle(document.body).userSelect") != "none", "글자를 고를 수 없음"
-    want = subprocess.run([str(app / "SAIA.exe"), "--version"], capture_output=True, text=True).stdout.split()[-1]
+    want = subprocess.run([str(app / src.name), "--version"], capture_output=True, text=True).stdout.split()[-1]
     assert pg.js("document.querySelector('#verSum').textContent") == want, (pg.js("document.querySelector('#verSum').textContent"), want)
     pg.js("I18N.set('en'); true")   # 화면 설정이 다시 켜도 남는지 본다(언어를 바꾸면 화면을 다시 읽는다)
     time.sleep(2)
     pg = Page()
     pg.wait("document.querySelector('#btnVer') && document.querySelector('#btnVer').innerText.includes('Version')")
     wins = windows_of(None)
-    assert wins and all(name.lower() == "saia.exe" for _, name in wins), wins
+    assert wins and all(name.lower() == src.name.lower() for _, name in wins), wins
     print("앱 창: WebView2(Edg) 엔진, 창의 주인은", wins[0][1], "/ 글자 고르기 됨")
     log = (app / "runtime" / "logs" / "app.log").read_text(encoding="utf-8", errors="replace")
     assert "창: webview" in log and "앱 창 설정: 오른쪽 클릭 메뉴와 단축키를 켰습니다" in log and "앱 창 설정을 바꾸지 못했습니다" not in log, log[-1500:]

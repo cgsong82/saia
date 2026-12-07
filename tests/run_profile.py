@@ -20,7 +20,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent.parent
 work = Path(tempfile.mkdtemp(prefix="saia-profile-"))
 app = work / "app"
-shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", ".git", "projects.json", "runtime", "__pycache__", "saia.json", "profile"))
+shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", ".git", "projects.json", "runtime", "__pycache__", "profile"))
 fake = str(SRC / "tests" / "fake_agent.py")
 
 # 모델 목록을 주는 가짜 서버(OpenAI 방식). 받은 키를 적어 둔다.
@@ -60,7 +60,7 @@ shutil.copyfile(SRC / "web" / "saia.ico", prof / "org.ico")   # 기관 앱 아�
     "agents": {"local": {"mark": "Q"}}}, ensure_ascii=False), encoding="utf-8")
 
 # 개인 설정과 이미 있는 과제(사람이 opencode.json에 따로 넣은 항목이 있음)
-(app / "saia.json").write_text(json.dumps({
+(app / "lab.json").write_text(json.dumps({
     "port": 18793, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"),
     "gate_url": "http://127.0.0.1:9", "gates": ["stats", "docs"],
     "agents": {"local": {"cmd": [sys.executable, fake]}, "claude": {"cmd": [sys.executable, fake]}}}), encoding="utf-8")
@@ -153,7 +153,7 @@ try:
         assert msg == "'기관 모델만' 과제에서는 Qwen(기관 서버)만 쓸 수 있습니다", msg
     print("새 과제: 기관 규칙 틀, .lab 폴더 / 막는 말:", msg)
 
-    # 설정 창: 시험 연결, 저장(개인 설정 saia.json에 쓰고, 키는 runtime에 따로)
+    # 설정 창: 시험 연결, 저장(개인 설정 lab.json(앱 이름.json)에 쓰고, 키는 runtime에 따로)
     r = call("/api/local/check", {"name": "Q", "base_url": "http://127.0.0.1:18903/api", "model": "nope", "key": "k2"})
     assert not r["ok"] and r["models"] == ["org/model-a", "other/model"] and SEEN[-1][1] == "Bearer k2", r
     try:
@@ -164,13 +164,14 @@ try:
     v = call("/api/local", {"name": "Qwen", "note": "연구실", "base_url": "http://127.0.0.1:18903/api/", "model": "other/model",
                             "key": "my-key", "internal": False})
     assert v["base_url"] == "http://127.0.0.1:18903/api" and v["key_source"] == "환경 변수 LAB_API_KEY", v
-    kj = json.loads((app / "saia.json").read_text(encoding="utf-8"))
+    kj = json.loads((app / "lab.json").read_text(encoding="utf-8"))
     assert kj["local_model"]["model"] == "other/model" and kj["port"] == 18793 and "key" not in json.dumps(kj["local_model"])
     assert (app / "runtime" / "api_key.txt").read_text(encoding="utf-8") == "my-key"
     st = call("/api/state")
     assert st["agents"]["local"]["name"] == "Qwen" and st["agents"]["local"]["external"], st["agents"]["local"]
     assert call("/api/local")["name"] == "Qwen"
-    print("설정 창 저장: 개인 설정에 쓰고 키는 runtime에 따로, 밖의 서버로 바꾸면 외부 모델로 셈")
+    assert not (app / "saia.json").exists(), "앱 이름이 LAB인데 saia.json을 만듦"
+    print("설정 창 저장: 개인 설정(lab.json)에 쓰고 키는 runtime에 따로, 밖의 서버로 바꾸면 외부 모델로 셈")
     print("모든 시험 통과")
 finally:
     srv.terminate()

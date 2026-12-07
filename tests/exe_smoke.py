@@ -1,5 +1,6 @@
 """SAIA.exe 점검(Windows 빌드 환경에서 실행): 화면 서버, 묶인 파일, 과제 만들기, exe 안의 다리.
   python tests/exe_smoke.py dist/SAIA.exe
+SAIA 위에 만든 다른 앱(예: KIRA.exe)도 같은 시험을 쓴다. 앱 이름은 exe 파일 이름에서 읽는다.
 """
 import json
 import shutil
@@ -12,12 +13,13 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")   # Windows 빌드 환경의 콘솔은 cp1252라 한국어를 쓰지 못한다
 exe = Path(sys.argv[1]).resolve()
+NAME = exe.stem   # SAIA, KIRA 등
 work = Path(tempfile.mkdtemp(prefix="saia-exe-"))
 app = work / "app"
 app.mkdir()
-shutil.copy(exe, app / "SAIA.exe")
+shutil.copy(exe, app / exe.name)
 port = 18999
-(app / "saia.json").write_text(json.dumps({"port": port, "work_root": str(work / "projects")}), encoding="utf-8")
+(app / f"{NAME.lower()}.json").write_text(json.dumps({"port": port, "work_root": str(work / "projects")}), encoding="utf-8")
 base = f"http://127.0.0.1:{port}"
 
 
@@ -32,16 +34,16 @@ def post(path, body):
         return json.loads(r.read())
 
 
-r = subprocess.run([str(app / "SAIA.exe"), "--version"], capture_output=True, timeout=120)
+r = subprocess.run([str(app / exe.name), "--version"], capture_output=True, timeout=120)
 print("--version:", r.returncode, r.stdout.decode("utf-8", "replace").strip() or "(창 프로그램이라 출력 없음)")
 
-r = subprocess.run([str(app / "SAIA.exe"), "--pick-folder", "", "t"], capture_output=True, timeout=120,
+r = subprocess.run([str(app / exe.name), "--pick-folder", "", "t"], capture_output=True, timeout=120,
                    env=dict(__import__("os").environ, SAIA_TK_CHECK="1"))
 assert r.stdout.decode().startswith("tk "), (r.returncode, r.stdout, r.stderr)   # 폴더 고르기 창(tkinter)이 함께 묶였다
 print("폴더 고르기 창:", r.stdout.decode().strip())
 
 b = None
-srv = subprocess.Popen([str(app / "SAIA.exe"), "--no-browser"])
+srv = subprocess.Popen([str(app / exe.name), "--no-browser"])
 try:
     for _ in range(120):   # 한 파일 exe는 처음에 풀어 놓는 데 시간이 걸린다
         try:
@@ -51,9 +53,9 @@ try:
             time.sleep(0.5)
     else:
         raise SystemExit("화면 서버가 켜지지 않았습니다")
-    assert st["brand"]["name"] == "SAIA", st["brand"]
+    assert st["brand"]["name"] == NAME, st["brand"]
     code, page = get("/")
-    assert code == 200 and b"<title>SAIA</title>" in page, page[:200]
+    assert code == 200 and f"<title>{NAME}</title>".encode() in page, page[:200]
     assert get("/saia-icon-32.png")[0] == 200 and get("/i18n-en.js")[0] == 200   # 묶인 web 파일
     p = post("/api/project/create", {"name": "Smoke", "grade": "공개", "purpose": "check", "location": "", "lang": "en"})
     folder = Path(p["path"])
@@ -63,7 +65,7 @@ try:
     print("화면 서버, 묶인 파일, 과제 만들기: 통과")
 
     # exe 안의 다리: 창 프로그램이어도 표준 입출력으로 MCP 요청을 넘긴다
-    b = subprocess.Popen([str(app / "SAIA.exe"), "--bridge", base + "/mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    b = subprocess.Popen([str(app / exe.name), "--bridge", base + "/mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          env=dict(__import__("os").environ, SAIA_BRIDGE_AUTH="Bearer wrong"))
     b.stdin.write((json.dumps({"jsonrpc": "2.0", "id": 0, "method": "initialize",
                                "params": {"protocolVersion": "2025-06-18", "capabilities": {}}}) + "\n").encode())
@@ -77,4 +79,4 @@ finally:
     for proc in (x for x in (srv, b) if x):
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
     srv.wait(30)
-print("SAIA.exe 점검 통과")
+print(f"{exe.name} 점검 통과")

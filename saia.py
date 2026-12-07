@@ -34,13 +34,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.2.2"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
 WEB = RES / "web"
-PROFILE_DIR = Path(os.environ["SAIA_PROFILE"]) if os.environ.get("SAIA_PROFILE") else ROOT / "profile"   # 설정 묶음
-USER_CONFIG = ROOT / "saia.json"   # 개인 설정
+# 설정 묶음: 환경 변수 SAIA_PROFILE, 프로그램 옆의 profile 폴더, 프로그램에 함께 묶인 profile 폴더 순서로 찾는다
+PROFILE_DIR = (Path(os.environ["SAIA_PROFILE"]) if os.environ.get("SAIA_PROFILE")
+               else ROOT / "profile" if (ROOT / "profile").is_dir() or not (RES / "profile").is_dir() else RES / "profile")
+
+
+def _brand_name():
+    try:
+        return str((json.loads((PROFILE_DIR / "profile.json").read_text(encoding="utf-8")).get("brand") or {}).get("name") or "SAIA")
+    except (OSError, ValueError):
+        return "SAIA"
+
+
+USER_CONFIG = ROOT / ((re.sub(r"[^A-Za-z0-9_-]", "", _brand_name()).lower() or "saia") + ".json")   # 개인 설정(앱 이름.json, 예: saia.json)
 PROJECTS_FILE = ROOT / "projects.json"
 LOG_DIR = ROOT / "runtime" / "logs"
 CHOICES_FILE = ROOT / "runtime" / "choices.json"   # 에이전트별로 마지막에 고른 모델·추론 수준
@@ -4299,12 +4310,12 @@ def quit_for_update():
 
 
 def mark_running():
-    """SAIA가 켜져 있다는 표시(이름 있는 뮤텍스). 설치 프로그램은 이 표시를 보고 SAIA를 닫아 달라고 한다."""
+    """앱이 켜져 있다는 표시(이름 있는 뮤텍스, 예: SAIA-App-Running). 설치 프로그램은 이 표시를 보고 앱을 닫아 달라고 한다."""
     global RUNNING_MUTEX
     if FROZEN and IS_WIN and RUNNING_MUTEX is None:
         try:
             import ctypes
-            RUNNING_MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, "SAIA-App-Running")
+            RUNNING_MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, f"{APP}-App-Running")
         except (AttributeError, OSError):
             pass
 

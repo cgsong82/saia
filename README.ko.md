@@ -123,6 +123,8 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 
 `profile\templates\project` 폴더가 있으면 새 과제의 규칙 파일을 그 폴더의 틀로 만듭니다. 틀에는 `{{name}}`, `{{purpose}}`, `{{grade_label}}`, `{{grade_rule}}`, `{{gate_rule}}`, `{{app}}`, `{{chat_tool}}`, `{{state_dir}}`, `{{date}}`를 사용할 수 있습니다. 환경 변수 `SAIA_PROFILE`로 다른 위치의 설정 묶음 폴더를 지정할 수도 있습니다. `profile` 폴더와 개인 설정 파일은 저장소에 올라가지 않습니다.
 
+기관은 설정 묶음을 프로그램 안에 넣어 자기 이름의 Windows 프로그램을 만들 수도 있습니다. exe는 설정 묶음의 앱 이름으로 만들면서 `profile` 폴더를 함께 묶고(예: `.github/workflows/build-exe.yml`의 PyInstaller 명령에 `--name KIRA --add-data "profile;profile"`), 설치 프로그램은 그 이름과 고유 번호, 아이콘으로 만듭니다(`iscc /DAppName=KIRA "/DAppGuid={{...}" /DIconFile=... installer\saia.iss`). 이렇게 만든 프로그램은 개인 설정을 `앱 이름.json`(예: `kira.json`)에 두고, 자기 폴더에 설치되므로 SAIA와 함께 설치할 수 있습니다. 둘을 동시에 켜려면 설정 묶음에서 `port`를 다르게 둡니다.
+
 ## 주의할 점
 
 - `runtime` 폴더에는 Claude와 Codex의 로그인 정보, 키, 채팅 기록이 들어 있습니다. SAIA를 다른 사람에게 전달할 때는 이 폴더를 반드시 빼야 합니다.

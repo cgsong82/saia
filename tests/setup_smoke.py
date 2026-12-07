@@ -1,6 +1,7 @@
 """Check the Windows installer on a CI runner: silent install, version, shortcut, uninstall entry, then silent uninstall.
 
-Usage: python tests/setup_smoke.py dist/SAIA-Setup-<version>.exe <version>
+Usage: python tests/setup_smoke.py dist/SAIA-Setup-<version>.exe <version> [app id]
+An app built on SAIA passes its own setup file and app id (the app name comes from the setup file name).
 """
 import os
 import subprocess
@@ -12,9 +13,12 @@ from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
 setup, version = Path(sys.argv[1]).resolve(), sys.argv[2]
-app = Path(tempfile.mkdtemp(prefix="saia-setup-")) / "SAIA"
-KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{7D4B2C1E-5A3F-4E8B-9C6D-2F1A0B3E4D5C}_is1"
-menu = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "SAIA.lnk"
+APPID = sys.argv[3] if len(sys.argv) > 3 else "{7D4B2C1E-5A3F-4E8B-9C6D-2F1A0B3E4D5C}"
+NAME = setup.name.split("-Setup-")[0]
+EXE = NAME + ".exe"
+app = Path(tempfile.mkdtemp(prefix="saia-setup-")) / NAME
+KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APPID}_is1"
+menu = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / f"{NAME}.lnk"
 
 
 def uninstall_entry():
@@ -25,17 +29,17 @@ def uninstall_entry():
         return None
 
 
-left = subprocess.run(["tasklist", "/FI", "IMAGENAME eq SAIA.exe", "/NH"], capture_output=True, text=True).stdout
-assert "SAIA.exe" not in left, "앞 단계의 SAIA.exe가 아직 켜져 있음:\n" + left
+left = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True).stdout
+assert EXE not in left, f"앞 단계의 {EXE}가 아직 켜져 있음:\n" + left
 r = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/DIR={app}",
                     "/LOG=" + str(app.parent / "install.log")], timeout=300)
 assert r.returncode == 0, ("install", r.returncode, (app.parent / "install.log").read_text(errors="replace")[-2000:])
-exe = app / "SAIA.exe"
+exe = app / EXE
 assert exe.is_file() and (app / "LICENSE.txt").is_file() and (app / "unins000.exe").is_file(), sorted(x.name for x in app.iterdir())
 out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120).stdout.strip()
-assert out == f"SAIA {version}", out
+assert out == f"{NAME} {version}", out
 entry = uninstall_entry()
-assert entry and entry["DisplayName"] == "SAIA" and entry["DisplayVersion"] == version and entry["Publisher"] == "cgsong82", entry
+assert entry and entry["DisplayName"] == NAME and entry["DisplayVersion"] == version and entry["Publisher"] == "cgsong82", entry
 assert Path(entry["InstallLocation"].rstrip("\\")) == app, entry
 assert menu.is_file(), menu
 print("설치:", entry["DisplayName"], entry["DisplayVersion"], "/ 시작 메뉴 바로가기 있음 /", out)
@@ -45,12 +49,12 @@ r = subprocess.run([str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/
 assert r.returncode == 0, ("update install", r.returncode)
 started = False
 for _ in range(30):
-    if "SAIA.exe" in subprocess.run(["tasklist", "/FI", "IMAGENAME eq SAIA.exe", "/NH"], capture_output=True, text=True).stdout:
+    if EXE in subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {EXE}", "/NH"], capture_output=True, text=True).stdout:
         started = True
         break
     time.sleep(1)
-assert started, "업데이트 설치 뒤 SAIA가 다시 켜지지 않음"
-subprocess.run(["taskkill", "/IM", "SAIA.exe", "/T", "/F"], capture_output=True)
+assert started, f"업데이트 설치 뒤 {NAME}가 다시 켜지지 않음"
+subprocess.run(["taskkill", "/IM", EXE, "/T", "/F"], capture_output=True)
 subprocess.run(["taskkill", "/IM", "msedge.exe", "/T", "/F"], capture_output=True)   # 앱 창
 time.sleep(3)
 assert uninstall_entry()["DisplayVersion"] == version

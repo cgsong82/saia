@@ -1,12 +1,7 @@
 ## What's new in {version}
 
-- The "Check now" and update buttons in the "Version" window work. In 0.1.1 and 0.2.0 they answered "없는 주소" (address not found), so install this version once with `SAIA-Setup-{version}.exe` below. Later versions can then be installed with the update button.
-
-## Changes from 0.2.0
-
-- SAIA opens in its own window, drawn by WebView2, the web engine built into Windows. Pinning it to the taskbar keeps the SAIA icon, and the window belongs to SAIA instead of Edge. On a PC without WebView2, SAIA opens in an Edge or Chrome app window as before.
-- Right-click menus, text selection, zoom (Ctrl + mouse wheel) and F5 work in the new window. "Open in new window" and links to other sites open in your usual browser.
-- Projects, sign-ins and tools stay when you install over an earlier version. Screen choices such as language and dark mode may need to be set once more.
+- An organization can now build its own Windows program from SAIA, with its name, icon and settings bundle packed inside. Such a program installs into its own folder, keeps its own settings file and can be installed next to SAIA.
+- Nothing changes in how SAIA itself works. From 0.2.1, update with "Version" at the bottom left.
 
 ## Install
 
