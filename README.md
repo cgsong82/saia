@@ -27,16 +27,18 @@ SAIA connects to agents through the Agent Client Protocol (ACP), a standard prot
 
 ## Install and run
 
-You can run SAIA as a Windows program (SAIA.exe) or from source with Python.
+You can install SAIA as a Windows program or run it from source with Python.
 
-### Windows program (SAIA.exe)
+### Windows program (installer)
 
 1. Install Node.js from [nodejs.org](https://nodejs.org). The Claude and Codex connectors run on it.
-2. Download `SAIA.exe` from [Releases](https://github.com/cgsong82/saia/releases) and put it in a folder of its own. SAIA keeps its settings and records next to `SAIA.exe`.
-3. Run `SAIA.exe`. It is not code-signed yet, so the first time Windows may show "Windows protected your PC". Click "More info", then "Run anyway".
+2. Download `SAIA-Setup-<version>.exe` from [Releases](https://github.com/cgsong82/saia/releases) and run it. SAIA is installed for your user account only (in `%LOCALAPPDATA%\Programs\SAIA`), so no administrator rights are needed. Release files are not code-signed yet, so Windows may show "Windows protected your PC". Click "More info", then "Run anyway".
+3. Start SAIA from the Start menu or the desktop shortcut.
 4. Open "Models" at the bottom left and press "Install" to install the connectors in a new window. When it finishes, press "Check again" and sign in to Claude and Codex.
 
-To add a desktop shortcut, right-click `SAIA.exe` and choose "Send to", then "Desktop (create shortcut)". On Windows 11, "Send to" is under "Show more options".
+SAIA keeps its settings, sign-ins and records in the install folder. To remove SAIA, open Settings, Apps, Installed apps and uninstall SAIA. The uninstaller asks whether to delete the settings and sign-in data as well. Files in your project folders stay.
+
+Each release also includes `SAIA.exe`, the same program as a single file, for those who prefer not to install. Put it in a folder of its own; it keeps its settings next to the file.
 
 ### From source
 
@@ -140,11 +142,17 @@ If a `profile\templates\project` folder exists, SAIA uses it as the template for
 | `saia.example.json` | Example of personal settings |
 | `install.bat`, `run.bat`, `check.bat` | Install, run (with a command window and a browser tab) and connection check |
 | `create-shortcut.bat` | Creates app shortcuts on the desktop and in the Start menu |
-| `tests\` | Tests that check server functions with fake agents (`python tests\run_mock.py` and others), the SAIA.exe check (`exe_smoke.py`) and the README screenshots (`readme_shots.py`, fictional sample data) |
+| `tests\` | Tests that check server functions with fake agents (`python tests\run_mock.py` and others), the SAIA.exe and installer checks (`exe_smoke.py`, `setup_smoke.py`) and the README screenshots (`readme_shots.py`, fictional sample data) |
 | `docs\screenshots\` | Screenshots used in the README |
-| `.github\workflows\build-exe.yml` | Builds SAIA.exe on GitHub (Windows), checks it and attaches it to each release |
+| `installer\` | Installer script (`saia.iss`, Inno Setup), version information for SAIA.exe (`make_version.py`) and release notes |
+| `.github\workflows\build-exe.yml` | Builds SAIA.exe and the installer on GitHub (Windows), tests both and attaches them to each release |
+| `CODE_SIGNING.md` | Code signing policy |
 | `LICENSE` | Full text of the license (Apache License 2.0) |
 | `README.ko.md` | This document in Korean |
+
+## Code signing policy
+
+Windows release files are built by GitHub Actions from this repository. See the [Code signing policy](CODE_SIGNING.md) for how they are built and signed, who approves releases, and what SAIA sends over the network.
 
 ## License
 

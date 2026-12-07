@@ -3760,6 +3760,20 @@ def run_app():
         srv.shutdown()
 
 
+RUNNING_MUTEX = None
+
+
+def mark_running():
+    """SAIA가 켜져 있다는 표시(이름 있는 뮤텍스). 설치 프로그램은 이 표시를 보고 SAIA를 닫아 달라고 한다."""
+    global RUNNING_MUTEX
+    if FROZEN and IS_WIN and RUNNING_MUTEX is None:
+        try:
+            import ctypes
+            RUNNING_MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, "SAIA-App-Running")
+        except (AttributeError, OSError):
+            pass
+
+
 def main():
     if "--version" in sys.argv:
         print(f"{APP} {APP_VERSION}")
@@ -3778,6 +3792,7 @@ def main():
             job()
             pause_end()
             return
+    mark_running()
     if "--app" in sys.argv or (FROZEN and "--no-browser" not in sys.argv and "--server" not in sys.argv):   # SAIA.exe를 그냥 누르면 앱 창으로
         run_app()
         return

@@ -1,0 +1,46 @@
+# Code signing policy
+
+This policy covers the Windows files that SAIA publishes on [GitHub Releases](https://github.com/cgsong82/saia/releases):
+
+- `SAIA-Setup-<version>.exe` (installer)
+- `SAIA.exe` (program, also included in the installer)
+
+## Signing
+
+SAIA has applied for free code signing from the SignPath Foundation open source program. Once the application is approved, release files will carry this attribution:
+
+> Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+Until then, release files are not signed, and Windows may show "Windows protected your PC" when you run them.
+
+## How release files are built
+
+- All release files are built by GitHub Actions on GitHub-hosted Windows runners from the source in this repository. The workflow is [`.github/workflows/build-exe.yml`](.github/workflows/build-exe.yml), and the installer script is [`installer/saia.iss`](installer/saia.iss). Build scripts count as source code and follow the same review rules.
+- A release starts when the approver pushes a version tag (`v<version>`). The workflow checks that the tag matches the version in `saia.py`, builds `SAIA.exe`, tests it, builds the installer from it, and tests a silent install and uninstall.
+- Every signing request is approved by hand in SignPath. No file built on a personal computer is signed.
+- Only files built from this repository are signed. Python and the libraries that PyInstaller packs into `SAIA.exe` are open source and are not signed separately as SAIA's own work.
+- The product name in the file metadata is `SAIA`, and the product version matches the release tag.
+
+## Team roles
+
+| Role | Member | What the role does |
+|---|---|---|
+| Committer and reviewer | [cgsong82](https://github.com/cgsong82) | Writes and reviews changes. Changes from other people come in as pull requests and are reviewed before they are merged. |
+| Approver | [cgsong82](https://github.com/cgsong82) | Pushes release tags and approves each signing request. |
+
+Team members use multi-factor authentication for GitHub and SignPath.
+
+## Privacy
+
+SAIA does not collect usage data, and it has no server of its own. It transfers information over the network only when the user asks for it or sets it up:
+
+- When you chat with Claude, Codex, Gemini or a local model, SAIA and the agent programs send your messages and the files the agent works with to that service or to the server you set up.
+- When SAIA checks the models, it briefly starts the agent programs that you have installed and signed in to, so that it can show their model options. These programs may contact their own services.
+- When you press "Install" in the "Models" window, SAIA downloads the agent programs from npm.
+- When you connect data gates or a local model server in the settings, SAIA connects to the addresses you entered.
+
+Sign-in data and settings stay in the SAIA folder on your computer.
+
+## Uninstalling
+
+Uninstall SAIA from Settings, Apps, Installed apps. The uninstaller removes the program and its shortcuts, and asks whether to delete the settings and sign-in data as well. Files in your project folders are never deleted.

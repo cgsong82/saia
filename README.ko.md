@@ -27,16 +27,18 @@ SAIA는 표준 규약인 ACP(Agent Client Protocol)로 에이전트와 연결합
 
 ## 설치와 실행
 
-SAIA는 Windows 프로그램(SAIA.exe)으로 실행하거나, 파이썬으로 소스를 직접 실행할 수 있습니다.
+SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 직접 실행할 수 있습니다.
 
-### Windows 프로그램(SAIA.exe)
+### Windows 프로그램(설치 프로그램)
 
 1. [nodejs.org](https://nodejs.org)에서 Node.js를 설치합니다. Claude와 Codex의 연결 프로그램이 Node.js에서 실행됩니다.
-2. [Releases](https://github.com/cgsong82/saia/releases)에서 `SAIA.exe`를 내려받아 전용 폴더에 둡니다. SAIA는 설정과 기록을 `SAIA.exe`와 같은 폴더에 저장합니다.
-3. `SAIA.exe`를 실행합니다. 아직 코드 서명이 없는 프로그램이라 처음 실행할 때 "Windows의 PC 보호" 창이 나올 수 있습니다. 이때는 "추가 정보"를 누른 뒤 "실행"을 누릅니다.
+2. [Releases](https://github.com/cgsong82/saia/releases)에서 `SAIA-Setup-<버전>.exe`를 내려받아 실행합니다. SAIA는 지금 사용자 계정에만 설치되므로(`%LOCALAPPDATA%\Programs\SAIA`) 관리자 권한이 필요 없습니다. 아직 코드 서명이 없는 프로그램이라 "Windows의 PC 보호" 창이 나올 수 있습니다. 이때는 "추가 정보"를 누른 뒤 "실행"을 누릅니다.
+3. 시작 메뉴나 바탕화면 바로가기에서 SAIA를 엽니다.
 4. 왼쪽 아래의 "모델 상태"를 열고 "설치"를 누르면 새 창에서 연결 프로그램이 설치됩니다. 설치가 끝나면 "다시 확인"을 누르고 Claude와 Codex에 로그인합니다.
 
-바탕화면 바로가기는 `SAIA.exe`를 오른쪽 단추로 누른 뒤 "보내기"에서 "바탕 화면에 바로 가기 만들기"를 고르면 생깁니다. Windows 11에서는 "보내기"가 "추가 옵션 표시" 안에 있습니다.
+SAIA는 설정, 로그인 정보, 기록을 설치 폴더에 저장합니다. SAIA를 지우려면 설정, 앱, 설치된 앱에서 SAIA를 제거합니다. 제거할 때 설정과 로그인 정보도 지울지 묻습니다. 과제 폴더 안의 파일은 지우지 않습니다.
+
+설치하지 않고 쓰고 싶으면 릴리스에 함께 붙은 `SAIA.exe`(같은 프로그램을 파일 하나로 만든 것)를 내려받아 전용 폴더에 두고 실행합니다. 이때는 설정과 기록을 `SAIA.exe`와 같은 폴더에 저장합니다.
 
 ### 소스로 실행
 
@@ -140,11 +142,17 @@ SAIA는 Windows 프로그램(SAIA.exe)으로 실행하거나, 파이썬으로 �
 | `saia.example.json` | 개인 설정의 예 |
 | `install.bat`, `run.bat`, `check.bat` | 설치, 실행(명령 창과 브라우저 탭으로 실행), 연결 점검 |
 | `create-shortcut.bat` | 바탕화면과 시작 메뉴에 앱 바로가기 만들기 |
-| `tests\` | 시험용 가짜 에이전트로 서버 기능을 확인하는 시험(`python tests\run_mock.py` 등), SAIA.exe 점검(`exe_smoke.py`), README 화면 사진(`readme_shots.py`, 가상 예시 자료) |
+| `tests\` | 시험용 가짜 에이전트로 서버 기능을 확인하는 시험(`python tests\run_mock.py` 등), SAIA.exe와 설치 프로그램 점검(`exe_smoke.py`, `setup_smoke.py`), README 화면 사진(`readme_shots.py`, 가상 예시 자료) |
 | `docs\screenshots\` | README에 넣은 화면 사진 |
-| `.github\workflows\build-exe.yml` | GitHub(Windows)에서 SAIA.exe를 만들고 점검한 뒤 릴리스에 붙임 |
+| `installer\` | 설치 프로그램 스크립트(`saia.iss`, Inno Setup), SAIA.exe의 버전 정보(`make_version.py`), 릴리스 안내문 |
+| `.github\workflows\build-exe.yml` | GitHub(Windows)에서 SAIA.exe와 설치 프로그램을 만들고 시험한 뒤 릴리스에 붙임 |
+| `CODE_SIGNING.md` | 코드 서명 정책(Code signing policy) |
 | `LICENSE` | 라이선스 전문(Apache License 2.0) |
 | `README.md` | 이 문서의 영문판 |
+
+## 코드 서명 정책(Code signing policy)
+
+Windows용 릴리스 파일은 이 저장소의 소스로 GitHub Actions에서 만듭니다. 만드는 방법과 서명, 릴리스 승인자, SAIA가 네트워크로 보내는 정보는 [Code signing policy](CODE_SIGNING.md)(영문)에 적었습니다.
 
 ## 라이선스
 

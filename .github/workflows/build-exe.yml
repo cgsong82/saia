@@ -8,13 +8,16 @@ on:
       - "saia_bridge.py"
       - "web/**"
       - "templates/**"
+      - "installer/**"
       - "tests/exe_smoke.py"
+      - "tests/setup_smoke.py"
       - ".github/workflows/build-exe.yml"
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: build-exe-${{ github.ref }}
@@ -23,6 +26,9 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # Signing runs only for version tags, and only after the SignPath settings are added to the repository.
+      SIGN: ${{ startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,25 +36,114 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Read version
+        id: ver
+        shell: bash
+        run: |
+          v=$(python installer/make_version.py build/version.txt)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$v" ]]; then
+            echo "Tag ${GITHUB_REF#refs/tags/} does not match APP_VERSION $v in saia.py"; exit 1
+          fi
+
       - name: Install PyInstaller
         run: python -m pip install --upgrade pip pyinstaller
 
       - name: Build SAIA.exe
         run: >
           pyinstaller --noconfirm --clean --onefile --windowed --name SAIA
-          --icon web/saia.ico --add-data "web;web" --add-data "templates;templates"
+          --icon web/saia.ico --version-file build/version.txt
+          --add-data "web;web" --add-data "templates;templates"
           --hidden-import saia_bridge saia.py
 
       - name: Smoke test
         run: python tests/exe_smoke.py dist/SAIA.exe
 
+      - name: Upload SAIA.exe for signing
+        if: env.SIGN == 'true'
+        id: unsigned-exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-exe
+          path: dist/SAIA.exe
+
+      - name: Sign SAIA.exe
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: saia
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist/signed
+
+      - name: Use the signed SAIA.exe
+        if: env.SIGN == 'true'
+        shell: bash
+        run: cp dist/signed/SAIA.exe dist/SAIA.exe
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" | Select-Object -First 1
+          }
+          Write-Host "ISCC: $($iscc.FullName)"
+          "ISCC=$($iscc.FullName)" >> $env:GITHUB_ENV
+
+      - name: Build installer
+        shell: pwsh
+        run: '& $env:ISCC "/DAppVersion=${{ steps.ver.outputs.version }}" installer\saia.iss'
+
+      - name: Installer test
+        run: python tests/setup_smoke.py dist/SAIA-Setup-${{ steps.ver.outputs.version }}.exe ${{ steps.ver.outputs.version }}
+
+      - name: Upload installer for signing
+        if: env.SIGN == 'true'
+        id: unsigned-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-setup
+          path: dist/SAIA-Setup-${{ steps.ver.outputs.version }}.exe
+
+      - name: Sign installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: saia
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist/signed-setup
+
+      - name: Use the signed installer
+        if: env.SIGN == 'true'
+        shell: bash
+        run: cp dist/signed-setup/SAIA-Setup-*.exe dist/
+
       - uses: actions/upload-artifact@v4
         with:
           name: SAIA-windows
-          path: dist/SAIA.exe
+          path: |
+            dist/SAIA.exe
+            dist/SAIA-Setup-${{ steps.ver.outputs.version }}.exe
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/SAIA.exe
+          name: SAIA ${{ steps.ver.outputs.version }}
+          body_path: installer/release-notes.md
+          files: |
+            dist/SAIA-Setup-${{ steps.ver.outputs.version }}.exe
+            dist/SAIA.exe

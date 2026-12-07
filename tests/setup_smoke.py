@@ -1,0 +1,53 @@
+"""Check the Windows installer on a CI runner: silent install, version, shortcut, uninstall entry, then silent uninstall.
+
+Usage: python tests/setup_smoke.py dist/SAIA-Setup-<version>.exe <version>
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import winreg
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8")
+setup, version = Path(sys.argv[1]).resolve(), sys.argv[2]
+app = Path(tempfile.mkdtemp(prefix="saia-setup-")) / "SAIA"
+KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{7D4B2C1E-5A3F-4E8B-9C6D-2F1A0B3E4D5C}_is1"
+menu = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "SAIA.lnk"
+
+
+def uninstall_entry():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, KEY) as k:
+            return {n: winreg.QueryValueEx(k, n)[0] for n in ("DisplayName", "DisplayVersion", "Publisher", "InstallLocation")}
+    except OSError:
+        return None
+
+
+r = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/DIR={app}",
+                    "/LOG=" + str(app.parent / "install.log")], timeout=300)
+assert r.returncode == 0, ("install", r.returncode, (app.parent / "install.log").read_text(errors="replace")[-2000:])
+exe = app / "SAIA.exe"
+assert exe.is_file() and (app / "LICENSE.txt").is_file() and (app / "unins000.exe").is_file(), sorted(x.name for x in app.iterdir())
+out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120).stdout.strip()
+assert out == f"SAIA {version}", out
+entry = uninstall_entry()
+assert entry and entry["DisplayName"] == "SAIA" and entry["DisplayVersion"] == version and entry["Publisher"] == "cgsong82", entry
+assert Path(entry["InstallLocation"].rstrip("\\")) == app, entry
+assert menu.is_file(), menu
+print("설치:", entry["DisplayName"], entry["DisplayVersion"], "/ 시작 메뉴 바로가기 있음 /", out)
+
+# 앱이 쓰는 파일(설정, 로그인)이 있어도 조용한 제거는 설치한 파일만 지운다
+(app / "runtime").mkdir()
+(app / "runtime" / "keep.txt").write_text("x", encoding="utf-8")
+r = subprocess.run([str(app / "unins000.exe"), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], timeout=300)
+assert r.returncode == 0, ("uninstall", r.returncode)
+for _ in range(60):   # 제거 프로그램은 임시 사본으로 다시 실행되므로 끝날 때까지 기다린다
+    if not exe.exists() and uninstall_entry() is None:
+        break
+    time.sleep(1)
+assert not exe.exists() and uninstall_entry() is None and not menu.exists(), (exe.exists(), uninstall_entry(), menu.exists())
+assert (app / "runtime" / "keep.txt").is_file()
+print("제거: 프로그램과 바로가기, 제거 항목이 지워지고 사용자 자료는 남음")
+print("설치 프로그램 점검 통과")
