@@ -67,7 +67,11 @@ def saia_page(b):
         if hit:
             return hit[0]
         time.sleep(0.5)
-    raise AssertionError("SAIA 화면이 열리지 않음: " + str([x.url for c in b.contexts for x in c.pages]))
+    with urllib.request.urlopen("http://127.0.0.1:9333/json/list", timeout=5) as r:
+        targets = r.read().decode("utf-8", "replace")
+    logf = app / "runtime" / "logs" / "app.log"
+    raise AssertionError("SAIA 화면이 열리지 않음. 대상: " + targets[:1500] + "\n기록: "
+                         + (logf.read_text(encoding="utf-8", errors="replace")[-2500:] if logf.exists() else "없음"))
 
 
 def close_and_wait(p):
