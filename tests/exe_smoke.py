@@ -10,6 +10,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8")   # Windows 빌드 환경의 콘솔은 cp1252라 한국어를 쓰지 못한다
 exe = Path(sys.argv[1]).resolve()
 work = Path(tempfile.mkdtemp(prefix="saia-exe-"))
 app = work / "app"
