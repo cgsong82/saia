@@ -2,7 +2,7 @@
 
 SAIA.exe를 그냥 켜서(앱 창 모드) 창이 SAIA.exe의 것인지, 화면이 뜨는지, 오른쪽 클릭 메뉴와 단축키가 켜졌는지,
 글자를 고를 수 있는지, 화면 설정(언어)이 다시 켜도 남는지, 창을 닫으면 SAIA가 꺼지는지 본다.
-창에는 WebView2의 디버그 포트로 붙는다(SAIA_WEBVIEW_DEBUG_PORT).
+창에는 WebView2의 디버그 포트(SAIA_WEBVIEW_DEBUG_PORT)로 직접 붙어 화면 안에서 자바스크립트를 돌려 본다.
 사용: python tests/webview_smoke.py dist/SAIA.exe
 """
 import ctypes
@@ -17,7 +17,7 @@ import urllib.request
 from ctypes import wintypes
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+import websocket   # websocket-client
 
 sys.stdout.reconfigure(encoding="utf-8")
 src = Path(sys.argv[1]).resolve()
@@ -60,18 +60,42 @@ def start():
                          if (app / "runtime" / "logs" / "app.log").exists() else "기록 없음")
 
 
-def saia_page(b):
-    """창이 SAIA 화면을 다 열 때까지 기다린다(처음에는 빈 페이지일 수 있다)."""
-    for _ in range(60):
-        hit = [x for c in b.contexts for x in c.pages if "127.0.0.1:18961" in x.url]
-        if hit:
-            return hit[0]
-        time.sleep(0.5)
-    with urllib.request.urlopen("http://127.0.0.1:9333/json/list", timeout=5) as r:
-        targets = r.read().decode("utf-8", "replace")
-    logf = app / "runtime" / "logs" / "app.log"
-    raise AssertionError("SAIA 화면이 열리지 않음. 대상: " + targets[:1500] + "\n기록: "
-                         + (logf.read_text(encoding="utf-8", errors="replace")[-2500:] if logf.exists() else "없음"))
+class Page:
+    """WebView2 창의 SAIA 화면에 개발자 도구 연결(CDP)로 붙는다."""
+    def __init__(self):
+        targets = []
+        for _ in range(60):
+            with urllib.request.urlopen("http://127.0.0.1:9333/json/list", timeout=5) as r:
+                targets = [t for t in json.loads(r.read().decode()) if t.get("type") == "page" and "127.0.0.1:18961" in t.get("url", "")]
+            if targets:
+                break
+            time.sleep(0.5)
+        assert targets, "SAIA 화면이 열리지 않음"
+        self.ws = websocket.create_connection(targets[0]["webSocketDebuggerUrl"], timeout=20, suppress_origin=True)
+        self.n = 0
+
+    def js(self, expr):
+        self.n += 1
+        self.ws.send(json.dumps({"id": self.n, "method": "Runtime.evaluate",
+                                 "params": {"expression": expr, "returnByValue": True, "awaitPromise": True}}))
+        while True:
+            m = json.loads(self.ws.recv())
+            if m.get("id") == self.n:
+                res = m.get("result", {})
+                if "exceptionDetails" in res:
+                    raise AssertionError(f"{expr}: {res['exceptionDetails']}")
+                return res.get("result", {}).get("value")
+
+    def wait(self, expr, t=30):
+        end = time.time() + t
+        while time.time() < end:
+            try:
+                if self.js(expr):
+                    return
+            except (AssertionError, websocket.WebSocketException, OSError):
+                pass
+            time.sleep(0.5)
+        raise AssertionError("기다린 상태가 오지 않음: " + expr)
 
 
 def close_and_wait(p):
@@ -88,34 +112,29 @@ def close_and_wait(p):
 
 p = start()
 try:
-    with sync_playwright() as pw:
-        b = pw.chromium.connect_over_cdp("http://127.0.0.1:9333")
-        pg = saia_page(b)
-        pg.wait_for_selector("#btnVer", timeout=30000)
-        ua = pg.evaluate("navigator.userAgent")
-        assert "Edg/" in ua, ua
-        assert pg.evaluate("getComputedStyle(document.body).userSelect") != "none", "글자를 고를 수 없음"
-        pg.evaluate("I18N.set('en')")   # 화면 설정이 다시 켜도 남는지 본다
-        pg.wait_for_selector("#btnVer")
-        assert pg.inner_text("#btnVer").startswith("ⓘVersion") or "Version" in pg.inner_text("#btnVer")
-        b.close()
+    pg = Page()
+    pg.wait("!!document.querySelector('#btnVer') && document.querySelector('#verSum').textContent.length > 0")
+    ua = pg.js("navigator.userAgent")
+    assert "Edg/" in ua, ua
+    assert pg.js("getComputedStyle(document.body).userSelect") != "none", "글자를 고를 수 없음"
+    assert pg.js("document.querySelector('#verSum').textContent") == "0.2.0", pg.js("document.querySelector('#verSum').textContent")
+    pg.js("I18N.set('en'); true")   # 화면 설정이 다시 켜도 남는지 본다(언어를 바꾸면 화면을 다시 읽는다)
+    time.sleep(2)
+    pg = Page()
+    pg.wait("document.querySelector('#btnVer') && document.querySelector('#btnVer').innerText.includes('Version')")
     wins = windows_of(None)
     assert wins and all(name.lower() == "saia.exe" for _, name in wins), wins
     print("앱 창: WebView2(Edg) 엔진, 창의 주인은", wins[0][1], "/ 글자 고르기 됨")
     log = (app / "runtime" / "logs" / "app.log").read_text(encoding="utf-8", errors="replace")
-    assert "창: webview" in log and "앱 창 설정을 바꾸지 못했습니다" not in log, log[-1500:]
+    assert "창: webview" in log and "앱 창 설정: 오른쪽 클릭 메뉴와 단축키를 켰습니다" in log and "앱 창 설정을 바꾸지 못했습니다" not in log, log[-1500:]
     print("오른쪽 클릭 메뉴와 단축키 켜기: 오류 없음")
     close_and_wait(p)
     print("창을 닫으면 SAIA가 꺼짐")
 
     # 다시 켜면 화면 설정(영어)이 남아 있다
     p = start()
-    with sync_playwright() as pw:
-        b = pw.chromium.connect_over_cdp("http://127.0.0.1:9333")
-        pg = saia_page(b)
-        pg.wait_for_selector("#btnVer", timeout=30000)
-        assert "Version" in pg.inner_text("#btnVer"), pg.inner_text("#btnVer")
-        b.close()
+    pg = Page()
+    pg.wait("document.querySelector('#btnVer') && document.querySelector('#btnVer').innerText.includes('Version')")
     print("다시 켜도 화면 설정(언어)이 남음")
     close_and_wait(p)
 finally:

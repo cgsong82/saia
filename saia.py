@@ -3917,6 +3917,9 @@ def _tune_webview(win):
             st.AreDefaultContextMenusEnabled = True
             st.AreBrowserAcceleratorKeysEnabled = True
         wv.Invoke(Func[Type](apply))
+        if not getattr(win, "_saia_tuned", False):
+            win._saia_tuned = True
+            log("앱 창 설정: 오른쪽 클릭 메뉴와 단축키를 켰습니다")
     except Exception as e:  # noqa: BLE001
         log(f"앱 창 설정을 바꾸지 못했습니다: {e}")
 
