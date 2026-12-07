@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.2.3"
+APP_VERSION = "0.2.4"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -92,7 +92,7 @@ DEFAULT_AGENTS = ["claude", "codex", "local"]
 
 DEFAULT_CONFIG = {
     "port": 8791,
-    "work_root": str(Path.home() / "saia-work"),
+    "work_root": "",   # 새 과제를 만들 기본 위치. 비워 두면 사용자 폴더 아래 「도구 이름 앞부분-work」(SAIA는 saia-work, KIRA는 kira-work)
     "brand": {"name": "SAIA", "subtitle": "S&J AI Atelier", "tagline": "역할을 나눠 함께 일하는 연구 에이전트", "logo": "", "logo_dark": "", "icon": ""},
     "labels": {"external_ok": "외부 모델 허용", "local_only": "로컬 모델만",   # 과제의 '쓸 수 있는 모델' 표시 이름
                "local_kind": "로컬 모델"},   # 밖으로 나가지 않는 모델을 에이전트에게 소개할 때 붙이는 말
@@ -147,6 +147,8 @@ def load_config():
     if "local" in cfg["agents"]:   # 로컬 모델 칸의 이름과 외부 여부는 local_model 설정을 따른다
         cfg["agents"]["local"].update(name=lm.get("name") or "로컬 모델", note=lm.get("note") or "",
                                       external=not lm.get("internal", True))
+    if not cfg.get("work_root"):
+        cfg["work_root"] = str(Path.home() / f"{cfg['tool_prefix']}-work")
     app = cfg["brand"]["name"]
     for spec in cfg["agents"].values():
         if spec.get("install"):
@@ -863,7 +865,7 @@ def self_command(*args):
 def open_install_window():
     """연결 프로그램 설치를 새 명령 창에서 실행한다. 끝나면 사람이 창을 닫는다."""
     if not resolve_exe("npm"):
-        raise ValueError("Node.js(npm)를 찾지 못했습니다. https://nodejs.org 에서 Node.js를 설치한 뒤 SAIA를 다시 켜고 '설치'를 누르세요")
+        raise ValueError(f"Node.js(npm)를 찾지 못했습니다. https://nodejs.org 에서 Node.js를 설치한 뒤 {APP}를 다시 켜고 '설치'를 누르세요")
     cmd = self_command("--install", "--pause")
     if IS_WIN:
         subprocess.Popen(cmd, cwd=str(ROOT), creationflags=0x00000010)   # CREATE_NEW_CONSOLE
@@ -4106,7 +4108,7 @@ def run_app():
             os.startfile(url)  # noqa: S606
         return
     if running is not None:
-        alert(f"{port}번 포트를 다른 프로그램이 쓰고 있어 {APP}를 켜지 못했습니다. 설정 파일(saia.json)의 port를 다른 번호로 바꿔 주세요.")
+        alert(f"{port}번 포트를 다른 프로그램이 쓰고 있어 {APP}를 켜지 못했습니다. 설정 파일({USER_CONFIG.name})의 port를 다른 번호로 바꿔 주세요.")
         return
     restore_chats()
     try:
@@ -4195,7 +4197,7 @@ def check_update(force=False):
         if old and fresh and not force:
             res = old
         elif not CFG.get("update_url"):
-            res = {"error": "새 판을 확인할 주소가 없습니다"}
+            res = {"error": "새 판을 확인할 주소가 없습니다. 새 판은 배포하는 곳에서 내려받아 설치해 주세요"}
         else:
             try:
                 req = urllib.request.Request(CFG["update_url"], headers={"Accept": "application/vnd.github+json", "User-Agent": f"{APP}/{APP_VERSION}"})
@@ -4205,8 +4207,8 @@ def check_update(force=False):
                                           "digest": a.get("digest") or ""} for a in rel.get("assets") or []}
                 latest = str(rel.get("tag_name") or "").lstrip("v")
                 res = {"latest": latest, "page": rel.get("html_url") or "", "notes": str(rel.get("body") or "")[:4000],
-                       "published": rel.get("published_at") or "", "setup": assets.get(f"{APP}-Setup-{latest}.exe") or assets.get(f"SAIA-Setup-{latest}.exe"),
-                       "exe": assets.get(f"{APP}.exe") or assets.get("SAIA.exe")}
+                       "published": rel.get("published_at") or "", "setup": assets.get(f"{APP}-Setup-{latest}.exe"),
+                       "exe": assets.get(f"{APP}.exe")}
             except urllib.error.HTTPError as e:
                 res = dict(old, error=f"새 판을 확인하지 못했습니다(응답 {e.code})")
             except Exception as e:  # noqa: BLE001

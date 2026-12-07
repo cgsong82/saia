@@ -100,7 +100,7 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 | `port` | 화면 주소의 포트(기본 8791) |
 | `app_window` | 앱 창 방식: `auto`(WebView2가 있으면 SAIA 자체 창, 없으면 Edge나 Chrome 앱 창), `webview`, `browser` |
 | `app_browser` | Edge나 Chrome 앱 창을 열 브라우저의 실행 파일(비워 두면 Edge, Chrome 순서로 찾음) |
-| `work_root` | 새 과제를 만드는 기본 위치 |
+| `work_root` | 새 과제를 만드는 기본 위치(비워 두면 사용자 폴더의 `saia-work`, 기관 판은 도구 이름 앞부분을 따라 `kira-work` 등) |
 | `local_model` | 로컬 모델의 이름, 설명, 서버 주소, 모델, 외부로 나가지 않는 서버인지 여부 |
 | `roles` | 새 과제의 기본 역할(`main`, `worker`, `review`) |
 | `agents` | 사용할 에이전트와 실행 명령. Gemini(Antigravity CLI)를 사용하려면 `"gemini": {}`를 추가합니다. |

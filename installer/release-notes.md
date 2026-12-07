@@ -1,7 +1,8 @@
 ## What's new in {version}
 
-- After the update button installs a new version, SAIA opens again correctly. In 0.2.2, a "Failed to load Python DLL" message could appear at that point. The update itself was installed, and SAIA opened normally from the Start menu.
-- Since 0.2.2, an organization can build its own Windows program from SAIA, with its name, icon and settings bundle packed inside, and install it next to SAIA.
+- A program that an organization builds from SAIA now uses its own name throughout: new projects go to a folder named after it (for example `kira-work` instead of `saia-work`), and messages name its own settings file.
+- Such a program no longer picks the SAIA installer when its update address points at SAIA releases. An organization can leave the update address empty; the update button then says where to get new versions.
+- 0.2.3 fixed the "Failed to load Python DLL" message that could appear when SAIA reopened after an update.
 
 ## Install
 

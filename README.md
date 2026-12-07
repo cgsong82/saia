@@ -100,7 +100,7 @@ Settings are applied in three layers. SAIA starts from the defaults in the code,
 | `port` | Port of the screen address (default 8791) |
 | `app_window` | App window: `auto` (SAIA's own WebView2 window when available, otherwise an Edge or Chrome app window), `webview` or `browser` |
 | `app_browser` | Browser program for the Edge or Chrome app window (if empty, SAIA looks for Edge, then Chrome) |
-| `work_root` | Default location for new projects |
+| `work_root` | Default location for new projects (if empty, `saia-work` in your user folder; an organization build uses its own tool prefix, such as `kira-work`) |
 | `local_model` | Name, description, server address and model of the local model, and whether the server keeps data inside |
 | `roles` | Default roles for new projects (`main`, `worker`, `review`) |
 | `agents` | Agents to use and their commands. To use Gemini (Antigravity CLI), add `"gemini": {}`. |
