@@ -885,6 +885,8 @@ def check_all():
     out = {"agents": {}, "local": {}, "gates": {}, "time": now_iso()}
     for aid in CFG["agents"]:
         cmd = agent_command(aid)
+        if cmd and not load_agent_options().get(aid) and not os.environ.get("SAIA_NO_PROBE"):   # SAIA_NO_PROBE: 시험에서 미리 받기를 끈다
+            probe_options(aid)
         out["agents"][aid] = {"ok": bool(cmd), "detail": " ".join(cmd) if cmd else f"{CFG['agents'][aid]['cmd'][0]} 없음",
                               "login": login_info(aid), "choices": choice_summary(aid), "use": agent_in_use(aid), "usage": usage_of(aid)}
     key = api_key()
@@ -1539,6 +1541,23 @@ sys.stdout.buffer.write((p or "").encode("utf-8"))
 """
 
 
+def pick_folder_tk(start, title):
+    """폴더 고르기 창(tkinter, 맨 앞에 뜬다). SAIA.exe에서는 'SAIA.exe --pick-folder 시작 제목'으로 따로 실행한다."""
+    import tkinter as tk
+    from tkinter import filedialog
+    if os.environ.get("SAIA_TK_CHECK"):   # 점검용: 창을 띄우지 않고 tkinter가 함께 묶였는지만 본다
+        print(f"tk {tk.TkVersion}", flush=True)
+        return
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    root.update()
+    p = filedialog.askdirectory(parent=root, initialdir=start or None, title=title, mustexist=True)
+    root.destroy()
+    sys.stdout.buffer.write((p or "").encode("utf-8"))
+    sys.stdout.flush()
+
+
 def pick_folder(initial="", title="폴더 선택"):
     """이 PC의 폴더 고르기 창을 띄워 고른 경로를 돌려준다. 취소하면 빈 문자열."""
     if os.environ.get("SAIA_FAKE_PICK") is not None:   # 시험용
@@ -1551,15 +1570,17 @@ def pick_folder(initial="", title="폴더 선택"):
         raise ValueError("폴더 고르기 창이 이미 열려 있습니다")
     try:
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
-        r = subprocess.run([sys.executable, "-c", PICK_TK, start, title], capture_output=True, env=env, timeout=900) if not FROZEN else None
-        if r is not None and r.returncode == 0:
+        cmd = [sys.executable, "--pick-folder", start, title] if FROZEN else [sys.executable, "-c", PICK_TK, start, title]
+        r = subprocess.run(cmd, capture_output=True, env=env, timeout=900)
+        if r.returncode == 0:
             out = r.stdout.decode("utf-8", "replace").strip()
             return str(Path(out)) if out else ""
         if not IS_WIN:
             raise ValueError("폴더 고르기 창을 열지 못했습니다. 경로를 직접 넣어 주세요")
         q = lambda s: s.replace("'", "''")
-        ps = ("Add-Type -AssemblyName System.Windows.Forms;"
-              "$f=New-Object System.Windows.Forms.Form -Property @{TopMost=$true;ShowInTaskbar=$false};"
+        ps = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+              "$f=New-Object System.Windows.Forms.Form -Property @{TopMost=$true;ShowInTaskbar=$false;Opacity=0;StartPosition='CenterScreen';Size=(New-Object System.Drawing.Size(1,1))};"
+              "$f.Show();$f.Activate();"
               "$d=New-Object System.Windows.Forms.FolderBrowserDialog;"
               f"$d.Description='{q(title)}';$d.SelectedPath='{q(start)}';"
               "if($d.ShowDialog($f) -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8;[Console]::Write($d.SelectedPath)}")
@@ -2984,6 +3005,86 @@ def chat_server_entry(chat):
             "headers": [{"name": "Authorization", "value": f"Bearer {chat.token}"}]}
 
 
+# ------------------------------------------------------------------------------------------ 설정 목록 미리 받기
+class _OptionProbe(Chat):
+    """채팅 없이 설정 목록만 읽어 저장하는 데 쓰는 껍데기(Chat의 읽기·저장 방식을 그대로 쓴다)."""
+    def __init__(self, agent_id):   # noqa: D107  Chat의 초기화는 하지 않는다
+        self.agent_id, self.options, self.choices, self._opts_key = agent_id, [], {}, None
+
+    def emit(self, kind, **data):
+        pass
+
+
+PROBING = set()
+PROBE_LOCK = threading.Lock()
+
+
+def probe_options(agent_id):
+    """새 채팅 창에 모델·추론 수준·모드를 보이려고, 설정 목록을 받은 적 없는 에이전트를 잠깐 켜서 목록만 받는다.
+    대화는 하지 않으므로 사용량을 쓰지 않는다. 받으면 화면에 알린다."""
+    with PROBE_LOCK:
+        if agent_id in PROBING or load_agent_options().get(agent_id):
+            return
+        cmd = agent_command(agent_id)
+        if not cmd or login_info(agent_id).get("signed_in") is False:
+            return
+        if agent_id == "local" and not (CFG["local_model"].get("base_url") and CFG["local_model"].get("model")):
+            return
+        PROBING.add(agent_id)
+
+    def run():
+        proc, got = None, queue.Queue()
+        try:
+            d = ROOT / "runtime" / "probe"
+            d.mkdir(parents=True, exist_ok=True)
+            if agent_id == "local":
+                write_agent_configs(d)
+            proc = subprocess.Popen(launch_args(cmd), cwd=str(d), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    env=agent_env(agent_id), creationflags=HIDE)
+
+            def reader():
+                for raw in proc.stdout:
+                    try:
+                        got.put(json.loads(raw))
+                    except ValueError:
+                        pass
+            threading.Thread(target=reader, daemon=True).start()
+
+            def call(rid, method, params, timeout):
+                proc.stdin.write((json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}) + "\n").encode("utf-8"))
+                proc.stdin.flush()
+                end = time.time() + timeout
+                while time.time() < end:
+                    try:
+                        m = got.get(timeout=1)
+                    except queue.Empty:
+                        continue
+                    if m.get("id") == rid and "method" not in m:
+                        return m.get("result")
+                return None
+            call(1, "initialize", {"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
+                                   "clientInfo": {"name": APP, "version": "1.0"}}, 120)
+            res = call(2, "session/new", {"cwd": str(d.resolve()), "mcpServers": []}, 120)
+            if res:
+                pr = _OptionProbe(agent_id)
+                pr._read_options(res)
+                opts = load_agent_options().get(agent_id)
+                if opts:
+                    BUS.emit({"kind": "agent_options", "agent": agent_id, "options": opts, "t": time.time()})
+                    log(f"{CFG['agents'][agent_id]['name']}의 설정 목록을 받았습니다(모델·추론 수준·모드)")
+        except Exception as e:  # noqa: BLE001
+            log(f"{agent_id} 설정 목록을 미리 받지 못했습니다: {e}")
+        finally:
+            if proc and proc.poll() is None:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+            with PROBE_LOCK:
+                PROBING.discard(agent_id)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def stdio_bridge(s):
     auth = next((h["value"] for h in s.get("headers", []) if h.get("name", "").lower() == "authorization"), "")
     args = ["--bridge", s["url"]] if FROZEN else [str(RES / "saia_bridge.py"), s["url"]]
@@ -3711,6 +3812,10 @@ def run_app():
 def main():
     if "--version" in sys.argv:
         print(f"{APP} {APP_VERSION}")
+        return
+    if "--pick-folder" in sys.argv:   # SAIA.exe 안의 폴더 고르기 창
+        i = sys.argv.index("--pick-folder")
+        pick_folder_tk(*(sys.argv[i + 1:i + 3] + ["", "폴더 선택"])[:2])
         return
     if "--bridge" in sys.argv:   # SAIA.exe 안의 다리(http를 지원하지 않는 에이전트용)
         import saia_bridge

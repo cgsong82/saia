@@ -22,7 +22,7 @@ fake = str(SRC / "tests" / "fake_agent.py")
     "local_model": {"name": "DeepSeek", "base_url": "http://127.0.0.1:9/api", "model": "test-model"}, "gate_url": "http://127.0.0.1:9", "gates": ["synthpop", "datasets", "knpm", "fiscalkr"],
     "agents": dict(local={"cmd": [sys.executable, fake, "--config"]}, claude={"cmd": [sys.executable, fake, "--config"]},
                    codex={"cmd": [sys.executable, fake, "--config"]})}), encoding="utf-8")
-srv = subprocess.Popen([sys.executable, str(app / "saia.py"), "--no-browser"], env=dict(os.environ, SAIA_API_KEY="k"),
+srv = subprocess.Popen([sys.executable, str(app / "saia.py"), "--no-browser"], env=dict(os.environ, SAIA_API_KEY="k", SAIA_NO_PROBE="1"),
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1.2)
 

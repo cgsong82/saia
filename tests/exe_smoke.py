@@ -35,6 +35,11 @@ def post(path, body):
 r = subprocess.run([str(app / "SAIA.exe"), "--version"], capture_output=True, timeout=120)
 print("--version:", r.returncode, r.stdout.decode("utf-8", "replace").strip() or "(창 프로그램이라 출력 없음)")
 
+r = subprocess.run([str(app / "SAIA.exe"), "--pick-folder", "", "t"], capture_output=True, timeout=120,
+                   env=dict(__import__("os").environ, SAIA_TK_CHECK="1"))
+assert r.stdout.decode().startswith("tk "), (r.returncode, r.stdout, r.stderr)   # 폴더 고르기 창(tkinter)이 함께 묶였다
+print("폴더 고르기 창:", r.stdout.decode().strip())
+
 srv = subprocess.Popen([str(app / "SAIA.exe"), "--no-browser"])
 try:
     for _ in range(120):   # 한 파일 exe는 처음에 풀어 놓는 데 시간이 걸린다

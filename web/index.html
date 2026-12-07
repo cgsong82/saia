@@ -676,6 +676,11 @@ function optCell(p,d,r,cat){
   const cur=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value;   // 고르지 않았으면 마지막에 쓴 값
   return `<td><select data-nopt="${r}|${esc(o.id)}">${(o.options||[]).map(x=>`<option value="${esc(x.value)}" ${String(cur)===String(x.value)?"selected":""}>${esc(x.name)}</option>`).join("")}</select></td>`;
 }
+function refreshHome(){   // 새 채팅 창이 보이면 다시 그린다(쓰던 제목 칸의 커서는 그대로)
+  const p=curProject();if(!p||!document.querySelector("#view .newchat"))return;
+  const a=document.activeElement,keep=a&&a.id==="ncTitle"?[a.selectionStart,a.selectionEnd]:null;
+  renderHome(p);if(keep){const t=$("#ncTitle");if(t){t.focus();t.setSelectionRange(keep[0],keep[1])}}
+}
 function renderHome(p){
   const v=$("#view"),secret=p.grade==="비공개",d=setupOf(p),RN=S.roleNames;
   const mine=(S.tools&&S.tools.mine)||[],has=(a,t)=>(t.agents||[]).includes(a);
@@ -686,7 +691,7 @@ function renderHome(p){
   v.innerHTML=`<div class="newchat"><h3>새 채팅</h3>
     <input class="ntitle" id="ncTitle" placeholder="제목 (비우면 모델 이름으로 시작합니다)" value="${esc(d.title)}" maxlength="60">
     <div class="nsec">역할${secret?` <span>· '${esc(gradeName("비공개"))}' 과제라 ${esc(localName())}만 고를 수 있습니다</span>`:""}</div>
-    <table class="nteam"><colgroup><col style="width:84px"><col style="width:110px"><col><col style="width:96px"><col style="width:120px"></colgroup>
+    <table class="nteam"><colgroup><col style="width:84px"><col style="width:150px"><col><col style="width:96px"><col style="width:120px"></colgroup>
       <tr><th>역할</th><th>에이전트</th><th>모델</th><th>추론 수준</th><th>모드</th></tr>
       ${ROLES.map(r=>`<tr><td class="rn">${esc(RN[r]||r)}${gap(r)}</td><td>${agentSel(r)}</td>${optCell(p,d,r,"model")}${optCell(p,d,r,"thought_level")}${optCell(p,d,r,"mode")}</tr>`).join("")}
     </table>
@@ -1179,7 +1184,9 @@ function listen(){
   const es=new EventSource("/api/events");let lost=false;
   es.onerror=()=>{lost=true};
   es.onopen=async()=>{if(!lost)return;lost=false;await resync()};
-  es.onmessage=m=>{const e=JSON.parse(m.data);let c=S.chats[e.chat];
+  es.onmessage=m=>{const e=JSON.parse(m.data);
+    if(e.kind==="agent_options"){S.agentOpts[e.agent]=e.options;refreshHome();return}   // 서버가 미리 받은 설정 목록
+    let c=S.chats[e.chat];
     if(!c){c=S.chats[e.chat]={id:e.chat,project:e.project,agent:e.agent,title:e.title||"채팅",status:"starting",events:[]}}
     if(e.kind==="options"&&c.agent&&Array.isArray(e.options)&&e.options.length)S.agentOpts[c.agent]=e.options;   // 역할 칸의 설정 목록도 최신으로
     const need=st=>st==="waiting"||st==="auth",flip=e.kind==="status"&&isKid(c)&&need(c.status)!==need(e.status);   // 작업자가 사람을 기다리기 시작하거나 끝내면 탭 줄을 다시 그린다
