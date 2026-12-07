@@ -152,7 +152,7 @@ If a `profile\templates\project` folder exists, SAIA uses it as the template for
 
 ## Code signing policy
 
-Windows release files are built by GitHub Actions from this repository. See the [Code signing policy](CODE_SIGNING.md) for how they are built and signed, who approves releases, and what SAIA sends over the network.
+Windows release files are built by GitHub Actions from this repository. SAIA has applied to the [SignPath Foundation](https://signpath.org) open source program for code signing. See the [Code signing policy](CODE_SIGNING.md) for how release files are built and signed, who approves releases, and what SAIA sends over the network.
 
 ## License
 
