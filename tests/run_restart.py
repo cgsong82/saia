@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -124,6 +125,21 @@ try:
     left = [c["title"] for c in call("/api/state")["chats"]]
     assert left == ["DeepSeek"], left
     print("닫은 채팅은 되살리지 않음:", left)
+
+    # 꺼진 채팅에서 마지막 질문 다시 시도: 세션을 불러올 수 있으면 그 세션을 불러와 같은 세션에서 다시 한다
+    n = len(events)
+    try:
+        call("/api/chat/retry", {"id": a["id"], "at": 1})
+    except urllib.error.HTTPError as e:
+        raise AssertionError(e.read().decode()) from None
+    perm = wait_for(lambda e: e in events[n:] and e["chat"] == a["id"] and e["kind"] == "permission")
+    call("/api/chat/permission", {"id": a["id"], "pid": perm["pid"], "option": "a1"})
+    wait_for(lambda e: e in events[n:] and e["chat"] == a["id"] and e["kind"] == "turn_end")
+    ready = [e for e in events[n:] if e["chat"] == a["id"] and e["kind"] == "ready"][-1]
+    log = next((app / "runtime" / "logs").glob(f"local_{a['id']}.stderr.log")).read_text(encoding="utf-8")
+    last = [l[8:-2] for l in log.splitlines() if l.startswith("PROMPT<<")][-1]
+    assert "이어서" in ready["note"] and last.startswith("[다시 시도]") and "[이전 대화]" not in last and last.endswith("둘째 질문"), (ready, last)
+    print("꺼진 채팅에서 마지막 질문 다시 시도: 지난 세션을 불러와 같은 세션에서 다시 함")
     print("모든 시험 통과")
 finally:
     srv.terminate()

@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.2.5"
+APP_VERSION = "0.2.6"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -1927,6 +1927,8 @@ class Chat:
         self.had_session = False   # 한 번이라도 대화가 열렸으면 이어서 켤 수 있다
         self.resume_from = None    # 이어서 켤 때 불러올 세션 ID
         self.context = ""          # 세션을 불러오지 못하면 다음 질문 앞에 붙일 이전 대화
+        self.retry_note = ""       # 다시 시도할 때 다음 질문 앞에 붙일 안내(버린 답과 그 답에서 만든 파일)
+        self.turn_at = 0           # 지금 차례의 사람 글이 기록된 위치(그 앞까지가 지난 대화)
         self.loading = False
         self.turn_meta = {}        # 지금 하는 일이 어디서 왔는지(사람, 사람의 전달, 다른 에이전트)
         self.relay_count = 0       # 이번 사람 질문에서 다른 채팅에 맡긴 횟수
@@ -1954,6 +1956,16 @@ class Chat:
         folder = Path(project["path"])
         self.log_file = Path(log_file) if log_file else folder / STATE / "chats" / f"{time.strftime('%Y%m%d-%H%M%S')}_{agent_id}_{self.id}.jsonl"
         self.log_file.parent.mkdir(parents=True, exist_ok=True)
+        if log_file:   # 앱을 갑자기 끈 순간 반쯤 써진 줄이 있으면 줄을 바꿔 둔다(다음 기록이 그 줄에 붙어 함께 깨지지 않게)
+            try:
+                with open(self.log_file, "rb+") as f:
+                    f.seek(0, 2)
+                    if f.tell():
+                        f.seek(-1, 2)
+                        if f.read(1) != b"\n":
+                            f.write(b"\n")
+            except OSError:
+                pass
 
     # ---- 기록
     def emit(self, kind, **data):
@@ -2086,8 +2098,22 @@ class Chat:
         self.auth_choice = method
         self.auth_ev.set()
 
-    def transcript(self, limit=30000, events=None):
-        """이전 대화(사용자 글과 에이전트 답)만 글로 묶는다. 다시 시도로 버린 시도는 넣지 않는다."""
+    def handoff_limit(self):
+        """지난 대화를 글로 넘길 때의 최대 글자 수. 에이전트가 알려 온 문맥 크기(토큰)의 1/4을 글자 수로 잡아 3만~20만 자 사이로 둔다.
+        문맥 크기를 모르면 3만 자."""
+        for e in reversed(self.events):
+            u = e.get("update") or {}
+            if e.get("kind") == "update" and u.get("sessionUpdate") == "usage_update" and u.get("size"):
+                try:
+                    return max(30000, min(200000, int(u["size"]) // 4))
+                except (TypeError, ValueError):
+                    break
+        return 30000
+
+    def transcript(self, limit=None, events=None):
+        """이전 대화(사람 글과 에이전트 답)만 글로 묶는다. 다시 시도로 버린 시도는 넣지 않는다.
+        길면 오래된 글부터 통째로 덜어 낸다. 다른 채팅에서 넘어온 글은 보낸 채팅 이름을 붙여 사람 글과 구분한다."""
+        limit = limit or self.handoff_limit()
         parts, cur = [], []
         def flush():
             if "".join(cur).strip():
@@ -2096,13 +2122,27 @@ class Chat:
         for e in visible_events(self.events if events is None else events):
             if e.get("kind") == "user":
                 flush()
-                parts.append("사용자: " + str(e.get("text", "")))
+                src = (e.get("meta") or {}).get("from")
+                parts.append((f"{src} 채팅이 보낸 글: " if src else "사용자: ") + str(e.get("text", "")))
             elif e.get("kind") == "update" and (e.get("update") or {}).get("sessionUpdate") == "agent_message_chunk":
                 c = (e["update"].get("content") or {})
                 if c.get("type") == "text":
                     cur.append(c.get("text", ""))
         flush()
-        return "\n\n".join(parts)[-limit:]
+        out, size = [], 0
+        for part in reversed(parts):
+            if size + len(part) + 2 > limit:
+                if not out:   # 가장 최근 글 하나가 한도보다 길면 그 글의 뒷부분을 줄 단위로 남긴다
+                    cut = part[-limit:]
+                    nl = cut.find("\n")
+                    out.append("(앞부분 줄임) " + (cut[nl + 1:] if 0 <= nl < 2000 else cut))
+                break
+            out.append(part)
+            size += len(part) + 2
+        text = "\n\n".join(reversed(out))
+        if text and len(out) < len(parts):
+            text = "(이보다 앞의 대화는 길어서 뺐다)\n\n" + text
+        return text
 
     def start(self, resume=False):
         cmd = agent_command(self.agent_id)
@@ -2169,7 +2209,7 @@ class Chat:
                 note = self.fresh_note or ("이 질문부터 새로 시작했습니다" + (". 앞의 대화는 글로 넘깁니다" if self.context else ""))
                 self.fresh_note = ""
             elif resume:
-                self.context = self.transcript()
+                self.context = self.transcript(events=self.events[:self.turn_at])
                 note = "새로 켰습니다. 이전 대화는 다음 질문과 함께 넘깁니다" if self.context else "새로 켰습니다"
         self.had_session = True
         self._apply_choices(new_chat=not resume)
@@ -2569,6 +2609,7 @@ class Chat:
         if not self.turn_meta.get("by_agent"):
             self.relay_count = 0
             self.role_count = {}
+        self.turn_at = len(self.events)
         self.emit("user", text=text, meta=meta or {})
         start_at = len(self.events)
         t0 = time.time()
@@ -2596,8 +2637,11 @@ class Chat:
                     self.start(resume=True)
                     self.set_status("working")
                 body = text
-                if self.context:
-                    body = ("[이전 대화]\n이 채팅에서 앞서 나눈 대화다. 이어서 답한다.\n\n" + self.context + "\n[이전 대화 끝]\n\n" + text)
+                if self.retry_note:
+                    body = self.retry_note + "\n\n" + body
+                    self.retry_note = ""
+                if self.context and not text.lstrip().startswith("/"):   # /compact 같은 명령은 그대로 보내고, 지난 대화는 다음 질문에 붙인다
+                    body = ("[이전 대화]\n이 채팅에서 앞서 나눈 대화다. 이어서 답한다.\n\n" + self.context + "\n[이전 대화 끝]\n\n" + body)
                     self.context = ""
                 files = (meta or {}).get("files") or []
                 if files:   # 어떤 에이전트든 알아보도록 글에도 파일 위치를 적는다
@@ -2639,10 +2683,24 @@ class Chat:
         if not text.strip():
             raise ValueError("보낼 글이 비어 있습니다")
         files = (meta.get("files") or []) if files is None else list(files)
+        last = at == len(users) - 1
+        made = []   # 버리는 대화에서 만든 파일(폴더에는 그대로 남는다)
+        for e in vis[users[at]:]:
+            if e.get("kind") == "artifacts":
+                made += [f["path"] for f in e.get("files") or [] if f["path"] not in made]
+        note = retry_note(made, text != orig.get("text", ""), last)
         ctx = self.transcript(events=vis[:users[at]])
         self.emit("branch", at=at)
         nmeta = {"files": files} if files else {}
-        if self.status == "suspended" or not self.proc or self.proc.poll() is not None:
+        alive = not (self.status == "suspended" or not self.proc or self.proc.poll() is not None)
+        self.retry_note = note
+        if last:   # 마지막 질문: 같은 세션에서 다시 한다. 에이전트는 버린 답도 기억하고, 그 답을 돌아보며 고쳐 답한다
+            if alive:
+                self.emit("ready", gates=self.gate_count, chat_tool=True, session=self.session_id, venv=self.venv, retry=True,
+                          note="같은 세션에서 이 질문을 다시 합니다. 에이전트는 버린 답을 기억하고 고쳐 답합니다")
+            self.prompt(text, nmeta)   # 꺼진 채팅이면 지난 세션을 불러와 이어 간다(불러오지 못하면 지난 대화를 글로 넘긴다)
+            return
+        if not alive:
             self.fresh, self.context = True, ctx
             self.prompt(text, nmeta)
             return
@@ -2764,6 +2822,17 @@ class Chat:
 
 
 CHATS = {}
+
+
+def retry_note(made, edited, same):
+    """다시 시도할 때 질문 앞에 붙이는 안내. same은 같은 세션(마지막 질문)인지, made는 버린 대화에서 만든 파일."""
+    head = "사람이 이 질문을 고쳐서 다시 보냈다." if edited else "사람이 이 질문을 다시 보냈다."
+    head += (" 바로 앞의 답은 사람이 버렸다. 그 답을 돌아보고 더 나은 방향으로 다시 작업한다." if same
+             else " 이 질문 뒤에 이어진 대화는 사람이 버렸다. 이 질문부터 다시 작업한다.")
+    if made:
+        head += ("\n버린 답에서 만든 파일이 과제 폴더에 그대로 있다. 이 파일을 그대로 답으로 내지 말고, 필요하면 참고만 한다."
+                 " 새로 만드는 파일은 이 파일을 덮어쓰지 말고 새 이름으로 만든다.\n" + "\n".join(f"- {p}" for p in made[:20]))
+    return "[다시 시도]\n" + head + "\n[다시 시도 끝]"
 
 
 def visible_events(events):
