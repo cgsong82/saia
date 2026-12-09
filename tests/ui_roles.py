@@ -112,6 +112,16 @@ try:
         pg.locator(".tab.on[data-tab] [data-hide]").click()
         pg.wait_for_timeout(300)
         assert pg.locator(".tab.sub").count() == 0
+        # 가운데 탭의 +N: 누르면 맡긴 채팅 탭이 모두 펴지고, 다시 누르면(−) 접힌다(왼쪽 목록의 +N과 같게)
+        kc = pg.locator(".tab[data-main] .kc").first
+        assert kc.inner_text() == "+2", kc.inner_text()
+        kc.click()
+        pg.wait_for_timeout(300)
+        assert pg.locator(".tab.sub").count() == 2 and pg.locator(".tab[data-main] .kc").first.inner_text() == "−"
+        pg.locator(".tab[data-main] .kc").first.click()
+        pg.wait_for_timeout(300)
+        assert pg.locator(".tab.sub").count() == 0 and pg.locator(".tab[data-main] .kc").first.inner_text() == "+2"
+        print("가운데 탭의 +2를 누르면 맡긴 채팅 탭 2개가 펴지고, −를 누르면 접힘")
         # 제목 바꾸기(탭 제목을 두 번 누름)
         pg.locator(".tab[data-main] .tn").first.dblclick()
         pg.fill("#rnTitle", "1인가구 발표자료 2쪽")

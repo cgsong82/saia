@@ -188,6 +188,29 @@ try:
         pg.wait_for_function("pid=>S.cur===pid", arg=pa["id"], timeout=10000)
         print("검색: 과제의 채팅과 일반 대화를 함께 찾고, Enter로 그 채팅을 엶")
 
+        # 5b) 최근 대화의 ✕: 대화를 지우고(지운 대화로 옮김), '지운 대화'에서 되살린다
+        n0 = pg.locator("#rlist .rci").count()
+        pg.locator("#rlist .rci").first.hover()
+        pg.locator("#rlist .rci").first.locator("[data-rdel]").click()
+        assert pg.locator(".dlg h4").first.inner_text() == "대화 지우기"
+        pg.locator(".dlg [data-ok]").click()
+        pg.wait_for_function("n=>document.querySelectorAll('#rlist .rci').length===n-1", arg=n0, timeout=8000)
+        pg.wait_for_selector("#rlist [data-rtrash]", timeout=8000)
+        assert "지운 대화 1개" in pg.locator("#rlist [data-rtrash]").inner_text()
+        pg.locator("#rlist [data-rtrash]").click()
+        pg.locator(".dlg [data-restore]").first.click()
+        pg.wait_for_function("n=>document.querySelectorAll('#rlist .rci').length===n", arg=n0, timeout=8000)
+        pg.keyboard.press("Escape")
+        print("최근 대화의 ✕로 지우고, '지운 대화'에서 되살림")
+
+        # 5c) 머리에는 경로 대신 폴더 아이콘(올려 두면 경로), 알릴 것 없는 '연결됨'은 보이지 않음
+        pg.locator("#rlist .rci").first.click()
+        pg.wait_for_selector(".pbar.gen #ppath svg", timeout=8000)
+        assert "대화 폴더 열기" in pg.locator("#ppath").get_attribute("title") and pg.locator(".pbar .path").count() == 0
+        pg.wait_for_selector("#col .u", timeout=10000)
+        assert "연결됨" not in pg.locator("#col").inner_text()
+        print("머리에 폴더 아이콘, '연결됨' 없음")
+
         # 6) 구역 접기
         pg.locator("aside .ssec[data-sec=recent]").click()
         assert pg.locator("#rlist .rci").count() == 0

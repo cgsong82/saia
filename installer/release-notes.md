@@ -1,14 +1,18 @@
 ## What's new in {version}
 
+- Each chat under "Recent chats" has an ✕ that deletes it. A deleted chat is kept, and "Deleted chats" under the list brings it back.
+- In a project, the "+N" next to a chat tab shows the chats it delegated as tabs, the same as "+N" in the sidebar. Click it again (−) to hide them.
+- A folder icon next to the chat title opens the chat's folder, instead of showing the full path. Hover over it to see the path.
+- The plain "Connected" line no longer appears when a chat starts. Lines with something to say, such as a resumed session or the number of gates, still appear.
+
+### Earlier in 0.4
+
 - SAIA opens on the new chat screen when it starts.
 - In a new chat, your first message shows right away and the agent answers as soon as it has started (or after you sign in), instead of the message appearing only after the agent is ready.
 - General chats have "Activity" at the top right again, for the progress, inputs and outputs of the chat.
 - The general chat folder now gets its own rules: answer directly, with no project purpose file and no work log. Folders made by 0.4.4 and 0.4.5, which had project rules, are switched over, and the purpose and work log files made there are removed if they were not edited.
 - The note "created a Python virtual environment for this project" no longer appears in general chats.
 - Fixed: after closing and reopening SAIA, chats could show "the agent stopped (exit code None)". Closing the app no longer writes this into the chats.
-
-### Earlier in 0.4
-
 - General chats are simpler: "New chat" (or Ctrl+N) opens a start screen with one input box and a model choice, and the chat begins when you send the first message. A general chat shows one conversation without the tab bar; its title is at the top.
 - "Move to project" at the top of a general chat moves the chat, the files made or attached in it, and the chats it delegated to, into a project of your choice. The chat then continues under that project; if the agent cannot reload its session in the new folder, SAIA passes the earlier conversation along as text.
 - SAIA keeps at most two idle general chats running and closes older ones; clicking one under "Recent chats" reopens it.

@@ -105,7 +105,7 @@ try:
         pg.wait_for_timeout(1200)
         assert pg.evaluate("I18N.lang") == "ko" and "새로 만들기" in pg.inner_text("aside")
         b.close()
-    junk = {x for x in missing if x.startswith(("/", "results/", "attachments/")) or x in ("Pension study", "Regional households")}
+    junk = {x for x in missing if x.startswith(("/", "results/", "attachments/", "Open the chat folder: /", "Open folder: /")) or x in ("Pension study", "Regional households")}
     left = sorted(missing - junk)
     print("번역이 빠진 화면 글:", len(left))
     for x in left:

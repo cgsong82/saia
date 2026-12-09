@@ -53,6 +53,7 @@ body.resizing{cursor:col-resize;user-select:none}
 .rci{display:flex;align-items:center;gap:8px;padding:5px 8px 5px 33px;border-radius:var(--r);cursor:pointer;font-size:12.5px;color:var(--text)}
 .rci:hover{background:var(--soft)}.rci.on{background:var(--accent-soft)}.rci.blocked{color:var(--muted)}
 .rci .ct{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rci .del{opacity:0;flex:none;font-size:11px;color:var(--muted);padding:0 3px;border-radius:3px}.rci:hover .del{opacity:.7}.rci .del:hover{opacity:1;background:var(--line);color:var(--text)}
 .rcl .cmore{padding-left:33px}
 .sres{max-height:min(60vh,520px);overflow:auto;margin:8px -4px 0}
 .sres .r{padding:8px 10px;border-radius:var(--r);cursor:pointer;display:grid;grid-template-columns:18px 1fr auto;column-gap:8px;row-gap:2px;align-items:center}
@@ -129,6 +130,8 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .pbar .title{font-weight:600;font-size:14px}
 .pbar .path{font-size:12px;color:var(--muted);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pbar .path:hover{text-decoration:underline}
+.pbar .fold{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;color:var(--muted);cursor:pointer;flex:none}
+.pbar .fold:hover{background:var(--soft);color:var(--text)}.pbar .fold svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
 .tabs{display:flex;align-items:flex-end;gap:2px;padding:8px 12px 0;border-bottom:1px solid var(--line)}
 .tab{display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid transparent;border-bottom:none;border-radius:var(--r) var(--r) 0 0;cursor:pointer;color:var(--muted);white-space:nowrap}
 .tab:hover{color:var(--text)}
@@ -590,7 +593,7 @@ function chatModel(c){
   const push=it=>items.push(it);
   const V=versionView(c);
   for(const e of V.vis){
-    if(e.kind==="ready") push({k:"sys",t:e.note||(e.gates?`연결됨 · 게이트 ${e.gates}곳`:(e.detail||"연결됨"))});
+    if(e.kind==="ready"){const t=e.note||(e.gates?`연결됨 · 게이트 ${e.gates}곳`:e.detail);if(t)push({k:"sys",t})}   // 알릴 것이 없는 '연결됨'은 보이지 않는다
     else if(e.kind==="user"){turnText=[];uat++;const nver=(V.alts[uat]||[]).length+1,sv=(c._ver||{})[uat];
       push({k:"user",t:e.text,from:e.meta&&e.meta.from,note:e.meta&&e.meta.note,byAgent:e.meta&&e.meta.by_agent,files:(e.meta&&e.meta.files)||[],
             at:uat,time:e.t,nver,cur:sv!=null&&sv<nver-1?sv+1:nver,old:V.old.has(e)})}
@@ -809,7 +812,7 @@ function tabList(p,tab){   // 메인 탭은 사람이 옮긴 순서대로, 작�
   const cur=S.chats[tab],fam=cur?(isKid(cur)?cur.parent:cur.id):null,out=[];
   const kidsOf=id=>chats.filter(k=>isKid(k)&&k.parent===id).sort((a,b)=>a.role===b.role?0:(a.role==="worker"?-1:1));
   for(const m of mains){const kids=kidsOf(m.id),shown=kids.filter(k=>k.id===tab||(m.id===fam&&S.shown[k.id])||k.status==="waiting"||k.status==="auth");   // 열어 본 것과 사람을 기다리는 것만 보인다
-    out.push({c:m,main:true,fam:m.id===fam,hidden:kids.length-shown.length});shown.forEach(k=>out.push({c:k,sub:true}))}
+    out.push({c:m,main:true,fam:m.id===fam,hidden:kids.length-shown.length,nk:kids.length});shown.forEach(k=>out.push({c:k,sub:true}))}
   chats.filter(k=>isKid(k)&&!mains.find(m=>m.id===k.parent)).forEach(k=>out.push({c:k,sub:true}));   // 메인이 없는 작업자
   return {out,mains};
 }
@@ -844,10 +847,14 @@ function renderRecent(){
   const list=recentList(),n=S.recentAll?list.length:30,tab=S.cur?S.tab[S.cur]:null;
   el.innerHTML=list.length?list.slice(0,n).map(x=>{const busy=x.live&&["working","waiting","starting","auth"].includes(x.status),st=x.live?(STATUS[x.status]||["",""]):null;
     return `<div class="rci ${x.live&&x.id===tab?"on":""} ${x.blocked?"blocked":""}" data-rid="${esc(x.id)}" title="${esc(x.name)} · ${esc(x.project_name||"")}${x.last?" · "+esc(x.last):""}">
-      <span class="ct">${esc(x.name)}</span>${busy?`<span class="dot ${st[0]}"></span>`:""}</div>`}).join("")+(list.length>n?`<div class="cmore" data-rmore>${list.length-n}개 더 보기</div>`:"")
+      <span class="ct">${esc(x.name)}</span>${busy?`<span class="dot ${st[0]}"></span>`:""}<span class="del" data-rdel="${esc(x.id)}" title="대화 지우기(지운 대화에서 되살릴 수 있습니다)">✕</span></div>`}).join("")+(list.length>n?`<div class="cmore" data-rmore>${list.length-n}개 더 보기</div>`:"")
     :'<div class="muted" style="padding:4px 8px 4px 33px;font-size:12px">아직 대화가 없습니다</div>';
-  el.querySelectorAll("[data-rid]").forEach(d=>d.onclick=()=>openRecent(list.find(x=>x.id===d.dataset.rid)));
+  const home=S.projects.find(p=>p.kind==="chats"),tr=home?(S.trash[home.id]||[]):[];
+  if(tr.length)el.insertAdjacentHTML("beforeend",`<div class="cmore" data-rtrash>지운 대화 ${tr.length}개</div>`);
+  el.querySelectorAll("[data-rid]").forEach(d=>d.onclick=ev=>{const x=list.find(y=>y.id===d.dataset.rid);
+    if(ev.target.dataset.rdel){const p=S.projects.find(y=>y.id===x.project);if(p)dlgDeleteChat(p,x.id,true);return}openRecent(x)});
   const m=el.querySelector("[data-rmore]");if(m)m.onclick=()=>{S.recentAll=true;renderRecent()};
+  const t=el.querySelector("[data-rtrash]");if(t)t.onclick=()=>dlgTrash(home);
 }
 function openRecent(x){   // 최근 대화나 검색 결과에서 고른 채팅을 연다. 열려 있으면 그 탭으로, 닫혀 있으면 이전 대화를 이어서 연다
   if(!x)return;const p=S.projects.find(y=>y.id===x.project);if(!p)return;
@@ -857,7 +864,9 @@ function openRecent(x){   // 최근 대화나 검색 결과에서 고른 채팅�
   S.cur=p.id;render();reopenChat(p,x.file);
 }
 let recentT=0;
-async function loadRecent(){try{S.recent=await api("/api/chats/recent")}catch(e){S.recent=S.recent||[]}renderRecent()}
+async function loadRecent(){try{S.recent=await api("/api/chats/recent")}catch(e){S.recent=S.recent||[]}
+  const home=S.projects.find(p=>p.kind==="chats");if(home)try{S.trash[home.id]=await api("/api/project/trash?id="+home.id)}catch(e){}
+  renderRecent()}
 function scheduleRecent(){clearTimeout(recentT);recentT=setTimeout(loadRecent,1500)}
 function createMenu(btn){ouiMenu(btn,[["새 대화",newChat,false,"Ctrl+N"],["새 과제",dlgNew]])}
 async function chatHome(){const p=await api("/api/chats/home",{lang:I18N.lang});if(!S.projects.find(x=>x.id===p.id))await loadState();return S.projects.find(x=>x.id===p.id)}
@@ -926,11 +935,16 @@ function renderSide(){
   renderRecent();
 }
 function saveOpen(){try{localStorage.setItem("__LSP__-open",JSON.stringify(S.open))}catch(e){}}
-function dlgDeleteChat(p,id){const c=S.chats[id],x=(S.past[p.id]||[]).find(y=>y.id===id),name=(c&&chatName(c))||(x&&x.first)||"이 채팅";
-  dialog(`<h4>채팅 지우기</h4><div style="font-size:13px">「${esc(name)}」 채팅을 목록에서 지웁니다.</div>
+function dlgDeleteChat(p,id){const c=S.chats[id],x=(S.past[p.id]||[]).find(y=>y.id===id)||(S.recent||[]).find(y=>y.id===id),name=(c&&chatName(c))||(x&&(x.custom_title||x.first))||"이 채팅";
+  const gen=p.kind==="chats";
+  dialog(gen?`<h4>대화 지우기</h4><div style="font-size:13px">「${esc(name)}」 대화를 목록에서 지웁니다.</div>
+    <div class="hint">기록은 지우지 않고 "지운 대화"로 옮겨 둡니다. 최근 대화 아래의 "지운 대화"에서 언제든 되살릴 수 있습니다. 열려 있으면 에이전트도 끕니다.</div>
+    <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>지우기</button></div>`
+   :`<h4>채팅 지우기</h4><div style="font-size:13px">「${esc(name)}」 채팅을 목록에서 지웁니다.</div>
     <div class="hint">기록은 지우지 않고 "지운 채팅"으로 옮겨 둡니다. 과제 목록 아래의 "지운 채팅"에서 언제든 되살릴 수 있습니다. 열려 있으면 에이전트도 끕니다.</div>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>지우기</button></div>`,
-    async()=>{await api("/api/chat/delete",{project:p.id,id});if(S.chats[id])S.chats[id].status="closed";if(S.tab[p.id]===id)S.tab[p.id]=null;render();loadPast(p.id)})}
+    async()=>{await api("/api/chat/delete",{project:p.id,id});if(S.chats[id])S.chats[id].status="closed";
+      if(S.tab[p.id]===id)S.tab[p.id]=gen?"home":null;if(gen)S.recent=(S.recent||[]).filter(y=>y.id!==id);render();loadPast(p.id);if(gen)loadRecent()})}
 function dlgRemoveProject(p){
   dialog(`<h4>과제를 목록에서 제거</h4><div style="font-size:13px">「${esc(p.name)}」 과제를 __APP__ 목록에서 제거합니다.</div>
     <div class="hint">과제 폴더와 그 안의 파일, 채팅 기록은 그대로 둡니다. 다시 쓰려면 "＋ 새 과제"에서 "이미 있는 폴더 쓰기"로 넣으면 됩니다. 열려 있는 채팅은 끕니다.</div>
@@ -940,7 +954,8 @@ async function loadPast(pid){if(!pid)return;scheduleRecent();try{S.past[pid]=awa
   try{S.trash[pid]=await api("/api/project/trash?id="+pid)}catch(e){S.trash[pid]=[]}renderSide()}
 function dlgTrash(p){
   const list=S.trash[p.id]||[];
-  const d=dialog(`<h4>지운 채팅</h4><div class="hint" style="margin:0 0 8px">되살리면 과제 아래 목록으로 돌아오고, 누르면 이전 대화를 이어서 엽니다.</div>
+  const d=dialog((p.kind==="chats"?`<h4>지운 대화</h4><div class="hint" style="margin:0 0 8px">되살리면 최근 대화로 돌아오고, 누르면 이전 대화를 이어서 엽니다.</div>`
+    :`<h4>지운 채팅</h4><div class="hint" style="margin:0 0 8px">되살리면 과제 아래 목록으로 돌아오고, 누르면 이전 대화를 이어서 엽니다.</div>`)+`
     <div class="mrows">${list.map(x=>`<div class="mrow" style="grid-template-columns:18px 1fr auto auto">${markOf(x.agent)}<span class="sub" style="color:var(--text)">${esc(x.first)}<br><span class="muted">${esc(x.last)} · 질문 ${x.turns}개</span></span><span></span><button class="ghost" data-restore="${esc(x.file)}">되살리기</button></div>`).join("")}</div>
     <div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
   d.querySelector(".dlg").classList.add("wide");
@@ -953,7 +968,7 @@ function renderGeneral(p){   // 일반 대화(대화 공간): 탭 줄과 작업 
   if(!c||c.status==="closed")tab=S.tab[p.id]="home";
   const title=tab==="home"?"새 대화":((c.custom_title&&c.title)||chatName(c)||"새 대화"),canMove=tab!=="home"&&!isKid(c)&&(c.events||[]).some(e=>e.kind==="user");
   m.innerHTML=`<div class="pbar gen"><span class="title" ${tab!=="home"&&!isKid(c)?'id="gTitle" title="두 번 누르면 제목을 바꿉니다"':""}>${esc(title)}</span>
-      <span class="path" id="ppath" title="이 대화가 쓰는 폴더를 엽니다">${esc(p.path)}</span><span class="sp"></span>
+      <span class="fold" id="ppath" title="대화 폴더 열기: ${esc(p.path)}">${IC.folder}</span><span class="sp"></span>
       ${canMove?'<button class="ghost" id="btnMove" title="이 대화와 대화에서 만든 파일을 과제로 옮깁니다">과제로 옮기기</button>':""}
       <button class="ghost ${S.art[p.id]?"on":""}" data-arttoggle="1" id="gArt" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</button></div>
     <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
@@ -1012,17 +1027,21 @@ function renderMain(){
   let tab=S.tab[p.id];const chats=projChats(p.id);if(!tab||tab==="logs"||(tab!=="home"&&!chats.find(c=>c.id===tab)))tab=((chats.find(c=>!isKid(c))||chats[0])||{}).id||"home";
   S.tab[p.id]=tab;if(!S.torder)loadOrder();const TL=tabList(p,tab);
   m.innerHTML=`<div class="pbar"><span class="title">${esc(p.name)}</span>${p.grade==="비공개"?secretBadge():""}
-      <span class="path" id="ppath" title="폴더 열기">${esc(p.path)}</span></div>
+      <span class="fold" id="ppath" title="폴더 열기: ${esc(p.path)}">${IC.folder}</span></div>
     <div class="tabs">${TL.out.map(x=>{const c=x.c,st=STATUS[c.status]||["",""];
       if(x.sub)return `<div class="tab sub ${tab===c.id?"on":""}" data-tab="${c.id}" title="${esc(c.title)}(메인이 맡긴 채팅)"><span class="dot ${st[0]}" title="${st[1]}"></span><span class="rl">${esc(S.roleNames[c.role]||"작업자")}</span>${esc((S.agents[c.agent]||{}).name||c.title)}<span class="x" data-hide="${c.id}" title="탭 닫기(채팅은 그대로 둡니다)">✕</span></div>`;
       return `<div class="tab ${tab===c.id?"on":""} ${x.fam?"fam":""}" data-tab="${c.id}" data-main="${c.id}" draggable="true" title="끌어서 순서를 바꿀 수 있습니다">
-        <span class="dot ${st[0]}" title="${st[1]}"></span><span class="tn" title="두 번 누르면 제목을 바꿉니다">${esc(c.title)}</span>${x.hidden?`<span class="kc" title="맡긴 채팅 ${x.hidden}개(누르면 함께 보입니다)">+${x.hidden}</span>`:""}<span class="x" data-close="${c.id}" title="채팅 닫기(왼쪽 목록에서 다시 열 수 있습니다. 맡긴 채팅도 함께 닫힙니다)">✕</span></div>`}).join("")}
+        <span class="dot ${st[0]}" title="${st[1]}"></span><span class="tn" title="두 번 누르면 제목을 바꿉니다">${esc(c.title)}</span>${x.nk?`<span class="kc" data-kc="${c.id}" title="맡긴 채팅 ${x.nk}개 ${x.hidden?"펴기":"접기"}">${x.hidden?"+"+x.hidden:"−"}</span>`:""}<span class="x" data-close="${c.id}" title="채팅 닫기(왼쪽 목록에서 다시 열 수 있습니다. 맡긴 채팅도 함께 닫힙니다)">✕</span></div>`}).join("")}
       <div class="tab ${tab==="home"?"on":""}" data-tab="home" title="새 채팅">＋ 채팅</div>
       <div class="sp"></div><div class="tab ${S.art[p.id]?"on":""}" data-arttoggle="1" title="지금 채팅의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</div></div>
     <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
   $("#ppath").onclick=()=>api("/api/open-folder",{id:p.id}).catch(()=>{});
   document.querySelectorAll(".tab").forEach(t=>t.onclick=ev=>{
     if(ev.target.dataset.close){closeChat(ev.target.dataset.close);return}
+    if(ev.target.dataset.kc){const id=ev.target.dataset.kc,kids=projChats(p.id).filter(k=>isKid(k)&&k.parent===id),open=TL.out.some(x=>x.sub&&x.c.parent===id);
+      kids.forEach(k=>{if(open)delete S.shown[k.id];else S.shown[k.id]=true});   // 펴면 모두 보이고, 접으면 사람을 기다리는 채팅만 남는다
+      if(open&&isKid(S.chats[S.tab[p.id]]||{})&&S.chats[S.tab[p.id]].parent===id)S.tab[p.id]=id;else if(!open)S.tab[p.id]=id;
+      renderMain();renderSide();return}
     if(ev.target.dataset.hide){const id=ev.target.dataset.hide;delete S.shown[id];if(S.tab[p.id]===id)S.tab[p.id]=(S.chats[id]||{}).parent||null;renderMain();return}
     if(t.dataset.arttoggle){toggleArt(p);return}
     S.tab[p.id]=t.dataset.tab;renderMain();renderSide()});
@@ -1125,7 +1144,8 @@ const IC={retry:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.6M4 5
   plus:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>',
   search:'<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>',
   proj:'<svg viewBox="0 0 24 24"><path d="M3.5 9.5h17v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M5.5 6.5h13M8 3.5h8"/></svg>',
-  chat:'<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 0-6.9 12.1L4 20l4-1.1A8 8 0 1 0 12 4z"/></svg>'};
+  chat:'<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 0-6.9 12.1L4 20l4-1.1A8 8 0 1 0 12 4z"/></svg>',
+  folder:'<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>'};
 function ago(t){if(!t)return "";const s=Date.now()/1000-t;if(s<60)return "방금";if(s<3600)return Math.floor(s/60)+"분 전";if(s<86400)return Math.floor(s/3600)+"시간 전";
   const d=new Date(t*1000);return (d.getMonth()+1)+"월 "+d.getDate()+"일"}
 function patchList(col,parts){   // 항목마다 칸을 두고, 글이 바뀐 칸만 바꾼다(글을 받는 동안 화면 전체가 다시 그려져 커서가 떨리지 않게)
