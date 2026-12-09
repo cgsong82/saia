@@ -1,4 +1,4 @@
-"""SAIA를 껐다 켜도 닫지 않은 채팅이 되살아나고, 글을 보내면 이어서 켜지는지 시험한다.
+"""SAIA를 껐다 켜도 닫지 않은 대화가 되살아나고, 글을 보내면 이어서 켜지는지 시험한다.
 
 DeepSeek 자리에는 세션 불러오기를 지원하는 가짜 에이전트를, Claude Code 자리에는 지원하지 않는 가짜 에이전트를 둔다.
 """
@@ -100,7 +100,7 @@ try:
     st = {c["id"]: c for c in call("/api/state")["chats"]}
     assert st[a["id"]]["status"] == "suspended" and st[b["id"]]["status"] == "suspended", st
     assert len(call(f"/api/chat/events?id={a['id']}")) > 5
-    print("다시 켠 뒤 채팅:", [(c["title"], c["status"]) for c in st.values()])
+    print("다시 켠 뒤 대화:", [(c["title"], c["status"]) for c in st.values()])
     if os.environ.get("SHOT"):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -128,9 +128,9 @@ try:
     srv = start_server()
     left = [c["title"] for c in call("/api/state")["chats"]]
     assert left == ["DeepSeek"], left
-    print("닫은 채팅은 되살리지 않음:", left)
+    print("닫은 대화는 되살리지 않음:", left)
 
-    # 꺼진 채팅에서 마지막 질문 다시 시도: 세션을 불러올 수 있으면 그 세션을 불러와 같은 세션에서 다시 한다
+    # 꺼진 대화에서 마지막 질문 다시 시도: 세션을 불러올 수 있으면 그 세션을 불러와 같은 세션에서 다시 한다
     n = len(events)
     try:
         call("/api/chat/retry", {"id": a["id"], "at": 1})
@@ -143,7 +143,7 @@ try:
     log = next((app / "runtime" / "logs").glob(f"local_{a['id']}.stderr.log")).read_text(encoding="utf-8")
     last = [l[8:-2] for l in log.splitlines() if l.startswith("PROMPT<<")][-1]
     assert "이어서" in ready["note"] and last.startswith("[다시 시도]") and "[이전 대화]" not in last and last.endswith("둘째 질문"), (ready, last)
-    print("꺼진 채팅에서 마지막 질문 다시 시도: 지난 세션을 불러와 같은 세션에서 다시 함")
+    print("꺼진 대화에서 마지막 질문 다시 시도: 지난 세션을 불러와 같은 세션에서 다시 함")
     print("모든 시험 통과")
 finally:
     srv.terminate()

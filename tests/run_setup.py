@@ -1,4 +1,4 @@
-"""새 채팅 창 시험: 채팅마다 제목·역할·설정·참고 폴더를 정해 열기, 마지막 설정을 과제 기본값으로 남기기,
+"""새 대화 창 시험: 대화마다 제목·역할·설정·참고 폴더를 정해 열기, 마지막 설정을 과제 기본값으로 남기기,
 참고 폴더는 읽기만(고치기 허락은 SAIA가 거절, 직접 고치면 알림), 작업자도 같은 참고 폴더, 제목 바꾸기, 다시 켜도 유지."""
 import json
 import os
@@ -86,7 +86,7 @@ def start_server():
 
 srv = start_server()
 try:
-    p = call("/api/project/create", {"name": "새 채팅 시험", "grade": "공개", "purpose": "", "location": ""})
+    p = call("/api/project/create", {"name": "새 대화 시험", "grade": "공개", "purpose": "", "location": ""})
     proj = lambda: next(x for x in call("/api/state")["projects"] if x["id"] == p["id"])
 
     # 1) 잘못된 설정은 거절한다
@@ -98,7 +98,7 @@ try:
     q = call("/api/project/create", {"name": "비공개 시험", "grade": "비공개", "purpose": "", "location": ""})
     r = call("/api/chat/open", {"project": q["id"], "agent": "local", "setup": {"roles": {"review": "codex"}}})
     assert "로컬 모델만" in r.get("error", ""), r
-    assert not [c for c in call("/api/state")["chats"]], "거절된 설정으로 채팅이 열림"
+    assert not [c for c in call("/api/state")["chats"]], "거절된 설정으로 대화가 열림"
     print("잘못된 참고 폴더와 비공개 과제의 바깥 모델은 거절")
 
     # 2) 제목·역할 설정·참고 폴더를 정해 연다
@@ -111,7 +111,7 @@ try:
     wait_for(lambda e: e["chat"] == a["id"] and e["kind"] == "ready")
     pp = proj()
     assert pp["last_refs"] == [str(ref)] and pp["role_opts"]["review"]["values"] == {"model": "m-b", "effort": "high", "mode": "plan"}, pp
-    print("새 채팅:", a["title"], "| 과제 기본값으로 남김:", pp["role_opts"]["review"]["values"])
+    print("새 대화:", a["title"], "| 과제 기본값으로 남김:", pp["role_opts"]["review"]["values"])
 
     # 3) MCP 안내문에 참고 폴더 규칙이 들어간다
     ins = ask(a["id"], "규칙 보여")
@@ -134,15 +134,15 @@ try:
     assert "읽기 실패" in ans, ans
     print("참고 폴더가 아닌 밖의 폴더는 읽기 거절")
 
-    # 5) 작업자는 메인의 참고 폴더와 이 채팅에서 고른 검토 설정을 쓴다
+    # 5) 작업자는 메인의 참고 폴더와 이 대화에서 고른 검토 설정을 쓴다
     ask(a["id"], "검토 역할 맡겨")
     rv = wait_for(lambda e: e["kind"] == "opened" and e.get("parent") == a["id"] and e.get("role") == "review")
     assert rv["refs"] == [str(ref)] and rv["title"] == "Codex · 검토", rv
     vals = {o["id"]: o["value"] for o in [e for e in events if e["chat"] == rv["chat"] and e["kind"] == "options"][-1]["options"]}
     assert vals == {"model": "m-b", "effort": "high", "mode": "plan"}, vals
-    print("검토 채팅: 참고 폴더 함께 씀, 고른 설정으로 켜짐", vals)
+    print("검토 대화: 참고 폴더 함께 씀, 고른 설정으로 켜짐", vals)
 
-    # 6) 같은 모델로 제목 없이 하나 더 열면 이름에 번호를 붙이지 않는다(앞 채팅은 제목이 따로 있다)
+    # 6) 같은 모델로 제목 없이 하나 더 열면 이름에 번호를 붙이지 않는다(앞 대화는 제목이 따로 있다)
     b = call("/api/chat/open", {"project": p["id"], "agent": "claude", "setup": {"roles": {"main": "claude"}}})
     assert b["title"] == "Claude" and not b["custom_title"] and b["refs"] == [], b
     assert proj()["last_refs"] == [], proj()
@@ -152,9 +152,9 @@ try:
     # 7) 제목 바꾸기
     r = call("/api/chat/rename", {"id": b["id"], "title": "   "})
     assert "제목" in r.get("error", ""), r
-    r = call("/api/chat/rename", {"id": b["id"], "title": "검토용 채팅"})
-    assert r["title"] == "검토용 채팅" and r["custom_title"], r
-    assert wait_for(lambda e: e["chat"] == b["id"] and e["kind"] == "renamed")["title"] == "검토용 채팅"
+    r = call("/api/chat/rename", {"id": b["id"], "title": "검토용 대화"})
+    assert r["title"] == "검토용 대화" and r["custom_title"], r
+    assert wait_for(lambda e: e["chat"] == b["id"] and e["kind"] == "renamed")["title"] == "검토용 대화"
     ask(b["id"], "안녕")
     print("제목 바꾸기:", r["title"])
 
@@ -165,18 +165,18 @@ try:
     srv = start_server()
     chats = {c["id"]: c for c in call("/api/state")["chats"]}
     assert chats[a["id"]]["title"] == "시도별 1인가구" and chats[a["id"]]["refs"] == [str(ref)], chats.get(a["id"])
-    assert chats[b["id"]]["title"] == "검토용 채팅" and chats[b["id"]]["custom_title"], chats.get(b["id"])
+    assert chats[b["id"]]["title"] == "검토용 대화" and chats[b["id"]]["custom_title"], chats.get(b["id"])
     assert chats[rv["chat"]]["refs"] == [str(ref)]
     ans = ask(a["id"], "참고 확인 " + target)
     assert "a,b" in ans and "거절됨" in ans, ans
     print("다시 켠 뒤:", chats[a["id"]]["title"], "/", chats[b["id"]]["title"], "| 참고 폴더 유지")
 
-    # 9) 닫은 채팅 목록에도 바꾼 제목이 나온다
+    # 9) 닫은 대화 목록에도 바꾼 제목이 나온다
     call("/api/chat/close", {"id": b["id"]})
     wait_for(lambda e: e["chat"] == b["id"] and e["kind"] == "status" and e["status"] == "closed")
     item = next(x for x in call(f"/api/project/chats?id={p['id']}") if x["id"] == b["id"])
-    assert item["custom_title"] == "검토용 채팅", item
-    print("지난 채팅 목록:", item["custom_title"])
+    assert item["custom_title"] == "검토용 대화", item
+    print("지난 대화 목록:", item["custom_title"])
     print("모든 시험 통과")
 finally:
     srv.terminate()

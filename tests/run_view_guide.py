@@ -1,6 +1,6 @@
 """화면 문법 안내가 바뀐 뒤(업데이트)의 알림 시험. 시험용 에이전트에게는 허락을 묻지 않는 질문(파일 알려줘)만 보낸다.
-- 예전 안내를 받은 채팅에는 다음 질문 앞에 한 번만 알림을 붙여, 새 안내를 받게 한다.
-- 지금 안내를 받은 채팅과 안내를 받은 적이 없는 채팅에는 붙이지 않는다.
+- 예전 안내를 받은 대화에는 다음 질문 앞에 한 번만 알림을 붙여, 새 안내를 받게 한다.
+- 지금 안내를 받은 대화와 안내를 받은 적이 없는 대화에는 붙이지 않는다.
 - 0.4.0 전의 기록(판을 적지 않고 도구만 부른 차례)은 예전 안내로 본다."""
 import json
 import os
@@ -20,15 +20,15 @@ import saia  # noqa: E402
 # 1) 기록만 보고 가리는 규칙
 call_old = {"kind": "update", "update": {"sessionUpdate": "tool_call", "title": "saia-chat: chat_view_guide"}}
 user = {"kind": "user", "text": "질문"}
-assert not saia.stale_view_guide([user, {"kind": "turn_end"}], "v2"), "안내를 받은 적이 없는 채팅"
-assert saia.stale_view_guide([user, call_old, user], "v2"), "0.4.0 전에 도구만 부른 채팅은 예전 안내"
-assert not saia.stale_view_guide([user, call_old, {"kind": "view_guide", "version": "v2"}, user], "v2"), "지금 안내를 받은 채팅"
+assert not saia.stale_view_guide([user, {"kind": "turn_end"}], "v2"), "안내를 받은 적이 없는 대화"
+assert saia.stale_view_guide([user, call_old, user], "v2"), "0.4.0 전에 도구만 부른 대화는 예전 안내"
+assert not saia.stale_view_guide([user, call_old, {"kind": "view_guide", "version": "v2"}, user], "v2"), "지금 안내를 받은 대화"
 assert not saia.stale_view_guide([user, {"kind": "view_guide", "version": "v2"}, call_old, user], "v2"), "같은 차례에서 도구 알림이 늦게 와도 지금 안내"
 assert saia.stale_view_guide([user, {"kind": "view_guide", "version": "v1"}, user], "v2"), "판이 바뀐 안내"
 assert not saia.stale_view_guide([user, call_old, user, {"kind": "view_guide_note", "version": "v2"}, user], "v2"), "알림은 한 번만"
 print("기록 규칙: 받은 적 없음, 예전 안내, 지금 안내, 알림 뒤를 가림")
 
-# 2) 실제 채팅: 안내를 받은 뒤 안내가 바뀌면 다음 질문에 한 번만 알린다
+# 2) 실제 대화: 안내를 받은 뒤 안내가 바뀌면 다음 질문에 한 번만 알린다
 work = Path(tempfile.mkdtemp(prefix="saia-guide-"))
 app = work / "app"
 shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json", "runtime", "__pycache__", "saia.json", "node_modules", ".git"))

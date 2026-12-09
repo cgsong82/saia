@@ -1,4 +1,4 @@
-"""Codex 전용 기록 폴더(CODEX_HOME)와 화면 로그인, 채팅 이름·지난 채팅 목록 시험."""
+"""Codex 전용 기록 폴더(CODEX_HOME)와 화면 로그인, 대화 이름·지난 대화 목록 시험."""
 import json
 import os
 import shutil
@@ -80,7 +80,7 @@ try:
     err = next((app / "runtime" / "logs").glob(f"codex_{c['id']}.stderr.log")).read_text(encoding="utf-8")
     assert home.is_dir() and f"CODEX_HOME={home}" in err, err
     print("Codex 전용 기록 폴더:", home.relative_to(app), "/ 로그인 단추로 로그인 후 시작")
-    # 채팅 이름과 지난 채팅
+    # 대화 이름과 지난 대화
     a = call("/api/chat/open", {"project": p["id"], "agent": "claude"})
     wait_for(lambda e: e["chat"] == a["id"] and e["kind"] == "status" and e["status"] == "idle")
     call("/api/chat/prompt", {"id": a["id"], "text": "2020년 65세 이상 1인가구 수\n둘째 줄"})
@@ -91,7 +91,7 @@ try:
     past = call(f"/api/project/chats?id={p['id']}")
     assert past and past[0]["first"] == "2020년 65세 이상 1인가구 수" and past[0]["t"] > 0, past
     assert call("/api/state")["agents"]["codex"]["mark"] == "X"
-    print("채팅 이름:", st["name"], "/ 지난 채팅:", [(x["title"], x["first"]) for x in past])
+    print("대화 이름:", st["name"], "/ 지난 대화:", [(x["title"], x["first"]) for x in past])
     print("모든 시험 통과")
 finally:
     srv.terminate()

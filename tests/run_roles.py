@@ -1,4 +1,4 @@
-"""과제 역할 시험: 메인이 ask_role로 작업자 채팅을 열어 맡기기, 다시 쓰기, 검토는 새 세션, 횟수 상한,
+"""과제 역할 시험: 메인이 ask_role로 작업자 대화를 열어 맡기기, 다시 쓰기, 검토는 새 세션, 횟수 상한,
 작업자의 재위임 금지, 목록에서 작업자 빼기, 작업기록 도구, 같은 파일 알림, 닫기·지우기·되살리기, 다시 켜기, 비공개 과제."""
 import json
 import os
@@ -93,66 +93,66 @@ try:
     assert a["role"] == "main" and not a["parent"], a
     wait_for(lambda e: e["chat"] == a["id"] and e["kind"] == "ready")
 
-    # 1) 내부 작업을 맡기면 SAIA가 작업자 채팅을 열고 답을 돌려준다
+    # 1) 내부 작업을 맡기면 SAIA가 작업자 대화를 열고 답을 돌려준다
     ans = ask(a["id"], "내부 작업 역할 맡겨")
     op = wait_for(lambda e: e["kind"] == "opened" and e.get("parent") == a["id"] and e.get("role") == "worker")
     w = op["chat"]
     assert op["title"] == "DeepSeek · 내부 작업" and op["agent"] == "local", op
-    assert "DeepSeek · 내부 작업 채팅의 답" in ans and "1,737,745" in ans, ans
+    assert "DeepSeek · 내부 작업 대화의 답" in ans and "1,737,745" in ans, ans
     got = [e for e in events if e["chat"] == w and e["kind"] == "user"][-1]
     assert got["meta"]["by_agent"] and got["meta"]["role"] == "worker" and "[내부 작업 안내]" in got["text"], got
     sent = [e for e in events if e["chat"] == a["id"] and e["kind"] == "relay_sent"][-1]
     assert sent["to_id"] == w and sent["role"] == "worker", sent
     print("내부 작업 맡기기:", ans[:60], "…")
 
-    # 2) 다시 맡기면 같은 작업자 채팅을 다시 쓴다
+    # 2) 다시 맡기면 같은 작업자 대화를 다시 쓴다
     n_open = len([e for e in events if e["kind"] == "opened"])
     ans = ask(a["id"], "내부 작업 역할 맡겨")
-    assert "채팅의 답" in ans and len([e for e in events if e["kind"] == "opened"]) == n_open, ans
-    print("같은 작업자 다시 쓰기: 새 채팅을 열지 않음")
+    assert "대화의 답" in ans and len([e for e in events if e["kind"] == "opened"]) == n_open, ans
+    print("같은 작업자 다시 쓰기: 새 대화를 열지 않음")
 
     # 2-1) 검토 역할의 모델·추론 수준·모드를 과제에서 고른다
     r = call("/api/project/roles", {"id": p["id"], "opts": {"review": {"model": "m-b", "effort": "high", "mode": "plan"}}})
     assert r["role_opts"]["review"] == {"agent": "codex", "values": {"model": "m-b", "effort": "high", "mode": "plan"}}, r
     last_opts = lambda cid: {o["id"]: o["value"] for o in [e for e in events if e["chat"] == cid and e["kind"] == "options"][-1]["options"]}
 
-    # 3) 검토: 처음엔 새로 열고, 다음 검토는 같은 채팅에서 새 세션으로 시작한다
+    # 3) 검토: 처음엔 새로 열고, 다음 검토는 같은 대화에서 새 세션으로 시작한다
     ans = ask(a["id"], "검토 역할 맡겨")
     rv = wait_for(lambda e: e["kind"] == "opened" and e.get("parent") == a["id"] and e.get("role") == "review")["chat"]
-    assert "Codex · 검토 채팅의 답" in ans, ans
+    assert "Codex · 검토 대화의 답" in ans, ans
     assert "[검토 안내]" in [e for e in events if e["chat"] == rv and e["kind"] == "user"][-1]["text"]
     ans = ask(a["id"], "검토 역할 맡겨")
-    assert "채팅의 답" in ans, ans
+    assert "대화의 답" in ans, ans
     assert any(e["chat"] == rv and e["kind"] == "ready" and "새 검토" in (e.get("note") or "") for e in events)
     print("검토: 두 번째 검토는 새 세션에서 시작")
     assert last_opts(rv) == {"model": "m-b", "effort": "high", "mode": "plan"}, last_opts(rv)
-    print("검토 채팅이 과제에서 고른 모델·추론 수준·모드로 켜지고, 새 세션에서도 유지됨")
+    print("검토 대화가 과제에서 고른 모델·추론 수준·모드로 켜지고, 새 세션에서도 유지됨")
 
     # 4) 사람 질문 하나에 검토는 한 번까지
     ans = ask(a["id"], "검토 역할 2번 맡겨")
-    assert ans.count("채팅의 답") == 1 and "횟수(1번)" in ans, ans
+    assert ans.count("대화의 답") == 1 and "횟수(1번)" in ans, ans
     print("검토 횟수 상한: 두 번째는 거절")
 
-    # 5) 작업자 채팅은 다른 작업자를 부를 수 없다
+    # 5) 작업자 대화는 다른 작업자를 부를 수 없다
     ans = ask(w, "검토 역할 맡겨")
-    assert "작업자 채팅은 다른 작업자를 부를 수 없습니다" in ans, ans
+    assert "작업자 대화는 다른 작업자를 부를 수 없습니다" in ans, ans
     print("작업자의 재위임 금지")
 
-    # 6) list_chats·send_to_chat에는 작업자 채팅이 나오지 않는다
+    # 6) list_chats·send_to_chat에는 작업자 대화가 나오지 않는다
     b = call("/api/chat/open", {"project": p["id"], "agent": "claude"})
     wait_for(lambda e: e["chat"] == b["id"] and e["kind"] == "ready")
     ans = ask(a["id"], "맡겨")
-    assert "Claude 2 채팅의 답" in ans, ans
+    assert "Claude 2 대화의 답" in ans, ans
     print("다른 메인에게만 send_to_chat")
 
-    # 7) 같은 파일을 다른 메인이 고치면 두 채팅에 알린다(자기 작업자와는 알리지 않는다)
+    # 7) 같은 파일을 다른 메인이 고치면 두 대화에 알린다(자기 작업자와는 알리지 않는다)
     cf = wait_for(lambda e: e["kind"] == "conflict" and e["chat"] == a["id"])
     assert cf["path"] == "results/test.md" and cf["other_id"] == b["id"], cf
     assert cf["by"] in ("DeepSeek · 내부 작업", "Codex · 검토"), cf   # A의 작업자가 고친 파일을 B도 고쳤다
     assert not any(e["kind"] == "conflict" and e["chat"] == a["id"] and e.get("other_id") in (w, rv) for e in events)
     print("같은 파일 알림:", cf["path"], "←", cf["other"])
 
-    # 8) 작업기록 도구: 두 채팅이 동시에 남겨도 두 줄 모두 남는다
+    # 8) 작업기록 도구: 두 대화가 동시에 남겨도 두 줄 모두 남는다
     th = [threading.Thread(target=ask, args=(x, "기록 남겨")) for x in (a["id"], b["id"])]
     [t.start() for t in th]
     [t.join() for t in th]
@@ -171,7 +171,7 @@ try:
     assert set(sq["roles"].values()) == {"local"}, sq
     print("역할 바꾸기와 비공개 과제 확인")
 
-    # 10) 다시 켜면 작업자 채팅의 역할과 메인이 그대로다
+    # 10) 다시 켜면 작업자 대화의 역할과 메인이 그대로다
     srv.terminate()
     srv.wait(5)
     events.clear()

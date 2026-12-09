@@ -1,4 +1,4 @@
-"""과제별 파이썬 가상환경: 채팅을 열 때 runtime\\venvs\\<과제 ID>에 만들고, 에이전트의 PATH 맨 앞에 둔다."""
+"""과제별 파이썬 가상환경: 대화를 열 때 runtime\\venvs\\<과제 ID>에 만들고, 에이전트의 PATH 맨 앞에 둔다."""
 import json
 import os
 import shutil
@@ -67,11 +67,11 @@ try:
     assert out == "True", out
     err = next((app / "runtime" / "logs").glob(f"local_{c['id']}.stderr.log")).read_text(encoding="utf-8")
     assert f"VIRTUAL_ENV={venv}" in err and f"PATH0={venv / ('Scripts' if os.name == 'nt' else 'bin')}" in err, err
-    print("첫 채팅: 가상환경을 만들고 PATH 맨 앞에 둠:", venv.relative_to(app))
+    print("첫 대화: 가상환경을 만들고 PATH 맨 앞에 둠:", venv.relative_to(app))
     c2 = call("/api/chat/open", {"project": p["id"], "agent": "claude"})
     r2 = wait_for(lambda e: e["chat"] == c2["id"] and e["kind"] == "ready")
     assert "가상환경" not in (r2["note"] or "") and r2["venv"] == str(venv), r2
-    print("같은 과제의 두 번째 채팅: 같은 가상환경을 그대로 씀")
+    print("같은 과제의 두 번째 대화: 같은 가상환경을 그대로 씀")
     q = call("/api/project/create", {"name": "다른과제", "grade": "공개", "purpose": "", "location": ""})
     c3 = call("/api/chat/open", {"project": q["id"], "agent": "local"})
     r3 = wait_for(lambda e: e["chat"] == c3["id"] and e["kind"] == "ready")

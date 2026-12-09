@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """SAIA (S&J AI Atelier): 역할을 나눠 함께 일하는 연구 에이전트.
 
-과제 폴더 하나를 공동 작업 공간 하나로 두고, 그 안에서 여러 에이전트(Claude, Codex, 로컬 모델)와 채팅한다.
-에이전트와는 표준 규약 ACP(Agent Client Protocol)로 연결하고, 설정된 게이트(MCP 서버)는 채팅을 열 때 함께 붙인다.
-채팅 사이에 글을 넘기면(전달) 과제 폴더의 대화기록에 남는다. 과제마다 역할(주 모델, 내부 작업, 검토)을 정해 두면,
-사람이 연 채팅(메인)이 필요할 때 작업자 채팅을 스스로 열어 일을 맡긴다. 표준 라이브러리만 쓴다.
+과제 폴더 하나를 공동 작업 공간 하나로 두고, 그 안에서 여러 에이전트(Claude, Codex, 로컬 모델)와 대화한다.
+에이전트와는 표준 규약 ACP(Agent Client Protocol)로 연결하고, 설정된 게이트(MCP 서버)는 대화를 열 때 함께 붙인다.
+대화 사이에 글을 넘기면(전달) 과제 폴더의 대화기록에 남는다. 과제마다 역할(주 모델, 내부 작업, 검토)을 정해 두면,
+사람이 연 대화(메인)이 필요할 때 작업자 대화를 스스로 열어 일을 맡긴다. 표준 라이브러리만 쓴다.
 
 설정은 세 겹이다: 코드의 기본값 < 설정 묶음(profile 폴더: 기관 이름, 로고, 서버, 규칙 틀) < 개인 설정(saia.json).
 
@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.4.7"
+APP_VERSION = "0.4.8"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -109,10 +109,10 @@ DEFAULT_CONFIG = {
     "app_window": "auto",   # 앱 창: auto(WebView2가 있으면 SAIA 자체 창, 없으면 브라우저 앱 창), webview, browser
     "update_check": True,   # 켤 때와 12시간마다 새 판이 나왔는지 본다(GitHub 릴리스)
     "update_url": "https://api.github.com/repos/cgsong82/saia/releases/latest",
-    "relay_limit": 3,   # 사람 질문 하나에 에이전트가 다른 채팅에 일을 맡길 수 있는 횟수
+    "relay_limit": 3,   # 사람 질문 하나에 에이전트가 다른 대화에 일을 맡길 수 있는 횟수
     "roles": {"main": "claude", "worker": "local", "review": "codex"},   # 과제의 기본 역할(과제마다 바꿀 수 있다)
     "role_limits": {"worker": 6, "review": 1},   # 사람 질문 하나에 메인이 역할별 작업자에게 맡길 수 있는 횟수
-    "touch_window": 600,   # 다른 채팅이 이 시간(초) 안에 같은 파일을 고쳤으면 알린다
+    "touch_window": 600,   # 다른 대화가 이 시간(초) 안에 같은 파일을 고쳤으면 알린다
     "background_max": 1800,   # '하위 에이전트 작업 중'을 이 시간(초)보다 오래 두지 않는다
     "agents": {},
 }
@@ -215,7 +215,7 @@ def load_agent_options():
 
 
 def choice_summary(agent_id):
-    """새 채팅이 쓸 설정(마지막에 고른 값)을 이름으로 적는다. 아직 모르면 빈 글."""
+    """새 대화가 쓸 설정(마지막에 고른 값)을 이름으로 적는다. 아직 모르면 빈 글."""
     try:
         opts = json.loads(OPTIONS_FILE.read_text(encoding="utf-8")).get(agent_id) or []
     except (OSError, ValueError):
@@ -283,7 +283,7 @@ def open_login_window(agent_id, full, cwd=None):
 def login_agent(agent_id):
     full = login_command(agent_id)
     if not full:
-        raise ValueError("이 에이전트는 채팅을 열면 로그인 단추가 나옵니다")
+        raise ValueError("이 에이전트는 대화를 열면 로그인 단추가 나옵니다")
     open_login_window(agent_id, full)
 
 
@@ -293,8 +293,8 @@ def logout_agent(agent_id):
     spec = CFG["agents"][agent_id]
     busy = [c for c in CHATS.values() if c.agent_id == agent_id and c.status in ("working", "waiting", "starting")]
     if busy:
-        raise ValueError(f"{spec['name']} 채팅이 일하는 중입니다. 끝난 뒤에 로그아웃하세요")
-    for c in CHATS.values():   # 열린 채팅은 끈다. 다음에 글을 보내면 다시 켜면서 로그인을 묻는다
+        raise ValueError(f"{spec['name']} 대화가 일하는 중입니다. 끝난 뒤에 로그아웃하세요")
+    for c in CHATS.values():   # 열린 대화는 끈다. 다음에 글을 보내면 다시 켜면서 로그인을 묻는다
         if c.agent_id == agent_id and c.status not in ("closed", "suspended", "exited"):
             c.set_status("suspended", "로그아웃")
             c.stop()
@@ -311,7 +311,7 @@ def logout_agent(agent_id):
 
 
 def migrate_session(agent_id, sid):
-    """Claude 기록 폴더를 이 앱 전용으로 나누기 전에 시작한 채팅이면, 개인 폴더의 그 세션 기록을 이 앱 폴더로 복사해 이어 가게 한다."""
+    """Claude 기록 폴더를 이 앱 전용으로 나누기 전에 시작한 대화면, 개인 폴더의 그 세션 기록을 이 앱 폴더로 복사해 이어 가게 한다."""
     if "CLAUDE_CONFIG_DIR" not in ((CFG["agents"].get(agent_id) or {}).get("env") or {}):
         return
     if not re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", str(sid or "")):
@@ -468,7 +468,7 @@ def set_tool_agents(name, agents):
         t = next((x for x in items if x["name"] == name), None)
         if not t:
             raise ValueError("그런 도구가 없습니다")
-        if t.get("kind") == "mcp":   # MCP 서버는 파일을 깔지 않고, 채팅을 열 때 고른 에이전트에 붙인다
+        if t.get("kind") == "mcp":   # MCP 서버는 파일을 깔지 않고, 대화를 열 때 고른 에이전트에 붙인다
             t["agents"] = [a for a in (agents or []) if a in CFG["agents"]]
             save_tools(items)
             return mcp_public(t)
@@ -680,7 +680,7 @@ def probe_mcp(entry, timeout=60):
         if entry["transport"] == "stdio":
             init, tools = _mcp_stdio(entry, timeout)
         elif entry["transport"] == "sse":
-            return {"ok": None, "detail": "SSE 방식 서버는 미리 확인하지 못합니다. 채팅에서 확인하세요"}
+            return {"ok": None, "detail": "SSE 방식 서버는 미리 확인하지 못합니다. 대화에서 확인하세요"}
         else:
             init, sid = _mcp_post(entry["url"], entry.get("headers", {}), {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                                   "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": APP, "version": APP_VERSION}}},
@@ -903,7 +903,7 @@ def install():
     if not npm:
         print("[문제] npm을 찾지 못했습니다. Node.js를 설치한 뒤 다시 실행하세요.")
         return
-    print("[1/3] Claude와 Codex를 채팅 화면에 잇는 연결 프로그램(ACP 어댑터)과 Codex 로그인용 Codex CLI를 설치합니다.", flush=True)
+    print("[1/3] Claude와 Codex를 대화 화면에 잇는 연결 프로그램(ACP 어댑터)과 Codex 로그인용 Codex CLI를 설치합니다.", flush=True)
     code = run_tool([npm, "i", "-g"] + INSTALL_PKGS)
     print("      설치 완료" if code == 0 else f"      설치 중 문제가 있었습니다(종료 코드 {code}). 위 메시지를 확인하세요.", flush=True)
     if resolve_exe("opencode"):
@@ -1226,7 +1226,7 @@ def codex_usage(agent_id):
 
 
 def claude_backfill(agent_id):
-    """사용량을 아직 받은 적이 없으면 최근 Claude 채팅 기록에서 마지막 값을 찾는다(처음 한 번)."""
+    """사용량을 아직 받은 적이 없으면 최근 Claude 대화 기록에서 마지막 값을 찾는다(처음 한 번)."""
     if agent_id in _BACKFILLED:
         return
     files = []
@@ -1234,7 +1234,7 @@ def claude_backfill(agent_id):
         d = Path(p["path"]) / STATE / "chats"
         if d.is_dir():
             files += d.glob(f"*_{agent_id}_*.jsonl")
-    if not files:   # 아직 채팅 기록이 없으면 다음 확인 때 다시 찾는다
+    if not files:   # 아직 대화 기록이 없으면 다음 확인 때 다시 찾는다
         return
     _BACKFILLED.add(agent_id)
     for f in sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)[:3]:
@@ -1307,7 +1307,7 @@ def create_project(name, location, grade, purpose, lang="ko"):
 
 def chat_home(lang="ko"):
     """'새로 만들기 → 새 대화'로 여는 일반 대화가 쓰는 공간. 과제 목록에는 보이지 않는 과제(kind=chats)이고, 처음 쓸 때 과제 폴더 위치에 만든다.
-    일반 대화의 채팅은 왼쪽 '최근 대화'에 보이고, 에이전트가 만든 파일은 이 폴더의 결과 폴더에 쌓인다."""
+    일반 대화의 대화는 왼쪽 '최근 대화'에 보이고, 에이전트가 만든 파일은 이 폴더의 결과 폴더에 쌓인다."""
     for p in load_projects():
         if p.get("kind") == "chats" and Path(p["path"]).is_dir():
             if p.get("tpl") != CHATS_TPL:
@@ -1334,6 +1334,7 @@ def chat_home(lang="ko"):
     return p
 
 
+TRASH_DIR = "지운 채팅"   # 지운 대화를 두는 폴더(과제 폴더의 내부 기록 폴더 안 chats 아래). 이전 판과 같은 이름을 쓴다
 CHATS_TPL = "chats-1"   # 일반 대화 폴더 규칙의 판. 바꾸면 이미 있는 대화 폴더의 규칙 파일도 새로 깐다
 
 
@@ -1416,7 +1417,7 @@ def _merge_json_file(path, change):
     new = change(json.loads(json.dumps(data)))
     if new == data:
         return False
-    tmp = path.with_name(path.name + ".tmp")   # 다른 채팅이 읽는 중에 반쯤 쓴 파일을 보지 않게 바꿔 끼운다
+    tmp = path.with_name(path.name + ".tmp")   # 다른 대화가 읽는 중에 반쯤 쓴 파일을 보지 않게 바꿔 끼운다
     tmp.write_text(json.dumps(new, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
     return True
@@ -1594,7 +1595,7 @@ def set_project_roles(pid, roles, opts=None):
 
 
 def remember_refs(pid, refs):
-    """다음 새 채팅 창의 기본값으로 쓰도록 이 과제에서 마지막에 쓴 참고 폴더를 적어 둔다."""
+    """다음 새 대화 창의 기본값으로 쓰도록 이 과제에서 마지막에 쓴 참고 폴더를 적어 둔다."""
     with PROJ_LOCK:
         items = load_projects()
         p = next((x for x in items if x["id"] == pid), None)
@@ -1606,7 +1607,7 @@ def remember_refs(pid, refs):
 def rename_chat(chat_id, title):
     c = CHATS.get(chat_id)
     if not c:
-        raise ValueError("채팅을 찾지 못했습니다")
+        raise ValueError("대화를 찾지 못했습니다")
     title = " ".join(str(title or "").split())[:60]
     if not title:
         raise ValueError("제목을 넣으세요")
@@ -1967,15 +1968,15 @@ class AcpError(Exception):
 
 
 class Chat:
-    """채팅 하나 = 에이전트 프로세스 하나 + ACP 세션 하나."""
+    """대화 하나 = 에이전트 프로세스 하나 + ACP 세션 하나."""
 
     def __init__(self, project, agent_id, chat_id=None, log_file=None, title=None, events=None, role="main", parent=None):
         self.id = chat_id or uuid.uuid4().hex[:8]
         self.project = project
         self.agent_id = agent_id
-        self.role = role if role in ROLE_KO else "main"   # 사람이 연 채팅은 메인, 메인이 연 채팅은 작업자(내부 작업·검토)
-        self.parent = parent       # 작업자 채팅을 연 메인 채팅의 ID
-        self.role_choices = {}     # 새 채팅 창에서 이 역할에 고른 모델·추론 수준·모드(처음 켤 때 쓴다)
+        self.role = role if role in ROLE_KO else "main"   # 사람이 연 대화는 메인, 메인이 연 대화는 작업자(내부 작업·검토)
+        self.parent = parent       # 작업자 대화를 연 메인 대화의 ID
+        self.role_choices = {}     # 새 대화 창에서 이 역할에 고른 모델·추론 수준·모드(처음 켤 때 쓴다)
         self.team = None           # 이 메인의 역할 구성 {"roles": {...}, "role_opts": {...}}. 없으면 과제의 마지막 설정을 쓴다
         self.refs = []             # 참고 폴더(읽기만 한다)
         self.custom_title = False  # 사람이 정한 제목인지
@@ -1991,14 +1992,14 @@ class Chat:
         self.turn_at = 0           # 지금 차례의 사람 글이 기록된 위치(그 앞까지가 지난 대화)
         self.loading = False
         self.turn_meta = {}        # 지금 하는 일이 어디서 왔는지(사람, 사람의 전달, 다른 에이전트)
-        self.relay_count = 0       # 이번 사람 질문에서 다른 채팅에 맡긴 횟수
+        self.relay_count = 0       # 이번 사람 질문에서 다른 대화에 맡긴 횟수
         self.role_count = {}       # 이번 사람 질문에서 역할별 작업자에게 맡긴 횟수
         self.fresh_note = ""       # 새 세션으로 다시 켤 때 화면에 남길 말
         self.kind_of = {}          # 도구 호출 ID → 종류(파일을 고친 도구인지 가릴 때 쓴다)
         self._ref_warned = set()
-        self.token = None          # 채팅 연결 도구의 열쇠
+        self.token = None          # 대화 연결 도구의 열쇠
         self.options = []          # 에이전트가 알려 준 설정(모델, 추론 수준, 모드)
-        self.choices = {}          # 이 채팅에서 사람이 고른 설정 값
+        self.choices = {}          # 이 대화에서 사람이 고른 설정 값
         self._opts_key = None
         self.late_timer = None     # 차례가 끝난 뒤 이어지는 일이 멈췄는지 재는 시계
         self.late_since = None     # 차례가 끝난 뒤 이어진 일이 시작된 때(그동안 만든 파일에 단추를 붙이려고 잰다)
@@ -2031,7 +2032,7 @@ class Chat:
     def emit(self, kind, **data):
         ev = {"chat": self.id, "project": self.project["id"], "kind": kind, "t": time.time(), **data}
         if kind == "update":
-            self.last_active = ev["t"]   # 같은 과제의 다른 채팅이 함께 일했는지 가릴 때 쓴다
+            self.last_active = ev["t"]   # 같은 과제의 다른 대화가 함께 일했는지 가릴 때 쓴다
         with self.elock:
             self.events.append(ev)
         try:
@@ -2050,7 +2051,7 @@ class Chat:
 
     def set_status(self, status, detail=""):
         if self.status == "closed" and status != "closed":
-            return   # 닫은 채팅은 늦게 끝난 시작·응답 때문에 다시 살아나지 않는다
+            return   # 닫은 대화는 늦게 끝난 시작·응답 때문에 다시 살아나지 않는다
         self.status = status
         self.emit("status", status=status, detail=detail)
 
@@ -2066,7 +2067,7 @@ class Chat:
                 "refs": self.refs, "custom_title": self.custom_title, "team": self.team_roles()}
 
     def team_roles(self):
-        """이 채팅이 쓰는 역할 구성(작업자 채팅은 메인의 것)."""
+        """이 대화가 쓰는 역할 구성(작업자 대화는 메인의 것)."""
         owner = CHATS.get(self.parent) if self.parent else self
         team = (owner.team if owner else None) or {}
         return dict(project_roles(project_by_id(self.project["id"]) or self.project), **(team.get("roles") or {}))
@@ -2093,7 +2094,7 @@ class Chat:
         return None
 
     def family(self):
-        """메인과 그 메인이 연 작업자 채팅은 한 식구다."""
+        """메인과 그 메인이 연 작업자 대화는 한 식구다."""
         return self.parent or self.id
 
     def model_name(self):
@@ -2134,7 +2135,7 @@ class Chat:
         self.set_status("starting")
         method = next((m for m in methods if m["id"] == self.auth_choice), {})
         if method.get("type") == "terminal":   # 에이전트 명령을 새 창에서 열어 로그인한다
-            self.emit("auth_progress", text="새 창에서 로그인을 진행합니다. 브라우저에서 로그인을 마치면 창이 닫히고 채팅이 이어서 켜집니다")
+            self.emit("auth_progress", text="새 창에서 로그인을 진행합니다. 브라우저에서 로그인을 마치면 창이 닫히고 대화가 이어서 켜집니다")
             cmd = agent_command(self.agent_id)
             if not cmd:
                 raise AcpError(f"{self.title} 실행 파일을 찾지 못했습니다")
@@ -2172,7 +2173,7 @@ class Chat:
 
     def transcript(self, limit=None, events=None):
         """이전 대화(사람 글과 에이전트 답)만 글로 묶는다. 다시 시도로 버린 시도는 넣지 않는다.
-        길면 오래된 글부터 통째로 덜어 낸다. 다른 채팅에서 넘어온 글은 보낸 채팅 이름을 붙여 사람 글과 구분한다."""
+        길면 오래된 글부터 통째로 덜어 낸다. 다른 대화에서 넘어온 글은 보낸 대화 이름을 붙여 사람 글과 구분한다."""
         limit = limit or self.handoff_limit()
         parts, cur = [], []
         def flush():
@@ -2183,7 +2184,7 @@ class Chat:
             if e.get("kind") == "user":
                 flush()
                 src = (e.get("meta") or {}).get("from")
-                parts.append((f"{src} 채팅이 보낸 글: " if src else "사용자: ") + str(e.get("text", "")))
+                parts.append((f"{src} 대화가 보낸 글: " if src else "사용자: ") + str(e.get("text", "")))
             elif e.get("kind") == "update" and (e.get("update") or {}).get("sessionUpdate") == "agent_message_chunk":
                 c = (e["update"].get("content") or {})
                 if c.get("type") == "text":
@@ -2590,7 +2591,7 @@ class Chat:
 
     def _apply_choices(self, new_chat=False):
         wanted = {}
-        if new_chat:   # 새 채팅은 이 에이전트에서 마지막으로 고른 모델·추론 수준으로 시작하고, 과제의 역할 설정이 있으면 그것을 먼저 쓴다
+        if new_chat:   # 새 대화는 이 에이전트에서 마지막으로 고른 모델·추론 수준으로 시작하고, 과제의 역할 설정이 있으면 그것을 먼저 쓴다
             wanted.update(load_choices().get(self.agent_id, {}))
             wanted.update(self.role_choices)
         wanted.update(self.choices)
@@ -2661,7 +2662,7 @@ class Chat:
         if self.status in ("working", "waiting"):
             raise ValueError("에이전트가 아직 일하는 중입니다")
         resume = self.status == "suspended"
-        booting = self.status in ("starting", "auth") and not self.had_session   # 새 채팅이 켜지는 중: 글은 먼저 보이고 켜진 뒤에 보낸다
+        booting = self.status in ("starting", "auth") and not self.had_session   # 새 대화가 켜지는 중: 글은 먼저 보이고 켜진 뒤에 보낸다
         if not resume and not booting and (not self.session_id or self.status in ("starting", "exited", "closed")):
             raise ValueError("에이전트가 준비되지 않았습니다")
         if self.late_timer:
@@ -2696,7 +2697,7 @@ class Chat:
 
         def run():
             try:
-                if resume:   # 꺼진 채팅: 에이전트를 다시 켜고 이전 대화를 이어 간다
+                if resume:   # 꺼진 대화: 에이전트를 다시 켜고 이전 대화를 이어 간다
                     self.proc, self.session_id, self.pending = None, None, {}
                     self.start(resume=True)
                     self.set_status("working")
@@ -2716,7 +2717,7 @@ class Chat:
                     body = self.retry_note + "\n\n" + body
                     self.retry_note = ""
                 if self.context and not text.lstrip().startswith("/"):   # /compact 같은 명령은 그대로 보내고, 지난 대화는 다음 질문에 붙인다
-                    body = ("[이전 대화]\n이 채팅에서 앞서 나눈 대화다. 이어서 답한다.\n\n" + self.context + "\n[이전 대화 끝]\n\n" + body)
+                    body = ("[이전 대화]\n이 대화에서 앞서 나눈 대화다. 이어서 답한다.\n\n" + self.context + "\n[이전 대화 끝]\n\n" + body)
                     self.context = ""
                 files = (meta or {}).get("files") or []
                 if files:   # 어떤 에이전트든 알아보도록 글에도 파일 위치를 적는다
@@ -2733,7 +2734,7 @@ class Chat:
                 self.emit("error", text=str(e) if not resume or self.session_id else f"다시 켜지 못했습니다: {e}")
                 if self.status not in ("closed", "exited", "suspended"):
                     self.set_status("idle" if self.proc and self.proc.poll() is None else ("suspended" if self.had_session else "exited"))
-                relay_done(self, msg_id, f"{self.title} 채팅이 일을 마치지 못했습니다: {e}", ok=False)
+                relay_done(self, msg_id, f"{self.title} 대화가 일을 마치지 못했습니다: {e}", ok=False)
         threading.Thread(target=run, daemon=True).start()
 
     def retry(self, at, text=None, files=None):
@@ -2741,7 +2742,7 @@ class Chat:
         if self.status in ("working", "waiting", "starting", "auth"):
             raise ValueError("에이전트가 일하는 중입니다. 끝난 뒤에 다시 시도하세요")
         if self.status in ("closed", "exited"):
-            raise ValueError("이 채팅은 멈췄습니다. 새 채팅을 여세요")
+            raise ValueError("이 대화는 멈췄습니다. 새 대화를 여세요")
         vis = visible_events(self.events)
         users = [i for i, e in enumerate(vis) if e.get("kind") == "user"]
         try:
@@ -2753,7 +2754,7 @@ class Chat:
         orig = vis[users[at]]
         meta = orig.get("meta") or {}
         if meta.get("from"):
-            raise ValueError("다른 채팅에서 넘어온 글은 다시 시도할 수 없습니다")
+            raise ValueError("다른 대화에서 넘어온 글은 다시 시도할 수 없습니다")
         text = orig.get("text", "") if text is None else str(text)
         if not text.strip():
             raise ValueError("보낼 글이 비어 있습니다")
@@ -2773,7 +2774,7 @@ class Chat:
             if alive:
                 self.emit("ready", gates=self.gate_count, chat_tool=True, session=self.session_id, venv=self.venv, retry=True,
                           note="같은 세션에서 이 질문을 다시 합니다. 에이전트는 버린 답을 기억하고 고쳐 답합니다")
-            self.prompt(text, nmeta)   # 꺼진 채팅이면 지난 세션을 불러와 이어 간다(불러오지 못하면 지난 대화를 글로 넘긴다)
+            self.prompt(text, nmeta)   # 꺼진 대화면 지난 세션을 불러와 이어 간다(불러오지 못하면 지난 대화를 글로 넘긴다)
             return
         if not alive:
             self.fresh, self.context = True, ctx
@@ -2801,7 +2802,7 @@ class Chat:
         threading.Thread(target=run, daemon=True).start()
 
     def reset_session(self, note):
-        """앞의 대화를 넘기지 않고 같은 채팅에서 새 세션을 연다(검토를 맡길 때마다 앞의 검토를 잊게 한다)."""
+        """앞의 대화를 넘기지 않고 같은 대화에서 새 세션을 연다(검토를 맡길 때마다 앞의 검토를 잊게 한다)."""
         if not any(e.get("kind") == "user" for e in self.events):
             return   # 아직 일을 받은 적이 없으면 이미 새 세션이다
         self.context = ""
@@ -2833,7 +2834,7 @@ class Chat:
             self.emit("artifacts", files=files, named=named)
 
     def own_files(self, files, start_at, t0):
-        """같은 과제의 다른 채팅이 이번 차례 동안 함께 일했으면, 이 채팅이 다룬 파일(도구 입력과 답에 이름이 나온 파일)만 남긴다."""
+        """같은 과제의 다른 대화가 이번 차례 동안 함께 일했으면, 이 대화가 다룬 파일(도구 입력과 답에 이름이 나온 파일)만 남긴다."""
         others = [c for c in CHATS.values() if c is not self and c.project["id"] == self.project["id"]
                   and getattr(c, "last_active", 0) >= t0]
         if not others or not files:
@@ -2873,7 +2874,7 @@ class Chat:
             self.notify("session/cancel", {"sessionId": self.session_id})
 
     def close(self):
-        for c in list(CHATS.values()):   # 메인을 닫으면 그 메인이 연 작업자 채팅도 닫는다
+        for c in list(CHATS.values()):   # 메인을 닫으면 그 메인이 연 작업자 대화도 닫는다
             if c.parent == self.id and c.status != "closed":
                 c.close()
         TOKENS.pop(self.token, None)
@@ -2897,11 +2898,11 @@ class Chat:
 
 
 CHATS = {}
-SHUTTING_DOWN = threading.Event()   # 앱을 끄는 중: 에이전트가 꺼지는 것을 채팅 기록에 '꺼졌습니다'로 남기지 않는다
+SHUTTING_DOWN = threading.Event()   # 앱을 끄는 중: 에이전트가 꺼지는 것을 대화 기록에 '꺼졌습니다'로 남기지 않는다
 
 
 def stop_all():
-    """앱을 끌 때 모든 에이전트를 끈다. 기록에는 아무것도 남기지 않으므로, 다음에 켜면 채팅이 그대로 돌아와 이어서 쓸 수 있다."""
+    """앱을 끌 때 모든 에이전트를 끈다. 기록에는 아무것도 남기지 않으므로, 다음에 켜면 대화가 그대로 돌아와 이어서 쓸 수 있다."""
     SHUTTING_DOWN.set()
     for c in list(CHATS.values()):
         c.stop()
@@ -2951,7 +2952,7 @@ def read_log(f):
 
 
 def chat_from_log(p, f, evs):
-    """채팅 기록 파일로 꺼진 채팅을 만든다. 되살릴 수 없으면 None."""
+    """대화 기록 파일로 꺼진 대화를 만든다. 되살릴 수 없으면 None."""
     ready = [e for e in evs if e.get("kind") == "ready"]
     if not evs or not ready:
         return None
@@ -2968,13 +2969,13 @@ def chat_from_log(p, f, evs):
     if ren:
         c.title, c.custom_title = ren.get("title") or c.title, True
     last = next((e for e in reversed(evs) if e.get("kind") == "options"), None)
-    if last:   # 이 채팅이 쓰던 모델·추론 수준·모드는 다시 켤 때 그대로 적용한다
+    if last:   # 이 대화가 쓰던 모델·추론 수준·모드는 다시 켤 때 그대로 적용한다
         c.choices = {o["id"]: o.get("value") for o in last.get("options", []) if o.get("id")}
     return c
 
 
 def restore_chats():
-    """이 앱을 다시 켜면, 닫지 않은 채팅을 기록에서 되살린다(꺼진 상태로 두고, 글을 보내면 이어서 켠다)."""
+    """이 앱을 다시 켜면, 닫지 않은 대화를 기록에서 되살린다(꺼진 상태로 두고, 글을 보내면 이어서 켠다)."""
     found = []
     for p in load_projects():
         d = Path(p["path"]) / STATE / "chats"
@@ -2991,19 +2992,19 @@ def restore_chats():
     for _, c in sorted(found, key=lambda x: x[0]):   # 처음 연 순서대로
         CHATS[c.id] = c
     if found:
-        log(f"닫지 않은 채팅 {len(found)}개를 되살렸습니다(글을 보내면 이어서 켭니다)")
+        log(f"닫지 않은 대화 {len(found)}개를 되살렸습니다(글을 보내면 이어서 켭니다)")
 
 
 def strip_head(text):
     return re.sub(r"^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?", "", str(text or ""))
 
 
-_DIGESTS = {}   # 채팅 기록 파일 → (바뀐 시각, 크기, 요약). 같은 파일을 목록과 검색에서 거듭 읽지 않게 둔다
+_DIGESTS = {}   # 대화 기록 파일 → (바뀐 시각, 크기, 요약). 같은 파일을 목록과 검색에서 거듭 읽지 않게 둔다
 _DIGEST_LOCK = threading.Lock()
 
 
 def chat_digest(f):
-    """채팅 기록 파일 하나의 요약: 누가 어떤 이름으로 열었는지, 첫 질문, 질문 수, 마지막 시각, 검색에 쓸 글(질문과 답).
+    """대화 기록 파일 하나의 요약: 누가 어떤 이름으로 열었는지, 첫 질문, 질문 수, 마지막 시각, 검색에 쓸 글(질문과 답).
     파일이 바뀌지 않았으면 전에 읽은 요약을 그대로 쓴다. 대화를 시작하지 않은 기록이면 None."""
     try:
         st = f.stat()
@@ -3053,7 +3054,7 @@ def chat_digest(f):
 
 
 def chat_row(p, d, open_ids):
-    """화면 목록에 보낼 채팅 한 줄(검색용 글은 빼고)."""
+    """화면 목록에 보낼 대화 한 줄(검색용 글은 빼고)."""
     return {"file": d["file"], "id": d["id"], "agent": d["agent"], "title": d["title"], "custom_title": d["custom_title"],
             "last": time.strftime("%m-%d %H:%M", time.localtime(d["t"])), "first": d["first"], "turns": d["turns"], "t": d["t"],
             "role": d["role"], "parent": d["parent"], "project": p["id"], "project_name": p["name"], "live": d["id"] in open_ids,
@@ -3061,7 +3062,7 @@ def chat_row(p, d, open_ids):
 
 
 def past_chats(p):
-    """닫았거나 화면에 없는 지난 채팅 목록(최근 것부터)."""
+    """닫았거나 화면에 없는 지난 대화 목록(최근 것부터)."""
     d = Path(p["path"]) / STATE / "chats"
     if not d.is_dir():
         return []
@@ -3079,7 +3080,7 @@ def past_chats(p):
 
 
 def recent_chats(limit=60):
-    """일반 대화(새로 만들기에서 연 채팅)를 최근 것부터(왼쪽 '최근 대화'). 과제의 채팅과 작업자 채팅은 빼고, 열려 있는 채팅도 넣는다."""
+    """일반 대화(새로 만들기에서 연 대화)를 최근 것부터(왼쪽 '최근 대화'). 과제의 대화와 작업자 대화는 빼고, 열려 있는 대화도 넣는다."""
     open_ids = {c.id for c in CHATS.values() if c.status != "closed"}
     out = []
     for p in load_projects():
@@ -3097,7 +3098,7 @@ def recent_chats(limit=60):
 
 
 def search_chats(q, limit=50):
-    """모든 과제의 채팅에서 낱말을 찾는다. 낱말이 여럿이면 한 채팅 안에 모두 있어야 한다.
+    """모든 과제의 대화에서 낱말을 찾는다. 낱말이 여럿이면 한 대화 안에 모두 있어야 한다.
     제목에 있는 것을 먼저, 그다음 최근 것부터 보이고, 찾은 곳의 앞뒤 글을 한 줄로 붙인다."""
     words = [w.lower() for w in str(q or "").split() if w.strip()][:8]
     if not words:
@@ -3170,7 +3171,7 @@ def view_guide_version():
 
 
 def stale_view_guide(events, current):
-    """이 채팅의 에이전트가 마지막으로 받은 화면 안내가 지금 안내와 다르면 True. 받은 적이 없으면 False.
+    """이 대화의 에이전트가 마지막으로 받은 화면 안내가 지금 안내와 다르면 True. 받은 적이 없으면 False.
     차례마다 본다. 앱이 적어 둔 판(view_guide, view_guide_note)이 있으면 그 판을, 없이 도구만 부른 차례(0.4.0 전)는 옛 판으로 본다."""
     seen, turn_v, turn_old = None, None, False
     def close():
@@ -3195,7 +3196,7 @@ def stale_view_guide(events, current):
 
 
 VIEW_GUIDE_NOTE = ("[앱 알림]\n{app}가 업데이트되어 답 안의 화면(openui-lang)에 쓰는 부품 이름과 인자 순서가 바뀌었다. "
-                   "이 채팅에서 전에 받은 chat_view_guide 안내와 그 안내대로 쓴 화면은 더 이상 맞지 않는다. "
+                   "이 대화에서 전에 받은 chat_view_guide 안내와 그 안내대로 쓴 화면은 더 이상 맞지 않는다. "
                    "이번에 화면을 그린다면 먼저 chat_view_guide로 새 안내를 받고, 그 안내에 있는 부품만 쓴다.\n[앱 알림 끝]")
 
 
@@ -3235,7 +3236,7 @@ VIEW_PAGE = """<!doctype html>
 
 
 def save_view(project_id, code, png=None):
-    """채팅에 그린 openui-lang 화면을 결과 폴더에 저장한다. png(화면이 만든 그림의 data URL)가 오면 그림 파일로,
+    """대화에 그린 openui-lang 화면을 결과 폴더에 저장한다. png(화면이 만든 그림의 data URL)가 오면 그림 파일로,
     없으면 인터넷 없이 열리는 HTML 한 파일로 저장한다. 같은 화면을 HTML로 이미 저장했으면 그 파일을 알려 준다."""
     p = project_by_id(project_id)
     if not p:
@@ -3282,7 +3283,7 @@ def save_view(project_id, code, png=None):
 
 
 def child_logs(d, chat_id):
-    """d 폴더에서 chat_id 메인이 연 작업자 채팅의 기록 파일."""
+    """d 폴더에서 chat_id 메인이 연 작업자 대화의 기록 파일."""
     out = []
     for f in d.glob("*.jsonl"):
         opened = next((e for e in read_log(f)[:3] if e.get("kind") == "opened"), {})
@@ -3292,18 +3293,18 @@ def child_logs(d, chat_id):
 
 
 def delete_chat(project_id, chat_id):
-    """채팅을 목록에서 지운다. 기록 파일은 지우지 않고 과제 폴더의 내부 기록 폴더 안 'chats\\지운 채팅'으로 옮긴다. 메인이면 그 작업자 채팅도 함께 옮긴다."""
+    """대화를 목록에서 지운다. 기록 파일은 지우지 않고 과제 폴더의 내부 기록 폴더 안 'chats\\지운 채팅'으로 옮긴다. 메인이면 그 작업자 대화도 함께 옮긴다."""
     p = project_by_id(project_id)
     if not p or not re.fullmatch(r"\w+", str(chat_id or "")):
-        raise ValueError("채팅을 찾지 못했습니다")
+        raise ValueError("대화를 찾지 못했습니다")
     c = CHATS.get(chat_id)
     if c and c.status != "closed":
         c.close()
     d = Path(p["path"]) / STATE / "chats"
     files = list(d.glob(f"*_{chat_id}.jsonl"))
     if not files:
-        raise ValueError("채팅 기록을 찾지 못했습니다")
-    bin_ = d / "지운 채팅"
+        raise ValueError("대화 기록을 찾지 못했습니다")
+    bin_ = d / TRASH_DIR
     bin_.mkdir(exist_ok=True)
     kids = child_logs(d, chat_id)
     for f in files + kids:
@@ -3315,7 +3316,7 @@ def delete_chat(project_id, chat_id):
 
 
 def move_chat(chat_id, target_id):
-    """일반 대화를 과제로 옮긴다. 대화 기록(그 대화가 일을 맡긴 작업자 채팅 포함)과, 그 대화에서 만든 결과 파일과 붙인 파일을
+    """일반 대화를 과제로 옮긴다. 대화 기록(그 대화가 일을 맡긴 작업자 대화 포함)과, 그 대화에서 만든 결과 파일과 붙인 파일을
     과제 폴더의 같은 자리로 옮긴다(같은 이름이 있으면 _2를 붙인다). 에이전트 세션은 작업 폴더에 묶여 있으므로, 옮긴 대화를 다시 열 때
     세션을 불러오지 못하면 앞의 대화를 글로 넘겨 새 세션에서 이어 간다."""
     src = next((x for x in load_projects() if x.get("kind") == "chats"), None)
@@ -3391,8 +3392,8 @@ def move_chat(chat_id, target_id):
 
 
 def trashed_chats(p):
-    """지운 채팅 목록(최근에 지운 것부터)."""
-    d = Path(p["path"]) / STATE / "chats" / "지운 채팅"
+    """지운 대화 목록(최근에 지운 것부터)."""
+    d = Path(p["path"]) / STATE / "chats" / TRASH_DIR
     if not d.is_dir():
         return []
     out = []
@@ -3402,27 +3403,43 @@ def trashed_chats(p):
         opened = next((e for e in evs if e.get("kind") == "opened"), {})
         first = strip_head(users[0].get("text", "")).strip().splitlines() if users else []
         out.append({"file": f.name, "agent": (opened.get("agent") or f.stem.split("_")[1]), "turns": len(users),
-                    "first": (first[0] if first else "이름 없는 채팅")[:80],
+                    "first": (first[0] if first else "이름 없는 대화")[:80],
                     "last": time.strftime("%m-%d %H:%M", time.localtime(evs[-1].get("t", f.stat().st_mtime) if evs else f.stat().st_mtime))})
     return out
 
 
 def restore_chat(project_id, name):
-    """지운 채팅을 다시 목록으로 되돌린다."""
+    """지운 대화를 다시 목록으로 되돌린다."""
     p = project_by_id(project_id)
     if not p or not re.fullmatch(r"[\w-]+\.jsonl", str(name or "")):
-        raise ValueError("채팅을 찾지 못했습니다")
+        raise ValueError("대화를 찾지 못했습니다")
     d = Path(p["path"]) / STATE / "chats"
-    src = d / "지운 채팅" / name
+    src = d / TRASH_DIR / name
     if not src.is_file():
-        raise ValueError("지운 채팅에 그런 기록이 없습니다")
+        raise ValueError("지운 대화에 그런 기록이 없습니다")
     if (d / name).exists():
-        raise ValueError("같은 이름의 채팅 기록이 이미 있습니다")
+        raise ValueError("같은 이름의 대화 기록이 이미 있습니다")
     src.replace(d / name)
-    for k in child_logs(d / "지운 채팅", Path(name).stem.rsplit("_", 1)[-1]):   # 메인과 함께 지운 작업자 채팅도 되돌린다
+    for k in child_logs(d / TRASH_DIR, Path(name).stem.rsplit("_", 1)[-1]):   # 메인과 함께 지운 작업자 대화도 되돌린다
         if not (d / k.name).exists():
             k.replace(d / k.name)
     return {"ok": True, "file": name}
+
+
+def purge_chat(project_id, name):
+    """지운 대화를 완전히 지운다. 지운 대화 폴더의 기록 파일과, 그 대화와 함께 지운 작업자 대화의 기록을 지운다.
+    대화에서 만든 결과 파일과 붙인 파일은 과제 폴더에 그대로 둔다."""
+    p = project_by_id(project_id)
+    if not p or not re.fullmatch(r"[\w-]+\.jsonl", str(name or "")):
+        raise ValueError("대화를 찾지 못했습니다")
+    bin_ = Path(p["path"]) / STATE / "chats" / TRASH_DIR
+    src = bin_ / name
+    if not src.is_file():
+        raise ValueError("지운 대화에 그런 기록이 없습니다")
+    kids = child_logs(bin_, src.stem.rsplit("_", 1)[-1])
+    for f in [src] + kids:
+        f.unlink()
+    return {"ok": True, "removed": 1 + len(kids)}
 
 
 def reopen_chat(project_id, name):
@@ -3437,14 +3454,14 @@ def reopen_chat(project_id, name):
         return CHATS[cid]
     c = chat_from_log(p, f, read_log(f))
     if not c:
-        raise ValueError(f"이 채팅은 다시 열 수 없습니다(시작하지 못했거나 '{GRADE_KO['비공개']}' 과제의 외부 에이전트입니다)")
+        raise ValueError(f"이 대화는 다시 열 수 없습니다(시작하지 못했거나 '{GRADE_KO['비공개']}' 과제의 외부 에이전트입니다)")
     CHATS[c.id] = c
-    c.emit("status", status="suspended", detail="")   # 다시 연 채팅은 다음에 이 앱을 켤 때도 돌아온다
+    c.emit("status", status="suspended", detail="")   # 다시 연 대화는 다음에 이 앱을 켤 때도 돌아온다
     return c
 
 
 def clean_setup(p, setup):
-    """새 채팅 창에서 받은 제목·역할·참고 폴더를 고른다."""
+    """새 대화 창에서 받은 제목·역할·참고 폴더를 고른다."""
     setup = setup or {}
     title = " ".join(str(setup.get("title") or "").split())[:60]
     roles = {k: v for k, v in (setup.get("roles") or {}).items() if k in ROLE_KO and v in CFG["agents"]}
@@ -3480,7 +3497,7 @@ def open_chat(project_id, agent_id, role="main", parent=None, setup=None):
         raise ValueError(spec.get("install") or f"{spec['name']} 실행 파일({spec['cmd'][0]})을 찾지 못했습니다")
     chat = Chat(p, agent_id, role=role, parent=parent)
     owner = CHATS.get(parent) if parent else None
-    if setup is not None and chat.role == "main":   # 새 채팅 창에서 정한 제목·역할·참고 폴더
+    if setup is not None and chat.role == "main":   # 새 대화 창에서 정한 제목·역할·참고 폴더
         title, roles, opts, refs = clean_setup(p, setup)
         roles = {**project_roles(p), **roles, "main": agent_id}
         given = set(opts)
@@ -3491,13 +3508,13 @@ def open_chat(project_id, agent_id, role="main", parent=None, setup=None):
         chat.refs = refs
         if title:
             chat.title, chat.custom_title = title, True
-        try:   # 다음 새 채팅 창의 기본값으로 남긴다(못 남겨도 채팅은 연다)
+        try:   # 다음 새 대화 창의 기본값으로 남긴다(못 남겨도 대화는 연다)
             set_project_roles(project_id, roles, {k: {**{cid: None for cid in role_opts_of(p, k, roles[k])}, **opts[k]} for k in given})
         except ValueError:
             pass
         remember_refs(project_id, refs)
     elif owner:
-        chat.refs = list(owner.refs)   # 작업자 채팅은 메인의 참고 폴더를 같이 쓴다
+        chat.refs = list(owner.refs)   # 작업자 대화는 메인의 참고 폴더를 같이 쓴다
     chat.role_choices = chat.team_opts(chat.role, agent_id) if chat.role != "main" or chat.team else role_opts_of(p, chat.role, agent_id)
     if chat.role != "main":
         chat.title = f"{CFG['agents'][agent_id]['name']} · {ROLE_KO[chat.role]}"
@@ -3531,7 +3548,7 @@ def talk_log(project, head, body):
     en = project.get("lang") == "en"
     talk = Path(project["path"]) / STATE / NAMES["talk"]
     first = "" if talk.exists() else ("# Conversation log\n\nText passed between chats, in order.\n" if en
-                                      else "# 대화기록\n\n채팅 사이에 넘긴 글을 순서대로 남긴다.\n")
+                                      else "# 대화기록\n\n대화 사이에 넘긴 글을 순서대로 남긴다.\n")
     with open(talk, "a", encoding="utf-8") as f:
         f.write(f"{first}\n## {now_iso()} · {head}\n\n{body.strip()}\n")
 
@@ -3550,20 +3567,20 @@ def tool_text(u):
     if u.get("rawOutput") is not None:
         out.append(str(u["rawOutput"])[:2000])
     return "\n".join(out)
-RELAY = {}    # 맡긴 일 하나 = 보낸 채팅, 받은 채팅, 답
-TOKENS = {}   # 채팅 연결 도구의 열쇠 → 채팅 ID
+RELAY = {}    # 맡긴 일 하나 = 보낸 대화, 받은 대화, 답
+TOKENS = {}   # 대화 연결 도구의 열쇠 → 대화 ID
 
 
 def deliver(src, dst, text, note="", by_agent=False):
-    """src 채팅의 글을 dst 채팅에 보낸다. 사람이 '전달'을 누를 때와 에이전트가 맡길 때 함께 쓴다."""
+    """src 대화의 글을 dst 대화에 보낸다. 사람이 '전달'을 누를 때와 에이전트가 맡길 때 함께 쓴다."""
     if src.project["id"] != dst.project["id"]:
-        raise ValueError("같은 과제 안의 채팅에만 보낼 수 있습니다")
+        raise ValueError("같은 과제 안의 대화에만 보낼 수 있습니다")
     if src.id == dst.id:
         raise ValueError("자기 자신에게는 보낼 수 없습니다")
     if src.project["grade"] == "비공개" and CFG["agents"][dst.agent_id].get("external"):
         raise ValueError(f"'{GRADE_KO['비공개']}' 과제의 글은 외부 에이전트로 보낼 수 없습니다")
     if dst.status not in ("idle", "suspended", "background"):
-        raise ValueError(f"{dst.title} 채팅이 일하는 중이라 지금은 보낼 수 없습니다")
+        raise ValueError(f"{dst.title} 대화가 일하는 중이라 지금은 보낼 수 없습니다")
     head = f"[{src.title}에서 {'맡긴 일' if by_agent else '넘어온 글'}]"
     body = head + "\n" + (f"요청: {note}\n\n" if note else "\n") + text
     mid = uuid.uuid4().hex[:6]
@@ -3581,14 +3598,14 @@ def deliver(src, dst, text, note="", by_agent=False):
 
 ROLE_GUIDE = {
     "worker": ("[내부 작업 안내]\n맡긴 일만 처리한다. 결과는 요청에 적힌 파일 이름과 형식으로 저장하고, 답에는 처리한 건수, 만든 파일, "
-               "처리하지 못했거나 확인이 필요한 항목을 적는다. 작업기록은 맡긴 채팅이 남기므로 따로 남기지 않는다."),
+               "처리하지 못했거나 확인이 필요한 항목을 적는다. 작업기록은 맡긴 대화가 남기므로 따로 남기지 않는다."),
     "review": ("[검토 안내]\n검토 요청이다. 파일은 읽기만 하고 고치지 않는다. 결과물을 사람의 원래 요청에 비추어 확인하고, "
                "지적은 「반드시 고칠 것」과 「참고」로 나누어 답한다. 고칠 것이 없으면 없다고 답한다. 작업기록은 남기지 않는다."),
 }
 
 
 def deliver_when_ready(src, dst, text, note="", role=None, fresh=False):
-    """작업자 채팅이 켜질 때까지 기다렸다가 일을 맡긴다. 그동안 맡긴 쪽은 get_reply로 답을 기다린다."""
+    """작업자 대화가 켜질 때까지 기다렸다가 일을 맡긴다. 그동안 맡긴 쪽은 get_reply로 답을 기다린다."""
     body = f"[{src.title}에서 맡긴 일]\n" + (f"요청: {note}\n\n" if note else "\n") + text + ("\n\n" + ROLE_GUIDE[role] if role in ROLE_GUIDE else "")
     mid = uuid.uuid4().hex[:6]
     RELAY[mid] = {"from": src.id, "to": dst.id, "from_title": src.title, "to_title": dst.title, "by_agent": True,
@@ -3602,9 +3619,9 @@ def deliver_when_ready(src, dst, text, note="", role=None, fresh=False):
         if RELAY[mid]["status"] != "pending":   # 기다리는 동안 사람이 멈췄다
             return
         if dst.status not in ("idle", "suspended", "background"):
-            why = ("로그인을 기다리고 있습니다. 사람에게 그 채팅에서 로그인해 달라고 하세요" if dst.status == "auth"
+            why = ("로그인을 기다리고 있습니다. 사람에게 그 대화에서 로그인해 달라고 하세요" if dst.status == "auth"
                    else f"켜지지 않았습니다(지금 {STATUS_KO.get(dst.status, dst.status)})")
-            relay_done(dst, mid, f"{dst.title} 채팅이 {why}", ok=False)
+            relay_done(dst, mid, f"{dst.title} 대화가 {why}", ok=False)
             return
         try:
             if fresh:
@@ -3613,17 +3630,17 @@ def deliver_when_ready(src, dst, text, note="", role=None, fresh=False):
                 return
             dst.prompt(body, meta={"from": src.title, "from_chat": src.id, "note": note, "msg_id": mid, "by_agent": True, "role": role})
         except Exception as e:  # noqa: BLE001
-            relay_done(dst, mid, f"{dst.title} 채팅에 일을 맡기지 못했습니다: {e}", ok=False)
+            relay_done(dst, mid, f"{dst.title} 대화에 일을 맡기지 못했습니다: {e}", ok=False)
     threading.Thread(target=run, daemon=True).start()
     return mid
 
 
-TOUCH = {}         # (과제 ID, 파일) → (마지막으로 고친 채팅 ID, 시각)
+TOUCH = {}         # (과제 ID, 파일) → (마지막으로 고친 대화 ID, 시각)
 TOUCH_SEEN = set()
 
 
 def note_touch(chat, path):
-    """채팅이 파일을 고쳤다고 적는다. 다른 메인(과 그 작업자)이 최근에 같은 파일을 고쳤으면 두 채팅에 알린다."""
+    """대화가 파일을 고쳤다고 적는다. 다른 메인(과 그 작업자)이 최근에 같은 파일을 고쳤으면 두 대화에 알린다."""
     try:
         root = Path(chat.project["path"]).resolve()
         f = Path(path)
@@ -3644,7 +3661,7 @@ def note_touch(chat, path):
     if seen in TOUCH_SEEN:
         return
     TOUCH_SEEN.add(seen)
-    for a, b in ((chat, other), (other, chat)):   # 작업자 채팅이 고쳤으면 그 메인에게 알린다(사람이 보는 채팅)
+    for a, b in ((chat, other), (other, chat)):   # 작업자 대화가 고쳤으면 그 메인에게 알린다(사람이 보는 대화)
         target = CHATS.get(a.family()) or a
         target.emit("conflict", path=rel, other=b.title, other_id=b.id, by="" if target is a else a.title)
 
@@ -3663,46 +3680,46 @@ def relay_done(dst, mid, reply, ok=True):
 def forward(src_id, dst_id, text, note=""):
     src, dst = CHATS.get(src_id), CHATS.get(dst_id)
     if not src or not dst:
-        raise ValueError("채팅을 찾지 못했습니다")
+        raise ValueError("대화를 찾지 못했습니다")
     deliver(src, dst, text, note)
     return True
 
 
-# ------------------------------------------------------------------------------------------ 채팅끼리 일 주고받기(채팅 연결 도구)
+# ------------------------------------------------------------------------------------------ 대화끼리 일 주고받기(대화 연결 도구)
 STATUS_KO = {"auth": "로그인 기다리는 중", "idle": "대기 중", "working": "일하는 중", "waiting": "사람의 허락을 기다리는 중", "starting": "켜는 중",
              "background": "하위 에이전트 작업 중",
              "suspended": "꺼져 있음(일을 맡기면 다시 켬)", "exited": "멈춤"}
-CHAT_INSTRUCTIONS = (f"{APP} 과제의 다른 채팅과 일을 주고받는 연결이다. 같은 과제의 다른 에이전트에게 일을 맡길 때는 이 도구를 쓰고, "
+CHAT_INSTRUCTIONS = (f"{APP} 과제의 다른 대화와 일을 주고받는 연결이다. 같은 과제의 다른 에이전트에게 일을 맡길 때는 이 도구를 쓰고, "
                      "opencode, codex, claude, agy 같은 에이전트 프로그램을 명령으로 직접 실행하지 않는다. "
-                     "다른 채팅이 맡긴 일을 처리하는 중에는 그 일을 또 다른 채팅에 넘기지 않는다. "
-                     "일을 맡긴 뒤에는 답이 올 때까지 같은 일을 따로 하지 않고, 받는 채팅이 만들거나 고치는 파일을 열거나 시험하지 않는다. "
+                     "다른 대화가 맡긴 일을 처리하는 중에는 그 일을 또 다른 대화에 넘기지 않는다. "
+                     "일을 맡긴 뒤에는 답이 올 때까지 같은 일을 따로 하지 않고, 받는 대화가 만들거나 고치는 파일을 열거나 시험하지 않는다. "
                      "다만 검토를 맡긴 동안에는 같은 결과 파일을 스스로 점검해도 된다(검토가 끝날 때까지 결과 파일은 고치지 않는다). "
                      "답을 받은 뒤에 마지막 파일을 확인하고, 그다음에 작업기록을 적는다. "
-                     "작업기록은 add_worklog 도구로 남기고 작업기록 파일(worklog.md)을 직접 고치지 않는다(여러 채팅이 함께 고치면 앞의 기록이 지워질 수 있다). "
-                     "같은 과제의 다른 메인 채팅이 만든 파일은 읽기만 하고, 고쳐야 하면 새 이름으로 저장한다. "
-                     f"다른 채팅의 진행 상황을 알려고 {STATE} 폴더의 파일을 읽지 않는다. "
+                     "작업기록은 add_worklog 도구로 남기고 작업기록 파일(worklog.md)을 직접 고치지 않는다(여러 대화가 함께 고치면 앞의 기록이 지워질 수 있다). "
+                     "같은 과제의 다른 메인 대화가 만든 파일은 읽기만 하고, 고쳐야 하면 새 이름으로 저장한다. "
+                     f"다른 대화의 진행 상황을 알려고 {STATE} 폴더의 파일을 읽지 않는다. "
                      "답에서 표, 그래프, 핵심 수치를 화면으로 보이면 이해가 쉬울 때는 chat_view_guide 도구로 문법을 받아 "
                      "```openui-lang 블록을 답에 넣는다. 사람이 보관할 결과는 지금처럼 결과 폴더의 파일로 만든다.")
 CHAT_TOOLS = [
-    {"name": "list_chats", "description": f"같은 {APP} 과제에 열려 있는 다른 채팅(에이전트)의 이름과 상태를 본다. 다른 채팅에 일을 맡기기 전에 쓴다.",
+    {"name": "list_chats", "description": f"같은 {APP} 과제에 열려 있는 다른 대화(에이전트)의 이름과 상태를 본다. 다른 대화에 일을 맡기기 전에 쓴다.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "send_to_chat",
-     "description": (f"같은 {APP} 과제의 다른 채팅에 일을 맡기고 답을 기다린다. 받는 채팅의 화면에 맡긴 일로 보이고, 주고받은 글은 과제의 대화기록에 남는다. "
+     "description": (f"같은 {APP} 과제의 다른 대화에 일을 맡기고 답을 기다린다. 받는 대화의 화면에 맡긴 일로 보이고, 주고받은 글은 과제의 대화기록에 남는다. "
                      "다른 에이전트 프로그램을 명령으로 직접 실행하지 말고 이 도구를 쓴다. 답이 wait_seconds 안에 오지 않으면 message_id를 알려 주므로 get_reply로 이어서 기다린다."),
      "inputSchema": {"type": "object", "properties": {
-         "chat": {"type": "string", "description": "받을 채팅의 이름(예: Codex) 또는 ID"},
+         "chat": {"type": "string", "description": "받을 대화의 이름(예: Codex) 또는 ID"},
          "request": {"type": "string", "description": "맡길 일. 받는 쪽이 이 글만 보고 일할 수 있게 쓴다"},
          "note": {"type": "string", "description": "맡기는 일의 한 줄 요약(선택)"},
          "wait_seconds": {"type": "integer", "description": "답을 기다릴 시간(초). 최대 50, 기본 40"}},
          "required": ["chat", "request"]}},
     {"name": "get_reply", "description": ("send_to_chat이나 ask_role로 맡긴 일의 답을 기다려 받는다. 답이 오기 전에는 맡긴 일을 따로 하거나 "
-                                          "받는 채팅이 고치는 파일을 열거나 시험하지 말고, 이 도구로 계속 기다린다."),
+                                          "받는 대화가 고치는 파일을 열거나 시험하지 말고, 이 도구로 계속 기다린다."),
      "inputSchema": {"type": "object", "properties": {
          "message_id": {"type": "string", "description": "send_to_chat이나 ask_role이 알려 준 message_id"},
          "wait_seconds": {"type": "integer", "description": "기다릴 시간(초). 최대 50, 기본 40"}},
          "required": ["message_id"]}},
     {"name": "chat_view_guide", "description": (f"답 안에 표, 그래프, 핵심 수치, 다음 질문 단추를 보고서 모양의 화면으로 그려 보일 때 쓰는 문법(openui-lang)을 받는다. "
-                                                "그린 화면은 답의 ```openui-lang 블록에 쓰고, {APP} 채팅이 그 블록을 화면으로 그린다(그림·표 번호, 단위, 주, 출처를 붙인다). "
+                                                "그린 화면은 답의 ```openui-lang 블록에 쓰고, {APP} 대화가 그 블록을 화면으로 그린다(그림·표 번호, 단위, 주, 출처를 붙인다). "
                                                 "처음 쓰기 전에 한 번 받으면 되고, 블록 밖은 평소처럼 마크다운으로 쓴다."),
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "add_worklog", "description": ("과제의 작업기록 파일(worklog.md) 표 맨 아래에 한 줄을 덧붙인다. 그 파일을 직접 고치지 말고 이 도구를 쓴다. "
@@ -3726,13 +3743,13 @@ def agent_label(agent_id):
 
 
 def chat_tools(chat):
-    """채팅마다 줄 도구 목록. 메인에게는 과제 역할에 맞춘 ask_role을 더한다."""
+    """대화마다 줄 도구 목록. 메인에게는 과제 역할에 맞춘 ask_role을 더한다."""
     tools = list(CHAT_TOOLS)
     if chat.role == "main":
         r = chat.team_roles()
         tools.insert(2, {"name": "ask_role", "description": (
-            f"이 과제에서 역할을 정해 둔 작업자 채팅에 일을 맡기고 답을 기다린다. 과제 설정에 따라 role=\"내부 작업\"을 맡는 모델은 "
-            f"{agent_label(r['worker'])}, role=\"검토\"를 맡는 모델은 {agent_label(r['review'])}이다. 작업자 채팅이 없으면 {APP}가 열어 준다. "
+            f"이 과제에서 역할을 정해 둔 작업자 대화에 일을 맡기고 답을 기다린다. 과제 설정에 따라 role=\"내부 작업\"을 맡는 모델은 "
+            f"{agent_label(r['worker'])}, role=\"검토\"를 맡는 모델은 {agent_label(r['review'])}이다. 작업자 대화가 없으면 {APP}가 열어 준다. "
             "검토는 맡길 때마다 앞의 검토를 넘기지 않고 새로 시작한다. 답이 wait_seconds 안에 오지 않으면 message_id를 알려 주므로 get_reply로 이어서 기다린다. "
             "검토를 맡길 때는 wait_seconds를 5로 주어 바로 돌아온 뒤 스스로 점검하고, 점검을 마치면 get_reply로 검토 답을 받는다. "
             f"설치된 내 도구(스킬): 내부 작업에는 {', '.join(tools_of(r['worker'])) or '없음'}, 검토에는 {', '.join(tools_of(r['review'])) or '없음'}. "
@@ -3749,13 +3766,13 @@ def chat_tools(chat):
 def chat_instructions(chat):
     text = CHAT_INSTRUCTIONS
     if chat.project.get("kind") == "chats":
-        text += (" 이 채팅은 과제 밖의 일반 대화다. 과제 목적 파일 없이 사람의 질문에 바로 답한다. "
+        text += (" 이 대화는 과제 밖의 일반 대화다. 과제 목적 파일 없이 사람의 질문에 바로 답한다. "
                  "이 폴더는 여러 일반 대화가 함께 쓰므로 다른 대화가 만든 파일은 고치지 않고, 작업기록(add_worklog)은 남기지 않는다.")
     if chat.refs:
         text += (" 참고 폴더: " + ", ".join(chat.refs) + ". 참고 폴더의 파일은 읽기만 하고 고치거나 지우지 않는다. "
                  "만든 결과는 과제 폴더에 저장한다.")
     if chat.role != "main":
-        return text + " 이 채팅은 메인 채팅이 연 작업자 채팅이다. 맡은 일만 처리해 답하고, 작업기록은 남기지 않는다."
+        return text + " 이 대화는 메인 대화가 연 작업자 대화다. 맡은 일만 처리해 답하고, 작업기록은 남기지 않는다."
     r = chat.team_roles()
     desc = lambda a: (CFG["agents"][a]["name"] + "(" + (local_kind(CFG["agents"][a]) + ", " if local_kind(CFG["agents"][a]) else "")
                       + "설치된 내 도구: " + (", ".join(tools_of(a)) or "없음") + ")")
@@ -3783,7 +3800,7 @@ def chat_server_entry(chat):
 
 # ------------------------------------------------------------------------------------------ 설정 목록 미리 받기
 class _OptionProbe(Chat):
-    """채팅 없이 설정 목록만 읽어 저장하는 데 쓰는 껍데기(Chat의 읽기·저장 방식을 그대로 쓴다)."""
+    """대화 없이 설정 목록만 읽어 저장하는 데 쓰는 껍데기(Chat의 읽기·저장 방식을 그대로 쓴다)."""
     def __init__(self, agent_id):   # noqa: D107  Chat의 초기화는 하지 않는다
         self.agent_id, self.options, self.choices, self._opts_key = agent_id, [], {}, None
 
@@ -3796,7 +3813,7 @@ PROBE_LOCK = threading.Lock()
 
 
 def probe_options(agent_id):
-    """새 채팅 창에 모델·추론 수준·모드를 보이려고, 설정 목록을 받은 적 없는 에이전트를 잠깐 켜서 목록만 받는다.
+    """새 대화 창에 모델·추론 수준·모드를 보이려고, 설정 목록을 받은 적 없는 에이전트를 잠깐 켜서 목록만 받는다.
     대화는 하지 않으므로 사용량을 쓰지 않는다. 받으면 화면에 알린다."""
     with PROBE_LOCK:
         if agent_id in PROBING or load_agent_options().get(agent_id):
@@ -3872,7 +3889,7 @@ def stdio_bridge(s):
 
 def find_chat(caller, name):
     others = [c for c in CHATS.values() if c.project["id"] == caller.project["id"] and c.id != caller.id and c.status != "closed"
-              and c.role == "main"]   # 작업자 채팅은 그 메인이 ask_role로만 부른다
+              and c.role == "main"]   # 작업자 대화는 그 메인이 ask_role로만 부른다
     key = str(name).strip().lower()
     for c in others:
         if c.id == str(name).strip() or c.title.lower() == key:
@@ -3881,8 +3898,8 @@ def find_chat(caller, name):
     if len(cand) == 1:
         return cand[0]
     if cand:
-        raise ValueError(f"'{name}' 채팅이 여러 개입니다: " + ", ".join(c.title for c in cand) + ". 이름이나 ID로 하나를 고르세요")
-    raise ValueError(f"'{name}' 채팅을 찾지 못했습니다. list_chats로 이름을 확인하세요")
+        raise ValueError(f"'{name}' 대화가 여러 개입니다: " + ", ".join(c.title for c in cand) + ". 이름이나 ID로 하나를 고르세요")
+    raise ValueError(f"'{name}' 대화를 찾지 못했습니다. list_chats로 이름을 확인하세요")
 
 
 def tool_list_chats(caller):
@@ -3894,16 +3911,16 @@ def tool_list_chats(caller):
         can = c.status in ("idle", "suspended", "background") and not blocked
         rows.append(f"- {c.title} (ID {c.id}): {STATUS_KO.get(c.status, c.status)}{'' if can else ' · 지금은 맡길 수 없음'}")
     if not rows:
-        return "같은 과제에 열려 있는 다른 채팅이 없습니다. 필요하면 사람에게 채팅을 열어 달라고 하세요."
-    return "같은 과제의 다른 채팅:\n" + "\n".join(rows)
+        return "같은 과제에 열려 있는 다른 대화가 없습니다. 필요하면 사람에게 대화를 열어 달라고 하세요."
+    return "같은 과제의 다른 대화:\n" + "\n".join(rows)
 
 
 def tool_send(caller, args):
     if caller.turn_meta.get("by_agent"):
-        raise ValueError("다른 채팅이 맡긴 일을 처리하는 중에는 그 일을 또 다른 채팅에 넘길 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
+        raise ValueError("다른 대화가 맡긴 일을 처리하는 중에는 그 일을 또 다른 대화에 넘길 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
     limit = int(CFG.get("relay_limit", 3))
     if caller.relay_count >= limit:
-        raise ValueError(f"사람 질문 하나에 다른 채팅에 맡길 수 있는 횟수({limit}번)를 다 썼습니다. 지금까지 받은 결과로 답하세요.")
+        raise ValueError(f"사람 질문 하나에 다른 대화에 맡길 수 있는 횟수({limit}번)를 다 썼습니다. 지금까지 받은 결과로 답하세요.")
     dst = find_chat(caller, args.get("chat", ""))
     request = str(args.get("request", "")).strip()
     if not request:
@@ -3917,15 +3934,15 @@ def tool_send(caller, args):
 
 def tool_ask_role(caller, args):
     if caller.role != "main":
-        raise ValueError("작업자 채팅은 다른 작업자를 부를 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
+        raise ValueError("작업자 대화는 다른 작업자를 부를 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
     if caller.turn_meta.get("by_agent"):
-        raise ValueError("다른 채팅이 맡긴 일을 처리하는 중에는 그 일을 또 다른 채팅에 넘길 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
+        raise ValueError("다른 대화가 맡긴 일을 처리하는 중에는 그 일을 또 다른 대화에 넘길 수 없습니다. 맡은 일은 직접 처리해 답하세요.")
     role = ROLE_BY_NAME.get(str(args.get("role", "")).strip())
     if role not in ("worker", "review"):
         raise ValueError("role은 \"내부 작업\" 또는 \"검토\"입니다")
     ko, limit = ROLE_KO[role], int((CFG.get("role_limits") or {}).get(role, 3))
     if caller.role_count.get(role, 0) >= limit:
-        raise ValueError(f"사람 질문 하나에 {ko} 채팅에 맡길 수 있는 횟수({limit}번)를 다 썼습니다. 지금까지 받은 결과로 답하세요.")
+        raise ValueError(f"사람 질문 하나에 {ko} 대화에 맡길 수 있는 횟수({limit}번)를 다 썼습니다. 지금까지 받은 결과로 답하세요.")
     request = str(args.get("request", "")).strip()
     if not request:
         raise ValueError("맡길 일(request)이 비어 있습니다")
@@ -3934,9 +3951,9 @@ def tool_ask_role(caller, args):
     child = next((c for c in CHATS.values() if c.parent == caller.id and c.role == role and c.agent_id == agent
                   and c.status not in ("closed", "exited")), None)
     if child and child.status == "auth":
-        raise ValueError(f"{child.title} 채팅이 로그인을 기다리고 있습니다. 사람에게 그 채팅에서 로그인해 달라고 하세요.")
+        raise ValueError(f"{child.title} 대화가 로그인을 기다리고 있습니다. 사람에게 그 대화에서 로그인해 달라고 하세요.")
     if child and child.status not in ("idle", "suspended", "background"):
-        raise ValueError(f"{child.title} 채팅이 앞서 맡긴 일을 아직 하고 있습니다. get_reply로 앞의 답을 먼저 받으세요.")
+        raise ValueError(f"{child.title} 대화가 앞서 맡긴 일을 아직 하고 있습니다. get_reply로 앞의 답을 먼저 받으세요.")
     if not child:
         child = open_chat(caller.project["id"], agent, role=role, parent=caller.id)
     mid = deliver_when_ready(caller, child, request, note, role=role, fresh=(role == "review"))
@@ -3949,7 +3966,7 @@ WORKLOG_LOCK = threading.Lock()
 
 
 def tool_add_worklog(caller, args):
-    """작업기록 파일에 한 줄을 덧붙인다. 여러 채팅이 동시에 남겨도 이 앱이 한 줄씩 차례로 쓴다."""
+    """작업기록 파일에 한 줄을 덧붙인다. 여러 대화가 동시에 남겨도 이 앱이 한 줄씩 차례로 쓴다."""
     if caller.project.get("kind") == "chats":   # 일반 대화는 작업기록을 남기지 않는다(과제로 옮기면 그 과제의 규칙을 따른다)
         return ("General chats do not keep a work log. It starts once the chat is moved into a project." if caller.project.get("lang") == "en"
                 else "일반 대화에서는 작업기록을 남기지 않습니다. 과제로 옮기면 그때부터 남깁니다.")
@@ -3983,13 +4000,13 @@ def wait_reply(mid, secs=None):
         secs = 40
     m["ev"].wait(secs)
     if m["status"] == "done":
-        return f"{m['to_title']} 채팅의 답:\n\n{m['reply']}"
+        return f"{m['to_title']} 대화의 답:\n\n{m['reply']}"
     if m["status"] == "error":
         raise ValueError(m["reply"])
     d = CHATS.get(m["to"])
     st = STATUS_KO.get(d.status, d.status) if d else "알 수 없음"
-    return (f"{m['to_title']} 채팅이 아직 답하지 않았습니다(지금 {st}). get_reply(message_id=\"{mid}\")로 이어서 기다리세요. "
-            "그동안 맡긴 일을 따로 하거나 받는 채팅이 고치는 파일을 열지 마세요. 답을 받은 뒤에 마지막 파일을 확인하세요.")
+    return (f"{m['to_title']} 대화가 아직 답하지 않았습니다(지금 {st}). get_reply(message_id=\"{mid}\")로 이어서 기다리세요. "
+            "그동안 맡긴 일을 따로 하거나 받는 대화가 고치는 파일을 열지 마세요. 답을 받은 뒤에 마지막 파일을 확인하세요.")
 
 
 def mcp_handle(chat, m):
@@ -4015,14 +4032,14 @@ def mcp_handle(chat, m):
                 text = tool_send(chat, args)
             elif name == "get_reply":
                 text = wait_reply(args.get("message_id", ""), args.get("wait_seconds"))
-            elif name == "ask_role":   # 작업자 채팅이 부르면 tool_ask_role이 까닭을 알려 거절한다
+            elif name == "ask_role":   # 작업자 대화가 부르면 tool_ask_role이 까닭을 알려 거절한다
                 text = tool_ask_role(chat, args)
             elif name == "add_worklog":
                 text = tool_add_worklog(chat, args)
             elif name == "chat_view_guide":
                 text = view_guide()
                 if chat is not None:
-                    chat.emit("view_guide", version=view_guide_version())   # 이 채팅의 에이전트가 받은 안내의 판
+                    chat.emit("view_guide", version=view_guide_version())   # 이 대화의 에이전트가 받은 안내의 판
             else:
                 return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"없는 도구: {name}"}}
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
@@ -4272,6 +4289,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             elif u.path == "/api/chat/restore":
                 self._json(restore_chat(b.get("project"), b.get("file")))
+            elif u.path == "/api/chat/purge":
+                self._json(purge_chat(b.get("project"), b.get("file")))
             elif u.path == "/api/install":
                 open_install_window()
                 self._json({"ok": True})
@@ -4371,7 +4390,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._json({"error": "없는 주소"}, 404)
         except KeyError:
-            self._json({"error": "채팅을 찾지 못했습니다"}, 400)
+            self._json({"error": "대화를 찾지 못했습니다"}, 400)
         except Exception as e:  # noqa: BLE001
             self._json({"error": str(e)}, 400)
 
@@ -4779,7 +4798,7 @@ def update_loop():
     while CFG.get("update_check", True):
         info = check_update(force=True)
         if info.get("newer"):
-            BUS.emit({"kind": "app_update", "info": info, "t": time.time()})   # 채팅의 "update" 이벤트와 겹치지 않는 이름
+            BUS.emit({"kind": "app_update", "info": info, "t": time.time()})   # 대화의 "update" 이벤트와 겹치지 않는 이름
         time.sleep(12 * 3600)
 
 

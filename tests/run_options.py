@@ -95,7 +95,7 @@ try:
     ready(a2["id"], n)
     o2 = opts(a2["id"], n)
     assert o2["model"] == "m-b" and o2["effort"] == "high" and o2["mode"] == "default", o2
-    print("새 Claude 채팅은 마지막 고른 값으로 시작:", o2)
+    print("새 Claude 대화는 마지막 고른 값으로 시작:", o2)
     d = call("/api/chat/open", {"project": p["id"], "agent": "local"})
     ready(d["id"])
     od = opts(d["id"])
@@ -113,7 +113,7 @@ try:
 
     events.clear()
     srv = start()
-    call("/api/chat/option", {"id": a["id"], "config": "effort", "value": "low"})   # 꺼진 채팅에서 고르기
+    call("/api/chat/option", {"id": a["id"], "config": "effort", "value": "low"})   # 꺼진 대화에서 고르기
     assert opts(a["id"])["effort"] == "low"
     n = len(events)
     call("/api/chat/prompt", {"id": a["id"], "text": "다시 켜기"})
@@ -125,14 +125,14 @@ try:
     ready(a2["id"], n)
     o2 = opts(a2["id"], n)
     assert o2["mode"] == "plan" and o2["model"] == "m-b" and o2["effort"] == "high", o2
-    print("다시 켠 채팅은 그 채팅에서 고른 값을 다시 적용(불러올 때 설정을 안 알려 주는 에이전트 포함):", o)
+    print("다시 켠 대화는 그 대화에서 고른 값을 다시 적용(불러올 때 설정을 안 알려 주는 에이전트 포함):", o)
     call("/api/chat/close", {"id": a2["id"]})
     past = call(f"/api/project/chats?id={p['id']}")
     hit = [x for x in past if x["id"] == a2["id"]]
     assert hit and hit[0]["turns"] == 1, past
     info = call("/api/chat/reopen", {"project": p["id"], "file": hit[0]["file"]})
     assert info["status"] == "suspended" and a2["id"] in [c["id"] for c in call("/api/state")["chats"]]
-    print("지난 채팅:", [(x["title"], x["first"]) for x in past], "→ 다시 열기 확인")
+    print("지난 대화:", [(x["title"], x["first"]) for x in past], "→ 다시 열기 확인")
     print("모든 시험 통과")
 finally:
     srv.terminate()

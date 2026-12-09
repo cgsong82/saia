@@ -1,4 +1,4 @@
-"""saia.py를 시험용 에이전트로 띄워 과제 만들기 → 채팅 → 허락 → 파일 쓰기 → 전달까지 확인한다."""
+"""saia.py를 시험용 에이전트로 띄워 과제 만들기 → 대화 → 허락 → 파일 쓰기 → 전달까지 확인한다."""
 import json
 import os
 import shutil
@@ -127,7 +127,7 @@ try:
     except urllib.error.HTTPError as e:
         print("비공개 과제의 외부 에이전트:", json.loads(e.read().decode())["error"])
     logs = list((folder / ".saia" / "chats").glob("*.jsonl"))
-    print("채팅 기록 파일:", len(logs))
+    print("대화 기록 파일:", len(logs))
     print("모든 시험 통과")
 finally:
     srv.terminate()

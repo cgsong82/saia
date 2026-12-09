@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """표준 입출력(stdio)으로 받은 MCP 요청을 http MCP 서버로 넘기는 다리.
 
-http 연결을 지원하지 않는 에이전트(예: Gemini)에게 게이트와 채팅 연결 도구를 붙일 때 SAIA가 띄운다.
+http 연결을 지원하지 않는 에이전트(예: Gemini)에게 게이트와 대화 연결 도구를 붙일 때 SAIA가 띄운다.
   python saia_bridge.py <MCP 주소>      (인증 머리글은 SAIA_BRIDGE_AUTH, 다른 머리글은 SAIA_BRIDGE_HEADERS(JSON)로 받는다)
   SAIA.exe --bridge <MCP 주소>         (SAIA.exe로 실행할 때)
 """

@@ -1,5 +1,5 @@
 """다시 시도·고쳐 보내기: 마지막 질문은 같은 세션에서 버린 답을 돌아보며 다시 하고, 앞쪽 질문은 새 세션에서 앞의 대화만 넘긴다.
-버린 대화에서 만든 파일은 알려 주고, 꺼진 채팅에서도 된다."""
+버린 대화에서 만든 파일은 알려 주고, 꺼진 대화에서도 된다."""
 import json
 import os
 import shutil
@@ -130,7 +130,7 @@ try:
     except RuntimeError as e:
         assert "그런 글이 없습니다" in str(e)
 
-    # 4) 꺼진 채팅(닫았다가 다시 연 채팅)에서 마지막 질문 다시 시도: 세션을 불러오지 못하는 에이전트면 지난 대화를 글로 넘긴다
+    # 4) 꺼진 대화(닫았다가 다시 연 대화)에서 마지막 질문 다시 시도: 세션을 불러오지 못하는 에이전트면 지난 대화를 글로 넘긴다
     call("/api/chat/prompt", {"id": c["id"], "text": "셋째 질문 다"})
     turn(c["id"], 8)
     call("/api/chat/close", {"id": c["id"]})
@@ -145,7 +145,7 @@ try:
     last = prompts(r["id"])[-1]
     assert last.startswith("[이전 대화]") and "첫 질문 가" in last and "셋째 질문 다" not in last, last
     assert last.count("셋째 질문 고침") == 1 and last.endswith("셋째 질문 고침") and "바로 앞의 답은 사람이 버렸다" in last, last
-    print("꺼진 채팅에서 마지막 질문 다시 시도: 지난 대화를 한 번만 넘기고(질문이 겹치지 않음) 다시 시도 안내를 붙임")
+    print("꺼진 대화에서 마지막 질문 다시 시도: 지난 대화를 한 번만 넘기고(질문이 겹치지 않음) 다시 시도 안내를 붙임")
 
     # 지난 대화를 글로 넘겨야 할 때 /로 시작하는 명령을 보내면, 명령은 그대로 보내고 지난 대화는 다음 질문에 붙인다
     call("/api/chat/close", {"id": r["id"]})
@@ -169,11 +169,11 @@ try:
                       {"kind": "update", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"답 {k} " + "나" * 2000}}}]
     ch.events.append({"kind": "user", "text": "맡긴 일", "meta": {"from": "Codex"}})
     t = ch.transcript()
-    assert len(t) <= 30100 and t.startswith("(이보다 앞의 대화는 길어서 뺐다)") and "\n\n사용자: 질문" in t and "Codex 채팅이 보낸 글: 맡긴 일" in t, t[:200]
+    assert len(t) <= 30100 and t.startswith("(이보다 앞의 대화는 길어서 뺐다)") and "\n\n사용자: 질문" in t and "Codex 대화가 보낸 글: 맡긴 일" in t, t[:200]
     ch.events.append({"kind": "update", "update": {"sessionUpdate": "usage_update", "used": 1, "size": 1000000}})
     t2 = ch.transcript()
     assert 150000 < len(t2) <= 200100 and "질문 0 " not in t2 and "질문 59 " in t2, len(t2)
-    print("넘기는 글: 문맥 크기를 모르면 3만 자, 100만 토큰이면", len(t2), "자, 오래된 글부터 통째로 덜고 다른 채팅의 글은 구분해 표시")
+    print("넘기는 글: 문맥 크기를 모르면 3만 자, 100만 토큰이면", len(t2), "자, 오래된 글부터 통째로 덜고 다른 대화의 글은 구분해 표시")
     print("모든 시험 통과")
 finally:
     srv.terminate()

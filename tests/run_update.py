@@ -60,7 +60,7 @@ try:
         except Exception:  # noqa: BLE001
             time.sleep(0.1)
     assert st["version"] == ver, st["version"]
-    # 켤 때 뒤에서 새 버전을 보고 화면에 알린다(채팅의 update 이벤트와 다른 이름)
+    # 켤 때 뒤에서 새 버전을 보고 화면에 알린다(대화의 update 이벤트와 다른 이름)
     got = []
 
     def listen():

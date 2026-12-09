@@ -111,6 +111,8 @@ body.resizing{cursor:col-resize;user-select:none}
 .mrows{display:flex;flex-direction:column;gap:2px;margin-top:4px}
 .mrow{display:grid;grid-template-columns:18px 104px 1fr auto;gap:8px;align-items:center;padding:7px 4px;border-top:1px solid var(--line);font-size:12.5px}
 .mrow:first-child{border-top:none}
+.mrow .purge{padding:3px 8px;color:var(--muted)}.mrow .purge:hover{color:var(--bad);border-color:currentColor}
+button.primary.danger{background:var(--bad);border-color:var(--bad);color:#fff}
 .mrow .nm{font-weight:600}.mrow .sub{color:var(--muted);font-size:12px;line-height:1.45}
 .mrow .sub b{font-weight:500;color:var(--text)}
 .mrow button{font-size:12px;padding:2px 8px}
@@ -197,7 +199,7 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .gstart h3{font-size:20px;font-weight:600;margin:0 0 16px;text-align:center}
 .gbox{border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:10px 12px 8px;box-shadow:0 1px 6px rgba(0,0,0,.04)}
 .gbox:focus-within{border-color:var(--accent)}
-.gbox textarea{border:0;padding:4px 2px;resize:none;min-height:64px;max-height:40vh;font-size:14px;background:transparent}.gbox textarea:focus{outline:none}
+.gbox textarea{border:0;padding:4px 2px;resize:none;min-height:64px;max-height:40vh;font-size:14px;background:transparent;overflow-y:hidden}.gbox textarea:focus{outline:none}
 .gbar{display:flex;align-items:center;gap:6px;margin-top:6px}.gbar select{width:auto;max-width:200px;font-size:12.5px;padding:3px 6px}.gbar .sp{flex:1}
 .gbar .gsend{width:34px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .ghint{font-size:12px;color:var(--muted);text-align:center;margin-top:10px}
@@ -226,7 +228,7 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .past .ritem{align-items:baseline}
 .past .pt{flex:none;color:var(--text)}.past .pf{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .past .m{flex:none}
-/* 채팅 */
+/* 대화 */
 .msgs{flex:1;overflow:auto;padding:16px 0}
 .col{max-width:860px;margin:0 auto;padding:0 20px}
 .uw{display:flex;flex-direction:column;align-items:flex-end;margin:14px 0}.uw .u{margin:0 0 0 auto}
@@ -274,7 +276,8 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .ouimsg .warn{font-size:12px;color:var(--wait)}
 .composer{padding:4px 0 12px;background:transparent}
 .composer .row{display:flex;gap:8px;align-items:flex-end}
-.composer textarea{resize:none;min-height:40px;max-height:200px;border-radius:12px;padding:9px 12px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+.composer textarea{resize:none;min-height:40px;max-height:200px;border-radius:12px;padding:9px 12px;box-shadow:0 1px 6px rgba(0,0,0,.06);overflow-y:hidden}
+textarea::-webkit-scrollbar{width:8px}textarea::-webkit-scrollbar-thumb{background:var(--line2);border:2px solid transparent;background-clip:padding-box}textarea::-webkit-scrollbar-thumb:hover{background-color:var(--scroll)}
 [data-theme=dark] .composer textarea{box-shadow:0 1px 6px rgba(0,0,0,.35)}
 .working{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;padding:0 0 6px}
 .working:empty{display:none}
@@ -424,7 +427,7 @@ function md(src){
 }
 
 /* ---------- 답 안의 화면(openui-lang 블록) ---------- */
-const OUI=new Map();   // 블록마다 코드와 다 받았는지, 높이를 둔다(채팅을 다시 그려도 창을 다시 만들지 않게)
+const OUI=new Map();   // 블록마다 코드와 다 받았는지, 높이를 둔다(대화를 다시 그려도 창을 다시 만들지 않게)
 function splitOui(src){   // 글을 마크다운 조각(문자열)과 화면 블록({code,closed})으로 나눈다. 다른 코드 블록 안은 건드리지 않는다
   const L=String(src||"").replace(/\r/g,"").split("\n"),out=[];let buf=[],code=null,other=false;
   for(const l of L){
@@ -531,7 +534,7 @@ function ouiArtTools(p,f,path){   // 오른쪽 판에 연 저장된 화면: 그 
 function ouiVal(v){if(Array.isArray(v))return v.map(ouiVal).join(" / ");
   if(v&&typeof v==="object")return Object.entries(v).filter(([,x])=>x!==false&&x!=null).map(([k,x])=>x===true?k:k+"="+ouiVal(x)).join(" / ");
   return String(v??"")}
-async function ouiSendText(cid,t){   // 화면의 단추나 양식이 보낸 글을 그 채팅의 다음 글로 보낸다. 에이전트가 일하는 중이면 입력 칸에만 넣는다
+async function ouiSendText(cid,t){   // 화면의 단추나 양식이 보낸 글을 그 대화의 다음 글로 보낸다. 에이전트가 일하는 중이면 입력 칸에만 넣는다
   const c=S.chats[cid];if(!c||!t)return;
   const busy=["working","waiting","starting","auth"].includes(c.status)||c.status==="exited";
   const ta=$("#view textarea"),here=curProject()&&S.tab[curProject().id]===cid;
@@ -601,12 +604,12 @@ function chatModel(c){
     else if(e.kind==="late_start") push({k:"sys",t:"답을 마친 뒤 에이전트가 작업을 이어서 하고 있습니다"});
     else if(e.kind==="status"&&e.status==="background") push({k:"sys",t:e.detail||"하위 에이전트가 작업하고 있습니다"});
     else if(e.kind==="status"&&e.status==="idle"&&e.detail) push({k:"sys",t:e.detail});
-    else if(e.kind==="relay_sent") push({k:"sys",t:`${e.to} 채팅에 일을 맡겼습니다`+(e.note?` · ${e.note}`:""),go:e.to_id});
-    else if(e.kind==="conflict") push({k:"sys",warn:true,t:`같은 파일을 ${e.other} 채팅도 고쳤습니다${e.by?` (이 채팅이 맡긴 ${e.by} 채팅과 겹침)`:""}: ${e.path}. 서로 덮어쓰지 않았는지 확인하세요`,go:e.other_id});
-    else if(e.kind==="opened"&&e.parent){const m=S.chats[e.parent];push({k:"sys",t:`${m?m.title:"메인"} 채팅이 연 ${S.roleNames[e.role]||"작업자"} 채팅입니다. 메인이 맡긴 일만 처리합니다`,go:e.parent})}
-    else if(e.kind==="relay_reply") push({k:"sys",t:`답을 ${e.to} 채팅에 보냈습니다`});
+    else if(e.kind==="relay_sent") push({k:"sys",t:`${e.to} 대화에 일을 맡겼습니다`+(e.note?` · ${e.note}`:""),go:e.to_id});
+    else if(e.kind==="conflict") push({k:"sys",warn:true,t:`같은 파일을 ${e.other} 대화도 고쳤습니다${e.by?` (이 대화가 맡긴 ${e.by} 대화와 겹침)`:""}: ${e.path}. 서로 덮어쓰지 않았는지 확인하세요`,go:e.other_id});
+    else if(e.kind==="opened"&&e.parent){const m=S.chats[e.parent];push({k:"sys",t:`${m?m.title:"메인"} 대화가 연 ${S.roleNames[e.role]||"작업자"} 대화입니다. 메인이 맡긴 일만 처리합니다`,go:e.parent})}
+    else if(e.kind==="relay_reply") push({k:"sys",t:`답을 ${e.to} 대화에 보냈습니다`});
     else if(e.kind==="ref_block") push({k:"sys",warn:true,t:`참고 폴더의 파일을 고치려는 요청을 거절했습니다: ${e.path}`});
-    else if(e.kind==="ref_touch") push({k:"sys",warn:true,t:`${e.by} 채팅이 참고 폴더의 파일을 고쳤습니다: ${e.path}. 원본이 바뀌지 않았는지 확인하세요`});
+    else if(e.kind==="ref_touch") push({k:"sys",warn:true,t:`${e.by} 대화가 참고 폴더의 파일을 고쳤습니다: ${e.path}. 원본이 바뀌지 않았는지 확인하세요`});
     else if(e.kind==="update"){
       const u=e.update||{},t=u.sessionUpdate,last=items[items.length-1];
       const txt=u.content&&u.content.type==="text"?u.content.text:"";
@@ -651,12 +654,12 @@ function checkRows(){   // 모델마다 고를 수 있는지(avail: 설치됨, �
     let ok=x.ok,avail=!!x.ok,need=x.ok?"":"설치 필요",state=x.ok?"설치됨":"설치 필요";
     if(k==="local"){const lc=c.local||{},nm=S.agents.local.note||"서버";ok=x.ok&&lc.ok;avail=!!x.ok&&lc.configured!==false;
       need=!x.ok?"설치 필요":lc.configured===false?"설정 필요":lc.ok?"":"연결 안 됨";state=!x.ok?"OpenCode 설치 필요":lc.ok?nm+" 연결됨":nm+": "+(lc.detail||"")}
-    else if(x.ok&&lg.signed_in===false){need="로그인 필요";state=lg.login?"설치됨 · 로그인 필요":lg.hint?`설치됨 · 로그인 필요(${lg.hint})`:"설치됨 · 로그인 필요(채팅을 열면 로그인 단추가 나옵니다)";}
+    else if(x.ok&&lg.signed_in===false){need="로그인 필요";state=lg.login?"설치됨 · 로그인 필요":lg.hint?`설치됨 · 로그인 필요(${lg.hint})`:"설치됨 · 로그인 필요(대화를 열면 로그인 단추가 나옵니다)";}
     return {k,ok,avail,ready:ok&&lg.signed_in!==false,need,state,lg,choices:x.choices||"",usage:x.usage||null}});
   return rows;
 }
 function rowOf(k){return checkRows().find(r=>r.k===k)}
-function availOf(k){const r=S.check&&rowOf(k);return r?r.avail:S.agents[k].use!==false}   // 새 채팅 창에서 고를 수 있는 모델
+function availOf(k){const r=S.check&&rowOf(k);return r?r.avail:S.agents[k].use!==false}   // 새 대화 창에서 고를 수 있는 모델
 function renderChips(){   // 연결된 모델 수를 보인다. 하나도 없을 때만 빨간 점
   const el=$("#btnModels");if(!el)return;const c=S.check;
   if(!c){el.innerHTML='<span class="dot busy"></span>모델 상태<span class="sum">확인 중…</span>';}
@@ -680,7 +683,7 @@ function fillModels(d){
   const sec=(k,name,note)=>`<div class="tsec fold" data-msec="${k}"><span class="car">${S.modelSec[k]?"▾":"▸"}</span><span><b>${name}</b> ${note}</span></div>`;
   const row=r=>`<div class="mrow"><span class="dot ${r.ready?"ok":r.avail?"wait":"none"}"></span>
       <span class="nm">${esc(S.agents[r.k].name)}</span>
-      <span class="sub"><b>${esc(r.state)}</b><br>${esc(r.lg.how||"")}${r.ready&&r.choices?`<br>새 채팅 설정: ${esc(r.choices)}`:""}</span>
+      <span class="sub"><b>${esc(r.state)}</b><br>${esc(r.lg.how||"")}${r.ready&&r.choices?`<br>새 대화 설정: ${esc(r.choices)}`:""}</span>
       <span class="btns">${!r.avail&&r.need==="설치 필요"&&r.k!=="gemini"?`<button class="ghost" data-install>설치</button>`:""}${r.k==="local"?`<button class="ghost" data-lset>설정</button>`:""}${r.lg.logout&&r.lg.signed_in?`<button class="ghost" data-logout="${r.k}">로그아웃</button>`:r.lg.login&&r.lg.signed_in===false?`<button class="ghost" data-login="${r.k}">로그인</button>`:""}</span>
       ${usageHtml(r.usage)?`<span></span><span></span><div class="usage">${usageHtml(r.usage)}</div>`:""}</div>`;
   box.innerHTML=`<div class="mtop">${esc((c.time||"").slice(11,16))}에 확인함<button class="ghost" id="mre">다시 확인</button></div>
@@ -697,14 +700,14 @@ function fillModels(d){
   box.querySelectorAll("[data-login]").forEach(b=>b.onclick=async()=>{const nm=S.agents[b.dataset.login].name;
     try{await api("/api/agent/login",{agent:b.dataset.login});toast(`새 창에서 ${nm} 로그인을 마친 뒤 "다시 확인"을 누르십시오`)}catch(e){toast(e.message)}});
   box.querySelectorAll("[data-logout]").forEach(b=>b.onclick=async()=>{const k=b.dataset.logout,nm=S.agents[k].name;
-    if(!confirm(T(`${nm}에서 로그아웃할까요? 열려 있는 ${nm} 채팅은 꺼지고, 다음에 글을 보내면 다시 로그인을 묻습니다.`)))return;
+    if(!confirm(T(`${nm}에서 로그아웃할까요? 열려 있는 ${nm} 대화는 꺼지고, 다음에 글을 보내면 다시 로그인을 묻습니다.`)))return;
     try{await api("/api/agent/logout",{agent:k});toast(nm+"에서 로그아웃했습니다");runCheck()}catch(e){toast(e.message)}});
 }
 /* ---------- 내 도구 ---------- */
 async function loadTools(){try{S.tools=await api("/api/tools")}catch(e){S.tools=null}
   const el=$("#toolSum");if(el)el.textContent=S.tools?(S.tools.mine.length?S.tools.mine.length+"개 설치":"설치한 도구 없음"):"";
   const d=$("#tdlg");if(d)fillTools(d);
-  const p=curProject();if(p&&S.tab[p.id]==="home"&&$("#view .newchat"))renderHome(p)}   // 도구를 바꾸면 새 채팅 창의 ⚠ 표시도 바로 고친다
+  const p=curProject();if(p&&S.tab[p.id]==="home"&&$("#view .newchat"))renderHome(p)}   // 도구를 바꾸면 새 대화 창의 ⚠ 표시도 바로 고친다
 function agBtns(t,ags,sel,label){return `<div class="ags"><span class="lb">${label}</span>${ags.map(a=>`<label title="${esc(a.shared?"__APP__ 밖 Antigravity와 함께 쓰는 스킬 폴더에 설치됩니다":"__APP__ 전용 스킬 폴더에 설치됩니다")}"><input type="checkbox" data-ag="${a.id}" ${t?`data-tool="${esc(t)}"`:""} ${sel.includes(a.id)?"checked":""}>${esc(a.name)}${a.shared?'<span class="note">(Antigravity와 함께 씀)</span>':""}</label>`).join("")}</div>`}
 function mcpBtns(t,ags,sel,label){return `<div class="ags"><span class="lb">${label}</span>${ags.map(a=>`<label><input type="checkbox" data-mag="${a.id}" ${t?`data-tool="${esc(t)}"`:""} ${sel.includes(a.id)?"checked":""}>${esc(a.name)}</label>`).join("")}</div>`}
 function mcpCheck(c){if(!c||c.ok===undefined)return"";return c.ok?`<div class="ok">✓ <span>${esc(c.detail)}</span></div>`:c.ok===false?`<div class="warn">⚠ <span>${esc(c.detail)}</span></div>`:`<div class="ds">${esc(c.detail)}</div>`}   // 번역은 글 마디별로 하므로 표시와 글을 나눈다
@@ -720,7 +723,7 @@ function fillTools(d){
       ${agBtns(t.name,TL.agents,t.agents.filter(a=>!t.missing.includes(a)),"설치된 곳")}
       ${t.missing.length?`<div class="warn">${t.missing.map(a=>esc((TL.agents.find(x=>x.id===a)||{}).name||a)).join(", ")}의 스킬 폴더에서 사라졌습니다. 체크하면 다시 설치합니다</div>`:""}</div>
       <button class="ghost" data-rm="${esc(t.name)}">제거</button></div>`;
-  box.innerHTML=`${sec("common","공용 도구",TL.common.length,"모든 채팅에 자동으로 붙습니다")}
+  box.innerHTML=`${sec("common","공용 도구",TL.common.length,"모든 대화에 자동으로 붙습니다")}
     ${S.toolSec.common?`<div class="chips2">${TL.common.map(c=>`<span>${esc(c.name)}</span>`).join("")}</div>`:""}
     ${sec("mine","내 도구",TL.mine.length,"체크를 바꾸면 바로 설치하거나 제거합니다")}
     ${!S.toolSec.mine?"":TL.mine.length?TL.mine.map(row).join(""):'<div class="hint">아직 설치한 도구가 없습니다.</div>'}
@@ -732,7 +735,7 @@ function fillTools(d){
       <textarea id="mtext" rows="3" placeholder="MCP 주소(https://…), 실행 명령(예: uvx korean-stat-mcp), 또는 안내서의 설정 JSON을 붙여 넣으세요"></textarea>
       <textarea id="mextra" rows="2" placeholder="추가 설정(필요할 때만, 한 줄에 하나): 환경 변수는 KOSIS_API_KEY=키, 머리글은 Authorization: Bearer 키"></textarea>
       <div class="pick"><button class="primary" id="madd">추가하고 연결 확인</button></div></div>
-    <div class="hint">설치한 도구는 새로 여는 채팅부터 쓸 수 있습니다. 열려 있는 채팅은 닫았다가 다시 열면 됩니다. MCP 서버에 넣은 키는 이 PC의 __APP__ 폴더에만 저장합니다.</div>`;
+    <div class="hint">설치한 도구는 새로 여는 대화부터 쓸 수 있습니다. 열려 있는 대화는 닫았다가 다시 열면 됩니다. MCP 서버에 넣은 키는 이 PC의 __APP__ 폴더에만 저장합니다.</div>`;
   ["tpath","mname","mtext","mextra"].forEach(k=>{const x=box.querySelector("#"+k);if(x)x.value=keep[k]});
   box.querySelectorAll("[data-tsec]").forEach(h=>h.onclick=()=>{const k=h.dataset.tsec;S.toolSec[k]=!S.toolSec[k];fillTools(d)});
   box.querySelectorAll(".tadd [data-ag]").forEach(b=>b.onchange=()=>{const id=b.dataset.ag;d._pick=b.checked?pick.concat(id):pick.filter(x=>x!==id);fillTools(d)});
@@ -792,17 +795,17 @@ function dlgUpdate(){
     if(u.mode!=="installer"){if(u.page)window.open(u.page,"_blank");return}
     b.disabled=true;b.textContent="내려받는 중…";
     try{const r=await api("/api/update/apply",{});if(r.open){window.open(r.open,"_blank");return}
-      d.querySelector("#ubody").innerHTML=`<div class="hint">${esc(r.detail||"")}</div><div class="hint">이 창은 곧 닫힙니다. 열려 있던 채팅은 다시 열면 이어집니다.</div>`;
+      d.querySelector("#ubody").innerHTML=`<div class="hint">${esc(r.detail||"")}</div><div class="hint">이 창은 곧 닫힙니다. 열려 있던 대화는 다시 열면 이어집니다.</div>`;
       d.querySelector("#uchk").hidden=true;b.hidden=true}catch(err){toast(err.message);b.disabled=false;b.textContent=`${u.latest}로 업데이트`}};
 }
 function dlgModels(){
   const d=dialog(`<h4>모델 상태</h4><div id="mbody"></div><div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
-  d.id="mdlg";d.querySelector(".dlg").classList.add("wide");runCheck();   // 열 때마다 새로 확인한다(새 채팅 설정도 이때 다시 읽음)
+  d.id="mdlg";d.querySelector(".dlg").classList.add("wide");runCheck();   // 열 때마다 새로 확인한다(새 대화 설정도 이때 다시 읽음)
 }
 function chatName(c){const u=(c.events||[]).find(e=>e.kind==="user");if(!u)return c.name||"";
   return String(u.text||"").replace(/^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?/,"").trim().split("\n")[0].slice(0,60)}
 function markOf(agent){const a=S.agents[agent]||{};return `<span class="mark ${esc(agent)}" title="${esc(a.name||agent)}">${esc(a.mark||"?")}</span>`}
-function isKid(x){return !!x&&(x.role==="worker"||x.role==="review")}   // 메인이 연 작업자 채팅
+function isKid(x){return !!x&&(x.role==="worker"||x.role==="review")}   // 메인이 연 작업자 대화
 function loadOrder(){try{S.torder=JSON.parse(localStorage.getItem("__LSP__-taborder")||"{}")}catch(e){S.torder={}}}
 function saveOrder(){try{localStorage.setItem("__LSP__-taborder",JSON.stringify(S.torder))}catch(e){}}
 function tabList(p,tab){   // 메인 탭은 사람이 옮긴 순서대로, 작업자 탭은 지금 보는 메인 바로 뒤에 작게
@@ -818,26 +821,26 @@ function tabList(p,tab){   // 메인 탭은 사람이 옮긴 순서대로, 작�
 }
 function goChat(id){const c=S.chats[id];if(!c)return;S.cur=c.project;S.shown[id]=true;S.tab[c.project]=id;render()}
 function sideChats(p){
-  const live=projChats(p.id).map(c=>({live:true,id:c.id,agent:c.agent,role:c.role||"main",parent:c.parent||"",name:(c.custom_title&&c.title)||chatName(c)||"새 채팅",t:(c.events.length?c.events[c.events.length-1].t:0)||c.t||0,status:c.status}));
+  const live=projChats(p.id).map(c=>({live:true,id:c.id,agent:c.agent,role:c.role||"main",parent:c.parent||"",name:(c.custom_title&&c.title)||chatName(c)||"새 대화",t:(c.events.length?c.events[c.events.length-1].t:0)||c.t||0,status:c.status}));
   const ids=new Set(live.map(x=>x.id));
-  const past=(S.past[p.id]||[]).filter(x=>!ids.has(x.id)).map(x=>({live:false,id:x.id,file:x.file,agent:x.agent,role:x.role||"main",parent:x.parent||"",name:x.custom_title||x.first||"이름 없는 채팅",t:x.t,blocked:x.blocked}));
+  const past=(S.past[p.id]||[]).filter(x=>!ids.has(x.id)).map(x=>({live:false,id:x.id,file:x.file,agent:x.agent,role:x.role||"main",parent:x.parent||"",name:x.custom_title||x.first||"이름 없는 대화",t:x.t,blocked:x.blocked}));
   const all=live.concat(past),byId={},kids={},tops=[];all.forEach(x=>byId[x.id]=x);
   for(const x of all){if(isKid(x)&&byId[x.parent])(kids[x.parent]=kids[x.parent]||[]).push(x);else tops.push(x)}
   const latest=x=>Math.max(x.t||0,...(kids[x.id]||[]).map(k=>k.t||0));   // 작업자가 일하면 메인도 위로 올라온다
   tops.sort((a,b)=>latest(b)-latest(a));
-  const out=[];for(const x of tops){const ks=kids[x.id]||[];out.push(Object.assign(x,{nk:ks.length}));   // 맡긴 채팅은 평소엔 개수만, 누르면 펼친다
+  const out=[];for(const x of tops){const ks=kids[x.id]||[];out.push(Object.assign(x,{nk:ks.length}));   // 맡긴 대화는 평소엔 개수만, 누르면 펼친다
     if(S.kidsOpen[x.id])ks.sort((a,b)=>a.role===b.role?a.t-b.t:(a.role==="worker"?-1:1)).forEach(k=>out.push(Object.assign(k,{kid:true})))}
   return out;
 }
 function sideFold(){try{return JSON.parse(localStorage.getItem("__LSP__-sfold")||"{}")}catch(e){return {}}}
-function recentList(){   // 모든 과제의 메인 채팅, 최근 것부터. 서버가 준 목록에 지금 열려 있는 채팅의 상태와 시각을 겹친다
+function recentList(){   // 모든 과제의 메인 대화, 최근 것부터. 서버가 준 목록에 지금 열려 있는 대화의 상태와 시각을 겹친다
   const byId={};
-  for(const x of S.recent||[])byId[x.id]=Object.assign({},x,{name:x.custom_title||x.first||"이름 없는 채팅",live:false});
+  for(const x of S.recent||[])byId[x.id]=Object.assign({},x,{name:x.custom_title||x.first||"이름 없는 대화",live:false});
   for(const c of Object.values(S.chats)){
     if(isKid(c)||c.status==="closed"||!(c.events||[]).some(e=>e.kind==="user"))continue;
     const p=S.projects.find(x=>x.id===c.project);if(!p||p.kind!=="chats")continue;
     byId[c.id]=Object.assign(byId[c.id]||{},{id:c.id,project:c.project,project_name:p.name,agent:c.agent,live:true,status:c.status,
-      name:(c.custom_title&&c.title)||chatName(c)||"새 채팅",t:(c.events.length?c.events[c.events.length-1].t:0)||c.t||0})}
+      name:(c.custom_title&&c.title)||chatName(c)||"새 대화",t:(c.events.length?c.events[c.events.length-1].t:0)||c.t||0})}
   return Object.values(byId).filter(x=>S.projects.some(p=>p.id===x.project&&p.kind==="chats")).sort((a,b)=>(b.t||0)-(a.t||0));
 }
 function renderRecent(){
@@ -856,7 +859,7 @@ function renderRecent(){
   const m=el.querySelector("[data-rmore]");if(m)m.onclick=()=>{S.recentAll=true;renderRecent()};
   const t=el.querySelector("[data-rtrash]");if(t)t.onclick=()=>dlgTrash(home);
 }
-function openRecent(x){   // 최근 대화나 검색 결과에서 고른 채팅을 연다. 열려 있으면 그 탭으로, 닫혀 있으면 이전 대화를 이어서 연다
+function openRecent(x){   // 최근 대화나 검색 결과에서 고른 대화를 연다. 열려 있으면 그 탭으로, 닫혀 있으면 이전 대화를 이어서 연다
   if(!x)return;const p=S.projects.find(y=>y.id===x.project);if(!p)return;
   if(S.chats[x.id]&&S.chats[x.id].status!=="closed"){goChat(x.id);return}
   if(x.blocked){toast(`'${gradeName("비공개")}' 과제에서는 이 에이전트로 열 수 없습니다`);return}
@@ -883,7 +886,7 @@ async function newChat(startup){   // 과제 밖의 일반 대화: 대화 공간
 }
 function dlgSearch(){
   if(document.querySelector(".dlg .sres"))return;
-  const d=dialog(`<h4>대화 검색</h4><input id="sq" placeholder="모든 과제의 채팅 제목과 질문, 답에서 찾습니다" autocomplete="off">
+  const d=dialog(`<h4>대화 검색</h4><input id="sq" placeholder="모든 과제의 대화 제목과 질문, 답에서 찾습니다" autocomplete="off">
     <div class="sres" id="sres"><div class="hint" style="padding:6px 10px">낱말을 여럿 쓰면 모두 들어 있는 대화를 찾습니다.</div></div>
     <div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
   d.querySelector(".dlg").classList.add("wide");
@@ -896,7 +899,7 @@ function dlgSearch(){
     try{rows=await api("/api/chats/search?q="+encodeURIComponent(text))}catch(e){rows=[];box.innerHTML=`<div class="hint" style="padding:6px 10px">${esc(e.message)}</div>`;return}
     if(my!==seq)return;
     const words=text.split(/\s+/);
-    box.innerHTML=rows.length?rows.map((x,i)=>`<div class="r ${i?"":"on"}" data-i="${i}">${markOf(x.agent)}<span class="nm">${mark(x.custom_title||x.first||"이름 없는 채팅",words)}</span><span class="wh">${esc(x.project_name)} · ${esc(x.last)}</span>
+    box.innerHTML=rows.length?rows.map((x,i)=>`<div class="r ${i?"":"on"}" data-i="${i}">${markOf(x.agent)}<span class="nm">${mark(x.custom_title||x.first||"이름 없는 대화",words)}</span><span class="wh">${esc(x.project_name)} · ${esc(x.last)}</span>
       ${x.snippet?`<span class="sn"><span>${x.who==="u"?"질문:":"답:"}</span> ${mark(x.snippet,words)}</span>`:""}</div>`).join("")
       :'<div class="hint" style="padding:6px 10px">찾은 대화가 없습니다</div>';
     box.querySelectorAll("[data-i]").forEach(r=>r.onclick=()=>go(rows[+r.dataset.i]));
@@ -914,8 +917,8 @@ function renderSide(){
     if(ex){const list=sideChats(p),n=S.showAll[p.id]?list.length:12;
       h+=`<div class="clist" data-pid="${p.id}">${list.slice(0,n).map(x=>{const st=x.live?(STATUS[x.status]||["",""]):null;
         return `<div class="citem ${x.live?"live":""} ${x.kid?"kid":""} ${x.live&&x.id===tab?"on":""}" ${x.live?`data-chat="${x.id}"`:`data-file="${esc(x.file)}"`} title="${esc(x.name)}${x.blocked?` · '${esc(gradeName("비공개"))}' 과제에서는 열 수 없음`:""}" style="${x.blocked?"opacity:.45":""}">
-          ${markOf(x.agent)}${x.kid?`<span class="rl">${esc(S.roleNames[x.role]||"작업자")}</span>`:""}<span class="ct">${esc(x.name)}</span>${x.nk?`<span class="kc" data-kids="${x.id}" title="맡긴 채팅 ${x.nk}개 ${S.kidsOpen[x.id]?"접기":"펴기"}">+${x.nk}</span>`:""}${st&&st[0]?`<span class="dot ${st[0]}" title="${st[1]}"></span>`:""}<span class="del" data-delc="${x.id}" data-pid="${p.id}" title="채팅 지우기(지운 채팅에서 되살릴 수 있습니다)">✕</span></div>`}).join("")||'<div class="cmore" style="cursor:default">아직 채팅이 없습니다</div>'}
-        ${list.length>n?`<div class="cmore" data-more="${p.id}">${list.length-n}개 더 보기</div>`:""}${(S.trash[p.id]||[]).length?`<div class="cmore" data-trash="${p.id}">지운 채팅 ${S.trash[p.id].length}개</div>`:""}</div>`}
+          ${markOf(x.agent)}${x.kid?`<span class="rl">${esc(S.roleNames[x.role]||"작업자")}</span>`:""}<span class="ct">${esc(x.name)}</span>${x.nk?`<span class="kc" data-kids="${x.id}" title="맡긴 대화 ${x.nk}개 ${S.kidsOpen[x.id]?"접기":"펴기"}">+${x.nk}</span>`:""}${st&&st[0]?`<span class="dot ${st[0]}" title="${st[1]}"></span>`:""}<span class="del" data-delc="${x.id}" data-pid="${p.id}" title="대화 지우기(지운 대화에서 되살릴 수 있습니다)">✕</span></div>`}).join("")||'<div class="cmore" style="cursor:default">아직 대화가 없습니다</div>'}
+        ${list.length>n?`<div class="cmore" data-more="${p.id}">${list.length-n}개 더 보기</div>`:""}${(S.trash[p.id]||[]).length?`<div class="cmore" data-trash="${p.id}">지운 대화 ${S.trash[p.id].length}개</div>`:""}</div>`}
     return h}).join("")
     :'<div class="muted" style="padding:4px 8px 4px 33px;font-size:12px">아직 과제가 없습니다</div>';
   document.querySelectorAll(".pitem").forEach(d=>d.onclick=ev=>{const id=d.dataset.id;
@@ -935,19 +938,21 @@ function renderSide(){
   renderRecent();
 }
 function saveOpen(){try{localStorage.setItem("__LSP__-open",JSON.stringify(S.open))}catch(e){}}
-function dlgDeleteChat(p,id){const c=S.chats[id],x=(S.past[p.id]||[]).find(y=>y.id===id)||(S.recent||[]).find(y=>y.id===id),name=(c&&chatName(c))||(x&&(x.custom_title||x.first))||"이 채팅";
+function fitTa(ta,max){ta.style.height="auto";const need=ta.scrollHeight+(ta.offsetHeight-ta.clientHeight);
+  ta.style.height=Math.min(need,max)+"px";ta.style.overflowY=need>max?"auto":"hidden"}
+function dlgDeleteChat(p,id){const c=S.chats[id],x=(S.past[p.id]||[]).find(y=>y.id===id)||(S.recent||[]).find(y=>y.id===id),name=(c&&chatName(c))||(x&&(x.custom_title||x.first))||"이 대화";
   const gen=p.kind==="chats";
   dialog(gen?`<h4>대화 지우기</h4><div style="font-size:13px">「${esc(name)}」 대화를 목록에서 지웁니다.</div>
     <div class="hint">기록은 지우지 않고 "지운 대화"로 옮겨 둡니다. 최근 대화 아래의 "지운 대화"에서 언제든 되살릴 수 있습니다. 열려 있으면 에이전트도 끕니다.</div>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>지우기</button></div>`
-   :`<h4>채팅 지우기</h4><div style="font-size:13px">「${esc(name)}」 채팅을 목록에서 지웁니다.</div>
-    <div class="hint">기록은 지우지 않고 "지운 채팅"으로 옮겨 둡니다. 과제 목록 아래의 "지운 채팅"에서 언제든 되살릴 수 있습니다. 열려 있으면 에이전트도 끕니다.</div>
+   :`<h4>대화 지우기</h4><div style="font-size:13px">「${esc(name)}」 대화를 목록에서 지웁니다.</div>
+    <div class="hint">기록은 지우지 않고 "지운 대화"으로 옮겨 둡니다. 과제 목록 아래의 "지운 대화"에서 언제든 되살릴 수 있습니다. 열려 있으면 에이전트도 끕니다.</div>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>지우기</button></div>`,
     async()=>{await api("/api/chat/delete",{project:p.id,id});if(S.chats[id])S.chats[id].status="closed";
       if(S.tab[p.id]===id)S.tab[p.id]=gen?"home":null;if(gen)S.recent=(S.recent||[]).filter(y=>y.id!==id);render();loadPast(p.id);if(gen)loadRecent()})}
 function dlgRemoveProject(p){
   dialog(`<h4>과제를 목록에서 제거</h4><div style="font-size:13px">「${esc(p.name)}」 과제를 __APP__ 목록에서 제거합니다.</div>
-    <div class="hint">과제 폴더와 그 안의 파일, 채팅 기록은 그대로 둡니다. 다시 쓰려면 "＋ 새 과제"에서 "이미 있는 폴더 쓰기"로 넣으면 됩니다. 열려 있는 채팅은 끕니다.</div>
+    <div class="hint">과제 폴더와 그 안의 파일, 대화 기록은 그대로 둡니다. 다시 쓰려면 "＋ 새 과제"에서 "이미 있는 폴더 쓰기"로 넣으면 됩니다. 열려 있는 대화는 끕니다.</div>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>제거</button></div>`,
     async()=>{await api("/api/project/remove",{id:p.id});await loadState();if(S.cur===p.id)S.cur=firstProject();render()})}
 async function loadPast(pid){if(!pid)return;scheduleRecent();try{S.past[pid]=await api("/api/project/chats?id="+pid)}catch(e){S.past[pid]=[]}
@@ -955,12 +960,18 @@ async function loadPast(pid){if(!pid)return;scheduleRecent();try{S.past[pid]=awa
 function dlgTrash(p){
   const list=S.trash[p.id]||[];
   const d=dialog((p.kind==="chats"?`<h4>지운 대화</h4><div class="hint" style="margin:0 0 8px">되살리면 최근 대화로 돌아오고, 누르면 이전 대화를 이어서 엽니다.</div>`
-    :`<h4>지운 채팅</h4><div class="hint" style="margin:0 0 8px">되살리면 과제 아래 목록으로 돌아오고, 누르면 이전 대화를 이어서 엽니다.</div>`)+`
-    <div class="mrows">${list.map(x=>`<div class="mrow" style="grid-template-columns:18px 1fr auto auto">${markOf(x.agent)}<span class="sub" style="color:var(--text)">${esc(x.first)}<br><span class="muted">${esc(x.last)} · 질문 ${x.turns}개</span></span><span></span><button class="ghost" data-restore="${esc(x.file)}">되살리기</button></div>`).join("")}</div>
+    :`<h4>지운 대화</h4><div class="hint" style="margin:0 0 8px">되살리면 과제 아래 목록으로 돌아오고, 누르면 이전 대화를 이어서 엽니다.</div>`)+`
+    <div class="mrows">${list.map(x=>`<div class="mrow" style="grid-template-columns:18px 1fr auto auto">${markOf(x.agent)}<span class="sub" style="color:var(--text)">${esc(x.first)}<br><span class="muted">${esc(x.last)} · 질문 ${x.turns}개</span></span><button class="ghost" data-restore="${esc(x.file)}">되살리기</button><button class="ghost purge" data-purge="${esc(x.file)}" title="완전히 지우기(되살릴 수 없습니다)">✕</button></div>`).join("")}</div>
     <div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
   d.querySelector(".dlg").classList.add("wide");
   d.querySelectorAll("[data-restore]").forEach(b=>b.onclick=async()=>{try{await api("/api/chat/restore",{project:p.id,file:b.dataset.restore});toast("되살렸습니다");
     b.closest(".mrow").remove();await loadPast(p.id);if(!(S.trash[p.id]||[]).length)d.remove()}catch(e){toast(e.message)}});
+  d.querySelectorAll("[data-purge]").forEach(b=>b.onclick=()=>{const x=list.find(y=>y.file===b.dataset.purge)||{};
+    dialog(`<h4>완전히 지우기</h4><div style="font-size:13px">「${esc(x.first||"")}」 대화의 기록을 완전히 지웁니다. 지운 뒤에는 되살릴 수 없습니다.</div>
+      <div class="hint">이 대화에서 만든 결과 파일과 붙인 파일은 폴더에 그대로 남습니다.</div>
+      <div class="foot"><button data-cancel>취소</button><button class="primary danger" data-ok>완전히 지우기</button></div>`,
+      async()=>{await api("/api/chat/purge",{project:p.id,file:b.dataset.purge});toast("완전히 지웠습니다");
+        b.closest(".mrow").remove();await loadPast(p.id);if(p.kind==="chats")loadRecent();if(!(S.trash[p.id]||[]).length)d.remove()})});
 }
 function render(){renderSide();renderMain()}
 function renderGeneral(p){   // 일반 대화(대화 공간): 탭 줄과 작업 현황 없이 대화 하나만 크게
@@ -990,7 +1001,7 @@ function renderStart(p){   // 일반 대화의 시작 화면: 입력 칸과 모�
       return `<option value="${k}" ${d.roles.main===k?"selected":""}>${esc(a.name)}${need?` (${need})`:""}</option>`}).join("")}</select>${modelSel()}
       <span class="sp"></span><button class="primary gsend" id="gsend" title="보내기 (Enter)">↵</button></div></div>
     <div class="ghint">과제 없이 바로 묻는 대화입니다. 왼쪽 '최근 대화'에 남고, 필요하면 과제로 옮길 수 있습니다.</div></div>`;
-  const q=$("#gq");q.value=keep;q.oninput=()=>{S.gdraft=q.value};
+  const q=$("#gq");q.value=keep;q.oninput=()=>{S.gdraft=q.value;fitTa(q,Math.round(innerHeight*.4))};if(keep)requestAnimationFrame(()=>fitTa(q,Math.round(innerHeight*.4)));
   q.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("#gsend").click()}};
   $("#gagent").onchange=e=>{d.roles.main=e.target.value;d.opts.main={};renderStart(p);$("#gq").focus()};
   if($("#gmodel"))$("#gmodel").onchange=e=>{d.opts.main[e.target.dataset.oid]=e.target.value};
@@ -1022,24 +1033,24 @@ function renderMain(){
   if(p&&p.kind==="chats"){renderGeneral(p);return}
   if(!p&&S.booting){m.innerHTML="";return}   // 켜는 중: 새 대화 화면이 곧 열린다
   if(!p){m.innerHTML=`<div class="view"><div class="empty"><div style="font-size:15px;color:var(--text);margin-bottom:6px">과제를 고르거나 새로 만드세요</div>
-    과제 하나가 작업 공간 하나입니다. 과제 폴더 안에서 여러 에이전트와 채팅하고, 채팅 사이에 글을 넘길 수 있습니다.
+    과제 하나가 작업 공간 하나입니다. 과제 폴더 안에서 여러 에이전트와 대화하고, 대화 사이에 글을 넘길 수 있습니다.
     <div style="margin-top:16px"><button class="primary" onclick="dlgNew()">새 과제</button></div></div></div>`;return}
   let tab=S.tab[p.id];const chats=projChats(p.id);if(!tab||tab==="logs"||(tab!=="home"&&!chats.find(c=>c.id===tab)))tab=((chats.find(c=>!isKid(c))||chats[0])||{}).id||"home";
   S.tab[p.id]=tab;if(!S.torder)loadOrder();const TL=tabList(p,tab);
   m.innerHTML=`<div class="pbar"><span class="title">${esc(p.name)}</span>${p.grade==="비공개"?secretBadge():""}
       <span class="fold" id="ppath" title="폴더 열기: ${esc(p.path)}">${IC.folder}</span></div>
     <div class="tabs">${TL.out.map(x=>{const c=x.c,st=STATUS[c.status]||["",""];
-      if(x.sub)return `<div class="tab sub ${tab===c.id?"on":""}" data-tab="${c.id}" title="${esc(c.title)}(메인이 맡긴 채팅)"><span class="dot ${st[0]}" title="${st[1]}"></span><span class="rl">${esc(S.roleNames[c.role]||"작업자")}</span>${esc((S.agents[c.agent]||{}).name||c.title)}<span class="x" data-hide="${c.id}" title="탭 닫기(채팅은 그대로 둡니다)">✕</span></div>`;
+      if(x.sub)return `<div class="tab sub ${tab===c.id?"on":""}" data-tab="${c.id}" title="${esc(c.title)}(메인이 맡긴 대화)"><span class="dot ${st[0]}" title="${st[1]}"></span><span class="rl">${esc(S.roleNames[c.role]||"작업자")}</span>${esc((S.agents[c.agent]||{}).name||c.title)}<span class="x" data-hide="${c.id}" title="탭 닫기(대화는 그대로 둡니다)">✕</span></div>`;
       return `<div class="tab ${tab===c.id?"on":""} ${x.fam?"fam":""}" data-tab="${c.id}" data-main="${c.id}" draggable="true" title="끌어서 순서를 바꿀 수 있습니다">
-        <span class="dot ${st[0]}" title="${st[1]}"></span><span class="tn" title="두 번 누르면 제목을 바꿉니다">${esc(c.title)}</span>${x.nk?`<span class="kc" data-kc="${c.id}" title="맡긴 채팅 ${x.nk}개 ${x.hidden?"펴기":"접기"}">${x.hidden?"+"+x.hidden:"−"}</span>`:""}<span class="x" data-close="${c.id}" title="채팅 닫기(왼쪽 목록에서 다시 열 수 있습니다. 맡긴 채팅도 함께 닫힙니다)">✕</span></div>`}).join("")}
-      <div class="tab ${tab==="home"?"on":""}" data-tab="home" title="새 채팅">＋ 채팅</div>
-      <div class="sp"></div><div class="tab ${S.art[p.id]?"on":""}" data-arttoggle="1" title="지금 채팅의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</div></div>
+        <span class="dot ${st[0]}" title="${st[1]}"></span><span class="tn" title="두 번 누르면 제목을 바꿉니다">${esc(c.title)}</span>${x.nk?`<span class="kc" data-kc="${c.id}" title="맡긴 대화 ${x.nk}개 ${x.hidden?"펴기":"접기"}">${x.hidden?"+"+x.hidden:"−"}</span>`:""}<span class="x" data-close="${c.id}" title="대화 닫기(왼쪽 목록에서 다시 열 수 있습니다. 맡긴 대화도 함께 닫힙니다)">✕</span></div>`}).join("")}
+      <div class="tab ${tab==="home"?"on":""}" data-tab="home" title="새 대화">＋ 대화</div>
+      <div class="sp"></div><div class="tab ${S.art[p.id]?"on":""}" data-arttoggle="1" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</div></div>
     <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
   $("#ppath").onclick=()=>api("/api/open-folder",{id:p.id}).catch(()=>{});
   document.querySelectorAll(".tab").forEach(t=>t.onclick=ev=>{
     if(ev.target.dataset.close){closeChat(ev.target.dataset.close);return}
     if(ev.target.dataset.kc){const id=ev.target.dataset.kc,kids=projChats(p.id).filter(k=>isKid(k)&&k.parent===id),open=TL.out.some(x=>x.sub&&x.c.parent===id);
-      kids.forEach(k=>{if(open)delete S.shown[k.id];else S.shown[k.id]=true});   // 펴면 모두 보이고, 접으면 사람을 기다리는 채팅만 남는다
+      kids.forEach(k=>{if(open)delete S.shown[k.id];else S.shown[k.id]=true});   // 펴면 모두 보이고, 접으면 사람을 기다리는 대화만 남는다
       if(open&&isKid(S.chats[S.tab[p.id]]||{})&&S.chats[S.tab[p.id]].parent===id)S.tab[p.id]=id;else if(!open)S.tab[p.id]=id;
       renderMain();renderSide();return}
     if(ev.target.dataset.hide){const id=ev.target.dataset.hide;delete S.shown[id];if(S.tab[p.id]===id)S.tab[p.id]=(S.chats[id]||{}).parent||null;renderMain();return}
@@ -1059,7 +1070,7 @@ function renderMain(){
   renderArt(p);
 }
 const OPT_KO={model:"모델",thought_level:"추론 수준",mode:"모드"},ROLES=["main","worker","review"];
-function setupOf(p){   // 새 채팅 창의 초안. 처음에는 이 과제에서 마지막에 쓴 설정을 가져온다
+function setupOf(p){   // 새 대화 창의 초안. 처음에는 이 과제에서 마지막에 쓴 설정을 가져온다
   let d=S.setup[p.id];if(d)return d;
   const roles=Object.assign({},p.roles||{}),opts={},secret=p.grade==="비공개";
   const ready=k=>{const r=S.check&&rowOf(k);return r?r.ready:true};
@@ -1070,16 +1081,16 @@ function setupOf(p){   // 새 채팅 창의 초안. 처음에는 이 과제에�
   for(const r of ROLES){const ro=(p.role_opts||{})[r];opts[r]=ro&&ro.agent===roles[r]?Object.assign({},ro.values||{}):{}}
   return S.setup[p.id]={title:"",roles,opts,refs:[...(p.last_refs||[])]};
 }
-function optList(agent){const order={model:0,thought_level:1,mode:3};   // 새 채팅 창에서 고를 설정(모델·추론 수준·모드)
+function optList(agent){const order={model:0,thought_level:1,mode:3};   // 새 대화 창에서 고를 설정(모델·추론 수준·모드)
   return ((S.agentOpts||{})[agent]||[]).filter(o=>o.category in order).sort((x,y)=>order[x.category]-order[y.category])}
 function optCell(p,d,r,cat){
   const o=optList(d.roles[r]).find(x=>x.category===cat);
   if(!o)return cat==="model"&&!(S.agents[d.roles[r]]||{}).external?`<td class="na">${esc(L("local_kind","로컬 모델"))}</td>`
-    :'<td class="na" title="이 에이전트로 채팅을 한 번 열면 고를 수 있습니다. 그전에는 에이전트의 기본 설정으로 켭니다">-</td>';
+    :'<td class="na" title="이 에이전트로 대화를 한 번 열면 고를 수 있습니다. 그전에는 에이전트의 기본 설정으로 켭니다">-</td>';
   const cur=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value;   // 고르지 않았으면 마지막에 쓴 값
   return `<td><select data-nopt="${r}|${esc(o.id)}">${(o.options||[]).map(x=>`<option value="${esc(x.value)}" ${String(cur)===String(x.value)?"selected":""}>${esc(x.name)}</option>`).join("")}</select></td>`;
 }
-function refreshHome(){   // 새 채팅 창이 보이면 다시 그린다(쓰던 제목 칸의 커서는 그대로)
+function refreshHome(){   // 새 대화 창이 보이면 다시 그린다(쓰던 제목 칸의 커서는 그대로)
   const p=curProject();if(!p||!document.querySelector("#view .newchat"))return;
   const a=document.activeElement,keep=a&&a.id==="ncTitle"?[a.selectionStart,a.selectionEnd]:null;
   renderHome(p);if(keep){const t=$("#ncTitle");if(t){t.focus();t.setSelectionRange(keep[0],keep[1])}}
@@ -1091,7 +1102,7 @@ function renderHome(p){
     return lack.length?`<span class="warn" title="${esc((S.agents[d.roles[r]]||{}).name||"")}에는 ${esc(lack.map(t=>t.name).join(", "))}이(가) 설치되어 있지 않습니다. 왼쪽 아래 내 도구에서 설치할 수 있습니다">⚠</span>`:""};
   const agentSel=r=>`<select data-nrole="${r}">${Object.entries(S.agents).filter(([k,a])=>!(secret&&a.external)&&(availOf(k)||d.roles[r]===k)).map(([k,a])=>{const row=S.check&&rowOf(k),need=row&&row.need;
     return `<option value="${k}" ${d.roles[r]===k?"selected":""}>${esc(a.name)}${need?` (${need})`:""}</option>`}).join("")}</select>`;
-  v.innerHTML=`<div class="newchat"><h3>새 채팅</h3>
+  v.innerHTML=`<div class="newchat"><h3>새 대화</h3>
     <input class="ntitle" id="ncTitle" placeholder="제목 (비우면 모델 이름으로 시작합니다)" value="${esc(d.title)}" maxlength="60">
     <div class="nsec">역할${secret?` <span>· '${esc(gradeName("비공개"))}' 과제라 ${esc(localName())}만 고를 수 있습니다</span>`:""}</div>
     <table class="nteam"><colgroup><col style="width:84px"><col style="width:150px"><col><col style="width:96px"><col style="width:120px"></colgroup>
@@ -1101,7 +1112,7 @@ function renderHome(p){
     <div class="nsec">참고 폴더 <span>· 읽기만 하고 고치지 않습니다</span></div>
     <div class="nrefs">${d.refs.length?d.refs.map((x,i)=>`<div class="rf"><span class="rp" title="${esc(x)}">${esc(x)}</span><span class="x" data-rmref="${i}" title="제거">✕</span></div>`).join(""):'<div class="none">없음</div>'}</div>
     <div style="margin-top:6px"><button class="ghost" id="ncAddRef">＋ 폴더 추가</button></div>
-    <div class="nfoot"><button class="primary" id="ncOpen">채팅 열기</button></div></div>`;
+    <div class="nfoot"><button class="primary" id="ncOpen">대화 열기</button></div></div>`;
   const t=v.querySelector("#ncTitle");t.oninput=()=>{d.title=t.value};
   t.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();v.querySelector("#ncOpen").click()}};
   v.querySelectorAll("[data-nrole]").forEach(sel=>sel.onchange=()=>{d.roles[sel.dataset.nrole]=sel.value;d.opts[sel.dataset.nrole]={};renderHome(p)});
@@ -1219,7 +1230,7 @@ function renderChat(c){
     if(it.k==="auth")return `<div class="perm ${it.done||c.status!=="auth"?"done":""}"><div class="t">${esc(c.title)} 로그인이 필요합니다</div>
       <div class="muted" style="font-size:12px">__APP__는 ${esc(c.title)} 기록을 개인 앱과 따로 둡니다. 처음 한 번만 로그인하면 됩니다.</div>
       ${c.status==="auth"?`<div class="acts">${it.methods.map(m=>`<button class="primary" data-auth="${esc(m.id)}" title="${esc(m.description||"")}">${esc(m.name)}</button>`).join("")}</div>`:""}</div>`;
-    if(it.k==="end")return (it.t.trim()||it.uat>=0)?`<div class="end">${it.t.trim()?`<button class="ib" data-copy="${i}" title="복사">${IC.copy}</button>`:""}${it.uat>=0&&!it.old?`<button class="ib" data-retry="${it.uat}" title="다시 시도: 이 답을 지우고 새로 답하게 합니다">${IC.retry}</button>`:""}${it.t.trim()?`<button class="ib" data-fwd="${i}" title="다른 채팅에 넘기기">${IC.fwd}</button>`:""}</div>`:"";
+    if(it.k==="end")return (it.t.trim()||it.uat>=0)?`<div class="end">${it.t.trim()?`<button class="ib" data-copy="${i}" title="복사">${IC.copy}</button>`:""}${it.uat>=0&&!it.old?`<button class="ib" data-retry="${it.uat}" title="다시 시도: 이 답을 지우고 새로 답하게 합니다">${IC.retry}</button>`:""}${it.t.trim()?`<button class="ib" data-fwd="${i}" title="다른 대화에 넘기기">${IC.fwd}</button>`:""}</div>`:"";
     if(it.k==="gates"){const own=Object.keys(it.own),fail=Object.entries(it.fail);let h="";
       if(own.length)h+=`<div class="sys">게이트 ${own.length}곳은 ${esc(c.title)}에 이미 설정된 연결을 씁니다</div>`;
       if(fail.length)h+=`<div class="err" title="${esc(fail.map(([k,v])=>k+": "+v).join("\n"))}">연결 실패: ${fail.map(([k])=>esc(k)).join(", ")}</div>`;
@@ -1239,7 +1250,7 @@ function renderChat(c){
         <div class="cfoot"><button class="ghost plus" id="attach" title="파일·그림 붙이기 (끌어다 놓거나 붙여 넣어도 됩니다)">＋</button><span class="hint">__APP__는 AI이므로 실수를 할 수 있습니다</span><div class="opts" id="opts"></div></div>
         <input type="file" id="fileIn" multiple hidden></div></div>`;
     const ta=v.querySelector("textarea");ta.value=dv;
-    ta.oninput=()=>{c._draft=ta.value;ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight,200)+"px"};
+    ta.oninput=()=>{c._draft=ta.value;fitTa(ta,200)};if(dv)requestAnimationFrame(()=>fitTa(ta,200));
     ta.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send(c)}};
     v.querySelector("#send").onclick=()=>send(c);
     const fi=v.querySelector("#fileIn"),comp=v.querySelector(".composer");
@@ -1258,7 +1269,7 @@ function renderChat(c){
   mountOui(col);   // 답 안의 화면 블록을 그린다
   const st=STATUS[c.status]||["",""];
   renderOpts(c);
-  const dead=c.status==="exited";v.querySelector("textarea").disabled=dead;v.querySelector("textarea").placeholder=dead?"이 채팅은 멈췄습니다. 탭을 닫고 새 채팅을 여세요":"메시지 입력 (Enter 보내기, Shift+Enter 줄바꿈)";
+  const dead=c.status==="exited";v.querySelector("textarea").disabled=dead;v.querySelector("textarea").placeholder=dead?"이 대화는 멈췄습니다. 탭을 닫고 새 대화를 여세요":"메시지 입력 (Enter 보내기, Shift+Enter 줄바꿈)";
   const running=c.status==="working"||c.status==="waiting";   // 일하는 동안에는 보내기 자리에 멈춤 단추
   v.querySelector("#send").disabled=busy||dead;v.querySelector("#send").style.display=running?"none":"";v.querySelector("#stop").style.display=running?"":"none";
   $("#col").querySelectorAll("[data-open]").forEach(el=>el.onclick=()=>{open[el.dataset.open]=!open[el.dataset.open];renderChat(c)});
@@ -1323,7 +1334,7 @@ function projRel(p,href){   // 에이전트가 적은 파일 경로를 과제 �
   if(/^[A-Za-z]:\//.test(h)){if(!h.toLowerCase().startsWith(root.toLowerCase()+"/"))return null;h=h.slice(root.length+1)}
   return h.includes("..")?null:h}
 function artToggleMark(p){const tg=document.querySelector("[data-arttoggle]");if(tg)tg.classList.toggle("on",!!S.art[p.id])}
-function openArt(p,path){S.art[p.id]=path;renderArt(p);artToggleMark(p)}   // 채팅 화면은 그대로 두고 오른쪽 판만 바꾼다
+function openArt(p,path){S.art[p.id]=path;renderArt(p);artToggleMark(p)}   // 대화 화면은 그대로 두고 오른쪽 판만 바꾼다
 function artLabel(path){return {"worklog.md":"작업기록","purpose.md":"목적",[talkPath()]:"대화기록"}[path]||String(path).split("/").pop()}
 async function toggleArt(p){
   if(S.art[p.id]){S.art[p.id]=null;renderArt(p);artToggleMark(p);return}
@@ -1407,7 +1418,7 @@ function boardData(p,c){
     if(e.kind==="artifacts")for(const f of (e.files||[])){if(/^(claude|agents|gemini|purpose)\.md$|^\.mcp\.json$|^opencode\.json$/i.test(f.path))continue;   // 과제 규칙·설정 파일은 출력이 아니다
       outs.set(f.path,{path:f.path,t:e.t,size:f.size});ins.delete(f.path)}}
   const kids=c&&!isKid(c)?projChats(p.id).filter(k=>k.parent===c.id):[];
-  for(const k of kids)for(const e of (k.events||[]))if(e.kind==="artifacts")for(const f of (e.files||[])){   // 이 채팅이 맡긴 작업자가 만든 파일
+  for(const k of kids)for(const e of (k.events||[]))if(e.kind==="artifacts")for(const f of (e.files||[])){   // 이 대화가 맡긴 작업자가 만든 파일
     if(/^(claude|agents|gemini|purpose)\.md$|^\.mcp\.json$|^opencode\.json$/i.test(f.path)||(outs.has(f.path)&&outs.get(f.path).t>=e.t))continue;
     outs.set(f.path,{path:f.path,t:e.t,size:f.size,by:k.title});ins.delete(f.path)}
   for(const f of ((S.pfiles[p.id]||{}).list||[])){   // 명령으로 다룬 과제 파일(Codex처럼 셸 명령으로 읽는 경우)
@@ -1431,10 +1442,10 @@ function renderBoard(p){
   const busy=c&&["working","waiting","starting"].includes(c.status);
   const stepIco=s=>s==="completed"?'<span class="ok">✓</span>':s==="failed"?'<span class="bad">✕</span>':'<span class="dot busy"></span>';
   const last=D.steps.slice(-8);
-  const prog=!c?'<div class="bempty">채팅을 고르면 그 채팅의 진행 상황이 여기에 보입니다.</div>':`
+  const prog=!c?'<div class="bempty">대화를 고르면 그 대화의 진행 상황이 여기에 보입니다.</div>':`
     <div class="bstat"><span class="dot ${st[0]}"></span><b>${esc(st[1])}</b><span class="muted ${busy&&D.start?"bel":""}" data-t="${D.start}">${D.start?(busy?" · "+since(D.start)+"째":" · 마지막 질문 "+hhmm(D.start)):" · 아직 질문 없음"}</span></div>
     ${D.plan&&D.plan.length?`<div class="bplan">${D.plan.map(x=>`<div class="${x.status}">${x.status==="completed"?"☑":x.status==="in_progress"?"▸":"☐"} ${esc(x.content)}</div>`).join("")}</div>`:""}
-    ${D.kids.length?`<div class="bsub">맡긴 채팅</div>${D.kids.map(k=>{const s=STATUS[k.status]||["",""];return `<div class="bkid" data-go="${k.id}" title="열어 보기">${markOf(k.agent)}<span class="bn">${esc(k.title)}</span><span class="dot ${s[0]}"></span><span class="bt">${esc(s[1])}</span></div>`}).join("")}<div class="bsub">이 채팅의 단계</div>`:""}
+    ${D.kids.length?`<div class="bsub">맡긴 대화</div>${D.kids.map(k=>{const s=STATUS[k.status]||["",""];return `<div class="bkid" data-go="${k.id}" title="열어 보기">${markOf(k.agent)}<span class="bn">${esc(k.title)}</span><span class="dot ${s[0]}"></span><span class="bt">${esc(s[1])}</span></div>`}).join("")}<div class="bsub">이 대화의 단계</div>`:""}
     ${last.length?`<div class="bsteps">${D.steps.length>last.length?`<div class="muted" style="font-size:11.5px">단계 ${D.steps.length}개 중 최근 ${last.length}개</div>`:""}${last.map(s=>`<div class="bstep">${stepIco(s.status)}<span>${esc(shortTitle(s.title)||"도구 사용")}</span></div>`).join("")}</div>`:(D.start?'<div class="bempty">아직 도구를 쓰지 않았습니다.</div>':"")}`;
   const sec=(key,name,n,inner)=>{const shut=!!S.fold[key];return `<section class="bsec ${shut?"shut":""}"><div class="bh" data-fold="${key}" title="${shut?"펴기":"접기"}"><span class="car">${shut?"▸":"▾"}</span>${name}${n!=null?`<span class="bc">${n}</span>`:""}</div>${shut?"":`<div class="bbody">${inner}</div>`}</section>`};
   const html=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><span class="an">작업 현황${c?` · ${esc(c.title)}`:""}</span>
@@ -1442,7 +1453,7 @@ function renderBoard(p){
     <div class="abody board">
       ${sec("prog","진행 상황",null,prog)}
       ${sec("in","입력",D.ins.length,D.ins.length?D.ins.map(x=>fileRow(x,x.how)).join(""):'<div class="bempty">붙인 파일이나 에이전트가 읽은 과제 파일이 여기에 보입니다.</div>')}
-      ${sec("out","출력",D.outs.length,D.outs.length?D.outs.map(x=>fileRow(x,hhmm(x.t)+(x.by?" · "+x.by:""))).join(""):'<div class="bempty">이 채팅과, 이 채팅이 일을 맡긴 채팅이 만들거나 고친 파일이 여기에 보입니다.</div>')}
+      ${sec("out","출력",D.outs.length,D.outs.length?D.outs.map(x=>fileRow(x,hhmm(x.t)+(x.by?" · "+x.by:""))).join(""):'<div class="bempty">이 대화와, 이 대화가 일을 맡긴 대화가 만들거나 고친 파일이 여기에 보입니다.</div>')}
     </div>`;
   const key=html.replace(/data-t="[^"]*">[^<]*</,"");if(el._board===key)return;el._board=key;el.innerHTML=html;   // 바뀐 것이 없으면 다시 그리지 않는다
   $("#aClose").onclick=()=>{S.art[p.id]=null;renderArt(p);artToggleMark(p)};
@@ -1472,7 +1483,7 @@ async function send(c){
   const ta=$("#view textarea"),t=ta.value.trim(),atts=(c._atts||[]);
   if(atts.some(a=>a.up)){toast("파일을 올리는 중입니다. 잠시 뒤에 보내세요");return}
   if(!t&&!atts.length)return;
-  try{await api("/api/chat/prompt",{id:c.id,text:t,files:atts.map(a=>a.path)});ta.value="";c._draft="";ta.style.height="auto";c._atts=[];renderAtts(c)}catch(e){toast(e.message)}
+  try{await api("/api/chat/prompt",{id:c.id,text:t,files:atts.map(a=>a.path)});ta.value="";c._draft="";fitTa(ta,200);c._atts=[];renderAtts(c)}catch(e){toast(e.message)}
 }
 function addFiles(c,files){
   const p=curProject();if(!p||!files.length)return;c._atts=c._atts||[];
@@ -1510,7 +1521,7 @@ async function dlgLocal(){   // 로컬 모델(OpenAI 방식 서버) 설정
     <label class="chk"><input type="checkbox" id="lmIn" ${v.internal?"checked":""}><span>밖으로 나가지 않는 서버입니다(이 PC나 기관 안). 체크하면 '${esc(gradeName("비공개"))}' 과제에서 쓸 수 있습니다.</span></label>
     <div class="hint" id="lmMsg"></div>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>저장</button></div>`,
-    async d=>{await api("/api/local",val(d));await loadState();toast("로컬 모델 설정을 저장했습니다. 새로 여는 채팅부터 씁니다");renderSide();renderMain();runCheck()});
+    async d=>{await api("/api/local",val(d));await loadState();toast("로컬 모델 설정을 저장했습니다. 새로 여는 대화부터 씁니다");renderSide();renderMain();runCheck()});
   const val=d=>({name:d.querySelector("#lmName").value,note:d.querySelector("#lmNote").value,base_url:d.querySelector("#lmUrl").value,
     model:d.querySelector("#lmModel").value,key:d.querySelector("#lmKey").value,internal:d.querySelector("#lmIn").checked});
   d.querySelector("#lmTest").onclick=async e=>{const b=e.currentTarget,msg=d.querySelector("#lmMsg");b.disabled=true;msg.textContent="연결하는 중…";
@@ -1519,18 +1530,18 @@ async function dlgLocal(){   // 로컬 모델(OpenAI 방식 서버) 설정
     catch(err){msg.textContent=err.message}b.disabled=false};
 }
 function dlgRename(id){const c=S.chats[id];if(!c)return;
-  dialog(`<h4>채팅 제목 바꾸기</h4><input id="rnTitle" maxlength="60" value="${esc(c.custom_title?c.title:(chatName(c)||c.title))}" style="width:100%">
+  dialog(`<h4>대화 제목 바꾸기</h4><input id="rnTitle" maxlength="60" value="${esc(c.custom_title?c.title:(chatName(c)||c.title))}" style="width:100%">
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>바꾸기</button></div>`,
     async d=>{const info=await api("/api/chat/rename",{id,title:d.querySelector("#rnTitle").value});c.title=info.title;c.custom_title=true;renderMain();renderSide()})}
 async function closeChat(id){
   const c=S.chats[id];if(!c)return;
-  if((c.status==="working"||c.status==="waiting")&&!confirm(T(`${c.title} 채팅이 일하는 중입니다. 닫을까요?`)))return;
+  if((c.status==="working"||c.status==="waiting")&&!confirm(T(`${c.title} 대화가 일하는 중입니다. 닫을까요?`)))return;
   await api("/api/chat/close",{id}).catch(()=>{});c.status="closed";if((c.events||[]).some(e=>e.kind==="user"))toast("닫았습니다. 왼쪽 과제 아래 목록에서 다시 열 수 있습니다");const p=curProject();if(p&&S.tab[p.id]===id)S.tab[p.id]=null;renderMain();if(p)loadPast(p.id);
 }
 function menuForward(ev,c,text){
   closeMenus();const p=curProject(),others=projChats(p.id).filter(x=>x.id!==c.id);
   const m=document.createElement("div");m.className="menu";
-  if(!others.length)m.innerHTML='<div class="off">넘길 다른 채팅이 없습니다</div>';
+  if(!others.length)m.innerHTML='<div class="off">넘길 다른 대화가 없습니다</div>';
   else m.innerHTML=others.map(o=>{const off=p.grade==="비공개"&&S.agents[o.agent].external;
     return `<div class="${off?"off":""}" data-to="${o.id}">${esc(o.title)}<span>${off?"외부 모델":(STATUS[o.status]||["",""])[1]}</span></div>`}).join("");
   const r=ev.target.getBoundingClientRect();m.style.left=r.left+"px";m.style.top=(r.bottom+4)+"px";document.body.appendChild(m);
@@ -1548,11 +1559,11 @@ function dialog(html,onok){
 }
 function dlgForward(src,dst,text){
   dialog(`<h4>${esc(src.title)} → ${esc(dst.title)}</h4>
-    <div class="hint">아래 글을 받는 채팅에 보내고, 과제의 대화기록에 남깁니다.</div>
+    <div class="hint">아래 글을 받는 대화에 보내고, 과제의 대화기록에 남깁니다.</div>
     <label>요청 (선택)</label><input id="fnote" placeholder="예: 이 값을 검증해 줘">
     <label>넘길 글</label><textarea id="ftext" rows="7">${esc(text)}</textarea>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>넘기기</button></div>`,
-    async d=>{if(!["idle","suspended"].includes(dst.status))throw new Error(`${dst.title} 채팅이 아직 일하는 중입니다`);
+    async d=>{if(!["idle","suspended"].includes(dst.status))throw new Error(`${dst.title} 대화가 아직 일하는 중입니다`);
       await api("/api/chat/forward",{from:src.id,to:dst.id,text:d.querySelector("#ftext").value,note:d.querySelector("#fnote").value});
       S.tab[src.project]=dst.id;renderMain();toast("넘겼습니다")});
 }
@@ -1604,7 +1615,7 @@ let raf=0,sraf=0;
 function scheduleSide(){if(sraf)return;sraf=setTimeout(()=>{sraf=0;renderSide()},150)}
 function schedule(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;const p=curProject();if(!p)return;const t=S.tab[p.id];
   if(S.chats[t])renderChat(S.chats[t]);if(S.art[p.id]==="__board__")renderBoard(p);document.querySelectorAll(".tab[data-tab]").forEach(el=>{const c=S.chats[el.dataset.tab];if(c){const d=el.querySelector(".dot");if(d)d.className="dot "+(STATUS[c.status]||[""])[0]}})})}
-async function resync(){   // 연결이 돌아오면 채팅 기록을 새로 받되, 쓰던 글과 붙인 파일, 펼쳐 둔 작업 과정은 그대로 둔다
+async function resync(){   // 연결이 돌아오면 대화 기록을 새로 받되, 쓰던 글과 붙인 파일, 펼쳐 둔 작업 과정은 그대로 둔다
   const keep={};for(const [id,c] of Object.entries(S.chats))keep[id]={_draft:c._draft,_atts:c._atts,_open:c._open};
   S.chats={};
   try{await loadState();for(const id in keep)if(S.chats[id])for(const k in keep[id])if(keep[id][k]!==undefined)S.chats[id][k]=keep[id][k];
@@ -1618,16 +1629,16 @@ function listen(){
     if(e.kind==="agent_options"){S.agentOpts[e.agent]=e.options;refreshHome();return}   // 서버가 미리 받은 설정 목록
     if(e.kind==="app_update"){const was=S.upd&&S.upd.newer;S.upd=e.info;renderVer();if(!was)toast(`새 버전 ${e.info.latest}이(가) 나왔습니다. 왼쪽 아래 버전에서 업데이트할 수 있습니다`);return}
     let c=S.chats[e.chat];
-    if(!c){c=S.chats[e.chat]={id:e.chat,project:e.project,agent:e.agent,title:e.title||"채팅",status:"starting",events:[]}}
+    if(!c){c=S.chats[e.chat]={id:e.chat,project:e.project,agent:e.agent,title:e.title||"대화",status:"starting",events:[]}}
     if(e.kind==="options"&&c.agent&&Array.isArray(e.options)&&e.options.length)S.agentOpts[c.agent]=e.options;   // 역할 칸의 설정 목록도 최신으로
     const need=st=>st==="waiting"||st==="auth",flip=e.kind==="status"&&isKid(c)&&need(c.status)!==need(e.status);   // 작업자가 사람을 기다리기 시작하거나 끝내면 탭 줄을 다시 그린다
     c.events.push(e);if(e.kind==="status")c.status=e.status;if(e.kind==="opened"){c.title=e.title;c.agent=e.agent;c.role=e.role||"main";c.parent=e.parent||"";c.custom_title=!!e.custom;c.refs=e.refs||[]}
     if(e.kind==="renamed"){c.title=e.title;c.custom_title=true;renderMain();renderSide()}
     if(flip&&c.project===S.cur)renderMain();
     if(isKid(c)&&(e.kind==="permission"||e.kind==="auth_required")&&S.tab[c.project]!==c.id)
-      toast(`${c.title} 채팅이 ${e.kind==="permission"?"허락":"로그인"}을 기다립니다. 탭 줄의 그 탭에서 답해 주세요`)
+      toast(`${c.title} 대화가 ${e.kind==="permission"?"허락":"로그인"}을 기다립니다. 탭 줄의 그 탭에서 답해 주세요`)
     if(e.kind==="opened"||(e.kind==="status"&&e.status==="closed")){renderMain();renderSide()}
-    else{const p=curProject();if((p&&S.tab[p.id]===e.chat)||e.kind==="status"||e.kind==="artifacts")schedule()}   // 보고 있지 않은 채팅의 글은 화면을 다시 그리지 않는다
+    else{const p=curProject();if((p&&S.tab[p.id]===e.chat)||e.kind==="status"||e.kind==="artifacts")schedule()}   // 보고 있지 않은 대화의 글은 화면을 다시 그리지 않는다
     if(e.kind==="user"||e.kind==="status")scheduleSide();
     if(e.kind==="turn_end"||(e.kind==="status"&&e.status==="closed"))scheduleRecent();
     if(e.kind==="user"){const p=curProject();if(p&&p.kind==="chats"&&S.tab[p.id]===e.chat)renderMain()}};   // 일반 대화: 첫 글이 오면 머리의 제목과 '과제로 옮기기'를 새로 그린다
@@ -1650,9 +1661,22 @@ try{document.documentElement.dataset.theme=localStorage.getItem("__LSP__-theme")
     const up=()=>{r.classList.remove("drag");document.body.classList.remove("resizing");removeEventListener("mousemove",mv);removeEventListener("mouseup",up);try{localStorage.setItem("__LSP__-side",w)}catch(e){}};
     addEventListener("mousemove",mv);addEventListener("mouseup",up)};
   r.ondblclick=()=>{document.documentElement.style.removeProperty("--side");try{localStorage.removeItem("__LSP__-side")}catch(e){}}})();
+window.I18N_KEEP=()=>{   // 한/EN을 바꾸면 화면을 새로 고치므로, 보던 과제와 탭, 작업 현황, 입력 중인 글, 스크롤 위치를 남긴다
+  const p=curProject(),c=p&&S.chats[S.tab[p.id]],box=$("#view .msgs");
+  sessionStorage.setItem("__LSP__-keep",JSON.stringify({cur:S.cur,tab:p?S.tab[p.id]:null,art:p?S.art[p.id]:null,shown:S.shown,
+    draft:c?(($("#view .composer textarea")||{}).value??c._draft??""):"",gdraft:($("#gq")||{}).value??S.gdraft??"",top:box?box.scrollTop:null,bottom:box?box.scrollHeight-box.scrollTop-box.clientHeight<60:true}))};
 (async()=>{try{S.open=JSON.parse(localStorage.getItem("__LSP__-open")||"{}")}catch(e){S.open={}}
+  let keep=null;try{keep=JSON.parse(sessionStorage.getItem("__LSP__-keep")||"null");sessionStorage.removeItem("__LSP__-keep")}catch(e){}
   await loadState();S.cur=null;S.booting=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();
-  newChat(true);   // 앱을 켜면 새 대화 화면에서 시작한다(과제는 왼쪽에서 고른다)
+  const kp=keep&&keep.cur&&S.projects.find(p=>p.id===keep.cur);
+  if(kp){   // 한/EN을 바꾸고 새로 고친 경우: 보던 화면으로 돌아간다
+    S.booting=false;S.cur=kp.id;if(keep.tab)S.tab[kp.id]=keep.tab;Object.assign(S.shown,keep.shown||{});S.gdraft=keep.gdraft||"";
+    const c=S.chats[keep.tab];if(c&&keep.draft)c._draft=keep.draft;
+    if(kp.kind!=="chats")S.open[kp.id]=true;   // 과제면 왼쪽 목록에서 펼친다(지난 대화는 아래에서 받는다)
+    render();if(keep.art)openArt(kp,keep.art);
+    requestAnimationFrame(()=>{const box=$("#view .msgs");if(box&&!keep.bottom&&keep.top!=null)box.scrollTop=keep.top;
+      const ta=$("#view .composer textarea")||$("#gq");if(ta&&ta.value)ta.dispatchEvent(new Event("input"))})}
+  else newChat(true);   // 앱을 켜면 새 대화 화면에서 시작한다(과제는 왼쪽에서 고른다)
   Object.keys(S.open).filter(id=>S.open[id]&&S.projects.find(p=>p.id===id)).forEach(loadPast)})();
 </script>
 </body>

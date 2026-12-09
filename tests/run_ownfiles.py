@@ -1,4 +1,4 @@
-"""같은 과제에서 여러 채팅이 함께 일할 때, 차례 끝 결과물에 그 채팅이 다룬 파일만 남는지 시험."""
+"""같은 과제에서 여러 대화가 함께 일할 때, 차례 끝 결과물에 그 대화가 다룬 파일만 남는지 시험."""
 import sys
 import time
 from pathlib import Path
@@ -29,10 +29,10 @@ saia.CHATS["A"] = me
 assert me.own_files(files, 0, t0) == files, "혼자 일하면 그대로"
 saia.CHATS["B"] = chat("B", [], active=t0 + 1)
 got = [f["path"] for f in me.own_files(files, 0, t0)]
-assert got == ["results/a_codex.pptx"], got   # 도구 출력에만 나온 다른 채팅의 파일은 빠진다
+assert got == ["results/a_codex.pptx"], got   # 도구 출력에만 나온 다른 대화의 파일은 빠진다
 saia.CHATS["B"] = chat("B", [], active=t0 - 5)
-assert me.own_files(files, 0, t0) == files, "다른 채팅이 이번 차례 전에 쉬고 있었으면 그대로"
+assert me.own_files(files, 0, t0) == files, "다른 대화가 이번 차례 전에 쉬고 있었으면 그대로"
 saia.CHATS["B"] = chat("B", [], active=t0 + 1, project={"id": "p2", "path": "C:/y"})
-assert me.own_files(files, 0, t0) == files, "다른 과제의 채팅은 상관없음"
+assert me.own_files(files, 0, t0) == files, "다른 과제의 대화는 상관없음"
 print("함께 일할 때: 내 도구 입력에 나온 파일만 남김 / 혼자일 때·다른 과제: 그대로")
 print("모든 시험 통과")

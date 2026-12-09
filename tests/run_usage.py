@@ -94,7 +94,7 @@ try:
     assert [(w["name"], w["pct"]) for w in u["windows"]] == [("이번 주", 17), ("5시간", 3)], u
     print("Codex 사용량:", u["windows"])
 
-    # 4) Claude: 지난 채팅 기록에서 처음 한 번 찾아 온다
+    # 4) Claude: 지난 대화 기록에서 처음 한 번 찾아 온다
     p = call("/api/project/create", {"name": "사용량 시험", "grade": "공개", "purpose": "", "location": ""})
     logs = Path(p["path"]) / ".saia" / "chats"
     logs.mkdir(parents=True, exist_ok=True)

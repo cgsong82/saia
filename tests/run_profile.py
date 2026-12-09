@@ -124,7 +124,7 @@ try:
     assert set(chk["gates"]) == {"stats", "docs"}
     print("모델 상태:", chk["local"]["detail"], "/ 키 전달 확인")
 
-    # 이미 있는 과제에서 로컬 모델 채팅을 열면 opencode.json을 맞춘다
+    # 이미 있는 과제에서 로컬 모델 대화를 열면 opencode.json을 맞춘다
     c = call("/api/chat/open", {"project": "old1", "agent": "local"})
     wait(lambda: any(x["id"] == c["id"] and x["status"] == "idle" for x in call("/api/state")["chats"]))
     oc = json.loads((old / "opencode.json").read_text(encoding="utf-8"))
@@ -137,7 +137,7 @@ try:
                            and e["update"].get("sessionUpdate") == "agent_message_chunk")
     ins = wait(lambda: text() if "과제" in text() else "")
     assert "LAB 과제" in ins and ".lab 폴더" in ins and "SAIA" not in ins, ins[:300]
-    print("과제 연결 설정: 우리 항목만 고치고 사람이 넣은 항목은 둠 / 채팅 연결 도구 이름 lab-chat")
+    print("과제 연결 설정: 우리 항목만 고치고 사람이 넣은 항목은 둠 / 대화 연결 도구 이름 lab-chat")
 
     # 새 과제는 설정 묶음의 규칙 틀로 만든다
     np = call("/api/project/create", {"name": "기관 과제", "grade": "비공개", "purpose": "", "location": ""})

@@ -116,14 +116,14 @@ def mcp_tool(name, args):
 
 
 def relay_prompt(rid, sid, last):
-    """마지막 줄에 '맡겨'가 있으면 saia-chat으로 다른 채팅에 일을 맡긴다. 'N번'이면 N번 맡긴다."""
+    """마지막 줄에 '맡겨'가 있으면 saia-chat으로 다른 대화에 일을 맡긴다. 'N번'이면 N번 맡긴다."""
     n = int(re.search(r"(\d)번", last).group(1)) if re.search(r"(\d)번", last) else 1
     listing, _ = mcp_tool("list_chats", {})
     target = re.search(r"\(ID (\w+)\)", listing).group(1)
     out = []
     for i in range(n):
         update(sid, {"sessionUpdate": "tool_call", "toolCallId": f"r{i}", "title": "saia-chat: send_to_chat", "kind": "other", "status": "in_progress"})
-        req = "값을 확인해 줘" + (" 그리고 다른 채팅에 맡겨" if "연쇄" in last else "")
+        req = "값을 확인해 줘" + (" 그리고 다른 대화에 맡겨" if "연쇄" in last else "")
         text, err = mcp_tool("send_to_chat", {"chat": target, "request": req, "note": f"확인 {i + 1}", "wait_seconds": 3})
         while not err and "get_reply" in text:
             mid = re.search(r'message_id="(\w+)"', text).group(1)
@@ -235,7 +235,7 @@ def run_prompt(rid, params):
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ("거절: " if err else "안내 받음: ") + guide[:30]}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
         return
-    if text.split("\n")[-1] in ("화면 보여 줘", "깨진 화면", "반쯤 깨진 화면"):   # 답 안에 openui-lang 블록을 조금씩 흘려보낸다(채팅이 그리는 화면 시험)
+    if text.split("\n")[-1] in ("화면 보여 줘", "깨진 화면", "반쯤 깨진 화면"):   # 답 안에 openui-lang 블록을 조금씩 흘려보낸다(대화가 그리는 화면 시험)
         ask = text.split("\n")[-1]
         block = {"화면 보여 줘": ("root = Card([head, figs, combo, tbl, follow])\nhead = CardHeader(\"총인구 추이\", \"2025~2072년, 중위 추계\")\n"
                                 "figs = KeyFigures([k1, k2])\nk1 = KeyFigure(\"총인구(2072)\", 3622, \"만 명\")\nk2 = KeyFigure(\"65세 이상 비율(2072)\", 47.7, \"%\")\n"

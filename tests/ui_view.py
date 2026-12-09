@@ -1,7 +1,7 @@
 """답 안의 화면(openui-lang 블록) 시험.
-- 에이전트가 블록을 조금씩 흘려보내는 동안 채팅이 같은 창(iframe) 하나로 이어 그린다(글이 들어올 때마다 창을 다시 만들지 않는다).
+- 에이전트가 블록을 조금씩 흘려보내는 동안 대화가 같은 창(iframe) 하나로 이어 그린다(글이 들어올 때마다 창을 다시 만들지 않는다).
 - 다 받으면 보고서 모양(그림·표 번호, 단위, 주, 출처)으로 그래프와 표가 그려지고, 복사 단추와 아티팩트로 보내기 단추가 나온다.
-- 화면의 단추(이어 할 일)를 누르면 그 글이 채팅의 다음 글로 간다.
+- 화면의 단추(이어 할 일)를 누르면 그 글이 대화의 다음 글로 간다.
 - 아티팩트로 보내면 결과 폴더에 인터넷 없이 열리는 HTML 파일이 생기고 오른쪽 판에 열리며, 그곳에서 그림으로 저장할 수 있다.
 - 그리지 못한 블록은 까닭과 코드 보기, 고쳐 달라고 하기 단추를 보이고, 일부만 그린 블록은 그린 만큼 보인다.
 - 에이전트용 도구 chat_view_guide가 문법 안내를 돌려준다.
@@ -39,7 +39,7 @@ def call(path, body=None):
 
 
 def idle(pg, cid):
-    """채팅이 쉬는 상태가 될 때까지 기다린다. 시험용 에이전트가 파일 쓰기 허락을 물으면 허락한다."""
+    """대화가 쉬는 상태가 될 때까지 기다린다. 시험용 에이전트가 파일 쓰기 허락을 물으면 허락한다."""
     for _ in range(150):
         st = pg.evaluate("""cid=>{const c=S.chats[cid],done=new Set(c.events.filter(e=>e.kind==='permission_answer').map(e=>e.pid));
             c.events.filter(e=>e.kind==='permission'&&!done.has(e.pid)).forEach(e=>api('/api/chat/permission',{id:cid,pid:e.pid,option:'a1'}).catch(()=>{}));
@@ -47,7 +47,7 @@ def idle(pg, cid):
         if st == "idle":
             return
         pg.wait_for_timeout(200)
-    raise AssertionError("채팅이 쉬는 상태가 되지 않음")
+    raise AssertionError("대화가 쉬는 상태가 되지 않음")
 
 
 srv = subprocess.Popen([sys.executable, str(app / "saia.py"), "--no-browser"], env=dict(os.environ, SAIA_NO_UPDATE="1", SAIA_NO_PROBE="1"),
@@ -115,7 +115,7 @@ try:
         pg.wait_for_timeout(600)   # 밝은 화면으로 다시 그릴 때까지
         print("어두운 화면으로 바꾸면 그린 화면도 어둡게 바뀜")
 
-        # 3) 이어 할 일 단추를 누르면 채팅의 다음 글로 간다
+        # 3) 이어 할 일 단추를 누르면 대화의 다음 글로 간다
         n_user = pg.evaluate("cid=>S.chats[cid].events.filter(e=>e.kind==='user').length", c["id"])
         frame.get_by_text("시도별로도 보여 줘").click()
         pg.wait_for_function("([cid,n])=>S.chats[cid].events.filter(e=>e.kind==='user').length>n", arg=[c["id"], n_user], timeout=10000)
@@ -203,7 +203,7 @@ try:
         idle(pg, c["id"])
         print("일부만 그린 블록: 그린 부분을 보이고 아래에 알림")
 
-        # 9) 지난 채팅으로 다시 열어도 화면이 다시 그려진다
+        # 9) 지난 대화로 다시 열어도 화면이 다시 그려진다
         pg.reload()
         pg.wait_for_function("()=>typeof S!=='undefined'&&S.chats&&Object.keys(S.chats).length>0", timeout=10000)
         pg.evaluate("([pid,cid])=>{S.cur=pid;S.tab[pid]=cid;renderMain();renderSide()}", [p["id"], c["id"]])

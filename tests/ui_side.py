@@ -1,8 +1,8 @@
 """왼쪽 사이드바 시험: 새로 만들기, 검색, 과제, 최근 대화.
 - 맨 위에 '새로 만들기'(새 대화, 새 과제)와 '검색' 줄이 아이콘과 함께 있다.
-- '새로 만들기 → 새 대화'는 과제 목록에 없는 대화 공간에서 채팅을 연다. '최근 대화'에는 이 일반 대화만 최근 것부터 이름만 보이고,
-  과제의 채팅은 과제 아래에만 있다. 닫은 일반 대화를 누르면 이전 대화를 이어서 연다.
-- 검색(Ctrl+K)은 모든 과제의 채팅 제목, 질문, 답에서 찾고, 찾은 낱말을 굵게 보이며, Enter나 누르면 그 채팅을 연다.
+- '새로 만들기 → 새 대화'는 과제 목록에 없는 대화 공간에서 대화를 연다. '최근 대화'에는 이 일반 대화만 최근 것부터 이름만 보이고,
+  과제의 대화는 과제 아래에만 있다. 닫은 일반 대화를 누르면 이전 대화를 이어서 연다.
+- 검색(Ctrl+K)은 모든 과제의 대화 제목, 질문, 답에서 찾고, 찾은 낱말을 굵게 보이며, Enter나 누르면 그 대화를 연다.
 - 일반 대화는 탭 줄 없는 화면에서 시작 화면(입력 칸과 모델)으로 열고(Ctrl+N), '과제로 옮기기'로 대화와 만든 파일을 과제로 옮긴다.
 - 과제와 최근 대화 구역은 머리를 눌러 접고 편다.
 화면 사진을 남긴다(인자로 폴더를 주면 그곳에)."""
@@ -84,7 +84,7 @@ try:
         assert "아직 대화가 없습니다" in pg.locator("#rlist").inner_text()
         print("맨 위에 새로 만들기·검색, 아래에 과제·최근 대화 구역(아이콘 있음, 과제 옆 ＋ 없음)")
 
-        # 2) 과제의 채팅은 최근 대화에 넣지 않는다
+        # 2) 과제의 대화는 최근 대화에 넣지 않는다
         def ask(cid, text):
             n = pg.evaluate("cid=>S.chats[cid].events.filter(e=>e.kind==='turn_end').length", cid)
             pg.evaluate("([cid,t])=>api('/api/chat/prompt',{id:cid,text:t})", [cid, text])
@@ -93,7 +93,7 @@ try:
         ask(cb["id"], "파일 알려줘")
         pg.wait_for_timeout(2000)
         assert pg.locator("#rlist .rci").count() == 0, pg.locator("#rlist").inner_text()
-        print("과제의 채팅은 과제 아래에만 있고 최근 대화에는 없음")
+        print("과제의 대화는 과제 아래에만 있고 최근 대화에는 없음")
 
         # 3) 새로 만들기 → 새 대화: 과제 목록에 없는 대화 공간의 시작 화면(입력 칸과 모델만)에서 첫 글을 보내면 바로 시작한다
         def settle(cid, n):   # 차례가 끝날 때까지 기다리며, 시험용 에이전트가 파일 쓰기 허락을 물으면 허락한다
@@ -171,7 +171,7 @@ try:
         ask(cg2, "파일 알려줘")   # 옮긴 대화에서 이어서 묻는다
         print("과제로 옮기기: 기록과 만든 파일(chart.html)이 인구 과제로 가고, 과제 아래에서 이어서 물을 수 있음")
 
-        # 5) 검색은 과제의 채팅과 일반 대화를 모두 찾는다
+        # 5) 검색은 과제의 대화와 일반 대화를 모두 찾는다
         pg.keyboard.press("Control+k")
         pg.wait_for_selector("#sq", timeout=3000)
         pg.fill("#sq", "만들어 둔")
@@ -186,7 +186,7 @@ try:
         assert pg.locator("#sres .r").count() == 1 and "화면 보여 줘" in pg.locator("#sres .r").inner_text()
         pg.keyboard.press("Enter")
         pg.wait_for_function("pid=>S.cur===pid", arg=pa["id"], timeout=10000)
-        print("검색: 과제의 채팅과 일반 대화를 함께 찾고, Enter로 그 채팅을 엶")
+        print("검색: 과제의 대화와 일반 대화를 함께 찾고, Enter로 그 대화를 엶")
 
         # 5b) 최근 대화의 ✕: 대화를 지우고(지운 대화로 옮김), '지운 대화'에서 되살린다
         n0 = pg.locator("#rlist .rci").count()
@@ -210,6 +210,18 @@ try:
         pg.wait_for_selector("#col .u", timeout=10000)
         assert "연결됨" not in pg.locator("#col").inner_text()
         print("머리에 폴더 아이콘, '연결됨' 없음")
+        # 입력 칸: 한 줄이면 스크롤 막대가 없고, 최대 높이를 넘을 때만 생긴다
+        ta = pg.locator(".composer textarea")
+        ta.fill("한 줄")
+        ta.dispatch_event("input")
+        one = pg.evaluate("()=>{const t=document.querySelector('.composer textarea');return [getComputedStyle(t).overflowY,t.scrollHeight<=t.clientHeight]}")
+        ta.fill("\n".join(["줄"] * 15))
+        ta.dispatch_event("input")
+        many = pg.evaluate("()=>{const t=document.querySelector('.composer textarea');return [getComputedStyle(t).overflowY,t.offsetHeight]}")
+        assert one == ["hidden", True] and many[0] == "auto" and many[1] <= 200, (one, many)
+        ta.fill("")
+        ta.dispatch_event("input")
+        print("입력 칸 스크롤 막대: 한 줄", one, "/ 15줄", many)
 
         # 6) 구역 접기
         pg.locator("aside .ssec[data-sec=recent]").click()
@@ -218,9 +230,14 @@ try:
         assert pg.locator("#rlist .rci").count() == 1
         print("최근 대화 구역을 접고 폄")
 
-        # 7) 영어 화면
+        # 7) 영어 화면: 한/EN을 바꾸어도 보던 대화와 입력 중인 글이 그대로 남는다
+        title0 = pg.inner_text("#gTitle")
+        pg.locator(".composer textarea").fill("쓰던 글")
         pg.evaluate("()=>I18N.set('en')")
         pg.wait_for_timeout(1500)
+        assert pg.inner_text("#gTitle") == title0 and pg.input_value(".composer textarea") == "쓰던 글", (pg.inner_text("#gTitle"), title0)
+        pg.locator(".composer textarea").fill("")
+        print("한/EN을 바꾸어도 보던 대화와 쓰던 글이 남음:", title0)
         side = pg.inner_text("aside")
         assert all(w in side for w in ("New", "Search", "Projects", "Recent chats")) and "새로 만들기" not in side, side[:200]
         pg.screenshot(path=str(OUT / "side_en.png"))
@@ -232,6 +249,22 @@ try:
         pg.evaluate("()=>{document.documentElement.dataset.theme='dark'}")
         pg.wait_for_timeout(300)
         pg.screenshot(path=str(OUT / "side_dark.png"))
+        pg.evaluate("()=>{document.documentElement.dataset.theme='light'}")
+
+        # 8) 지운 대화를 완전히 지우기: 확인 창을 거쳐 기록을 지우고, '지운 대화'에서도 사라진다
+        pg.locator("#rlist .rci").first.hover()
+        pg.locator("#rlist .rci").first.locator("[data-rdel]").click()
+        pg.locator(".dlg [data-ok]").click()
+        pg.wait_for_selector("#rlist [data-rtrash]", timeout=8000)
+        pg.locator("#rlist [data-rtrash]").click()
+        pg.locator(".dlg [data-purge]").first.click()
+        assert pg.locator(".dim:last-child .dlg h4").inner_text() == "완전히 지우기"
+        pg.screenshot(path=str(OUT / "side_purge.png"))
+        pg.locator(".dim:last-child [data-ok]").click()
+        pg.wait_for_function("()=>!document.querySelector('#rlist [data-rtrash]')", timeout=8000)
+        home = next(x for x in call("/api/state")["projects"] if x.get("kind") == "chats")
+        assert call("/api/project/trash?id=" + home["id"]) == [] and pg.locator(".dim").count() == 0
+        print("지운 대화를 완전히 지움(확인 창, 기록 삭제, 지운 대화 목록에서도 사라짐)")
         b.close()
     print("사이드바 시험 통과")
 finally:

@@ -1,4 +1,4 @@
-// SAIA 답 안의 화면(openui-lang 블록)을 연구보고서 모양으로 그린다. 채팅 안의 창(view-frame.html)과 결과 폴더에 저장한 HTML이 함께 쓴다.
+// SAIA 답 안의 화면(openui-lang 블록)을 연구보고서 모양으로 그린다. 대화 안의 창(view-frame.html)과 결과 폴더에 저장한 HTML이 함께 쓴다.
 // 글을 읽어 부품 나무로 만드는 일은 OpenUI의 언어 처리 부분(view-lang.js)이 하고, 이 파일은 그 나무를 화면으로 만든다.
 // 부품의 이름과 인자 순서는 tools/viewlib/library.mjs에 있고, 에이전트가 읽는 안내(view-guide.md)도 거기서 만든다.
 (function(){

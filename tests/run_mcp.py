@@ -1,5 +1,5 @@
 """내 도구의 MCP 서버 시험: 주소(http)와 실행 명령(stdio)과 설정 JSON으로 추가하고, 연결을 미리 확인하고,
-키를 화면에 보내지 않고, 채팅을 열 때 고른 에이전트에만 붙이는지(http를 못 받는 에이전트는 다리로) 확인한다."""
+키를 화면에 보내지 않고, 대화를 열 때 고른 에이전트에만 붙이는지(http를 못 받는 에이전트는 다리로) 확인한다."""
 import json
 import os
 import shutil
@@ -135,7 +135,7 @@ try:
     assert {t["name"] for t in st["mine"] if t["kind"] == "mcp"} == {"kosis", "kosis-bad", "fake_stat_mcp", "stat2"}
     print("화면에는 키 이름만 보냄")
 
-    # 5) 채팅을 열 때 고른 에이전트에만 붙인다. http를 못 받는 에이전트(Gemini 자리)는 다리로
+    # 5) 대화를 열 때 고른 에이전트에만 붙인다. http를 못 받는 에이전트(Gemini 자리)는 다리로
     p = call("/api/project/create", {"name": "mcp", "grade": "공개", "purpose": "", "location": ""})
     c = call("/api/chat/open", {"project": p["id"], "agent": "claude"})
     sv = servers_of(c)

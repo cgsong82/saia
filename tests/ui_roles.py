@@ -1,4 +1,4 @@
-"""역할 화면 시험: 새 채팅 화면의 역할 고르기, 메인이 맡긴 작업자 채팅이 왼쪽 목록과 작업 현황에 보이는지 화면 사진으로 남긴다."""
+"""역할 화면 시험: 새 대화 화면의 역할 고르기, 메인이 맡긴 작업자 대화가 왼쪽 목록과 작업 현황에 보이는지 화면 사진으로 남긴다."""
 import json
 import os
 import shutil
@@ -32,7 +32,7 @@ ANSWER = """Object.values(S.chats).forEach(c=>{const done=new Set(c.events.filte
 
 
 def answer_perms(pg):
-    for _ in range(10):   # 시험용 에이전트의 파일 쓰기 허락은 사람이 허락한다고 친다(작업자 채팅 것도)
+    for _ in range(10):   # 시험용 에이전트의 파일 쓰기 허락은 사람이 허락한다고 친다(작업자 대화 것도)
         pg.evaluate(ANSWER)
         pg.wait_for_timeout(150)
 
@@ -78,7 +78,7 @@ try:
                 if pg.locator("#col .end").count() >= i + 1:
                     break
             pg.wait_for_timeout(600)
-        # 맡긴 채팅은 왼쪽 목록에 개수만, 탭에는 보이지 않는다
+        # 맡긴 대화는 왼쪽 목록에 개수만, 탭에는 보이지 않는다
         assert pg.locator(".citem.kid").count() == 0 and pg.inner_text(".citem .kc") == "+2"
         assert pg.locator(".tab.sub").count() == 0, pg.locator(".tab.sub").count()
         assert "시도별 1인가구 발표자료" in pg.inner_text(".citem.live")
@@ -95,7 +95,7 @@ try:
         assert pg.locator("#art .bkid").count() == 2
         print("출력 칸:", pg.locator("#art .bsec").nth(2).inner_text().replace("\n", " ")[:120])
         pg.click(".tab[data-arttoggle]")
-        # 맡김 줄에서 작업자 채팅 열기: 그 탭만 나타나고, 작업 과정은 한 줄로 접혀 있다
+        # 맡김 줄에서 작업자 대화 열기: 그 탭만 나타나고, 작업 과정은 한 줄로 접혀 있다
         pg.locator("#col .sys a[data-go]").first.click()
         pg.wait_for_timeout(600)
         assert "내부 작업" in pg.locator(".tab.on[data-tab]").inner_text() and pg.locator(".tab.sub").count() == 1
@@ -112,7 +112,7 @@ try:
         pg.locator(".tab.on[data-tab] [data-hide]").click()
         pg.wait_for_timeout(300)
         assert pg.locator(".tab.sub").count() == 0
-        # 가운데 탭의 +N: 누르면 맡긴 채팅 탭이 모두 펴지고, 다시 누르면(−) 접힌다(왼쪽 목록의 +N과 같게)
+        # 가운데 탭의 +N: 누르면 맡긴 대화 탭이 모두 펴지고, 다시 누르면(−) 접힌다(왼쪽 목록의 +N과 같게)
         kc = pg.locator(".tab[data-main] .kc").first
         assert kc.inner_text() == "+2", kc.inner_text()
         kc.click()
@@ -121,7 +121,7 @@ try:
         pg.locator(".tab[data-main] .kc").first.click()
         pg.wait_for_timeout(300)
         assert pg.locator(".tab.sub").count() == 0 and pg.locator(".tab[data-main] .kc").first.inner_text() == "+2"
-        print("가운데 탭의 +2를 누르면 맡긴 채팅 탭 2개가 펴지고, −를 누르면 접힘")
+        print("가운데 탭의 +2를 누르면 맡긴 대화 탭 2개가 펴지고, −를 누르면 접힘")
         # 제목 바꾸기(탭 제목을 두 번 누름)
         pg.locator(".tab[data-main] .tn").first.dblclick()
         pg.fill("#rnTitle", "1인가구 발표자료 2쪽")
@@ -147,7 +147,7 @@ try:
         pg.fill("#view textarea", "")
         # 표 미리보기: 따옴표 안의 쉼표와 줄바꿈
         assert pg.evaluate("""JSON.stringify(parseCsv('지역,값\\n"서울, 부산",7\\n"줄\\n바꿈",1\\n',100))""") == '[["지역","값"],["서울, 부산","7"],["줄\\n바꿈","1"]]'
-        # 새 채팅 창: 마지막 설정을 가져오고, 열어 본 모델은 모델·추론 수준·모드를 고를 수 있다
+        # 새 대화 창: 마지막 설정을 가져오고, 열어 본 모델은 모델·추론 수준·모드를 고를 수 있다
         pg.click(".tab[data-tab=home]")
         pg.wait_for_timeout(500)
         assert pg.locator("select[data-nopt^='main|']").count() == 3, pg.locator("select[data-nopt]").count()

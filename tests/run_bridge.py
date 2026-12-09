@@ -1,9 +1,9 @@
 """stdio 다리(saia_bridge.py)와 결과 보기·지우기 시험.
 
 1) 다리가 SSE로 답하고 세션 번호(Mcp-Session-Id)를 요구하는 http MCP 서버와도 주고받는지
-2) http 연결을 지원하지 않는 에이전트(Gemini 자리)가 다리를 거쳐 게이트와 saia-chat을 받고, 다른 채팅에 일을 맡기는지
+2) http 연결을 지원하지 않는 에이전트(Gemini 자리)가 다리를 거쳐 게이트와 saia-chat을 받고, 다른 대화에 일을 맡기는지
 3) 차례가 끝나면 만든 파일을 알리고, 원본을 격리해서 내주는지
-4) SAIA 화면 밖에서 온 요청을 막는지, 채팅 지우기와 과제 빼기
+4) SAIA 화면 밖에서 온 요청을 막는지, 대화 지우기와 과제 빼기
 """
 import json
 import os
@@ -128,8 +128,8 @@ try:
     wait_for(lambda e: e in events[n:] and e["chat"] == g["id"] and e["kind"] == "turn_end", 60)
     ans = "".join(e["update"]["content"]["text"] for e in events[n:] if e["chat"] == g["id"] and e["kind"] == "update"
                   and e["update"].get("sessionUpdate") == "agent_message_chunk")
-    assert "Claude 채팅의 답" in ans, ans
-    print("Gemini 자리: 다리를 거쳐 Claude 채팅에 일을 맡기고 답을 받음")
+    assert "Claude 대화의 답" in ans, ans
+    print("Gemini 자리: 다리를 거쳐 Claude 대화에 일을 맡기고 답을 받음")
     # 3) 결과 보기
     n = len(events)
     call("/api/chat/prompt", {"id": c["id"], "text": "그림 만들어 줘"})
@@ -153,7 +153,7 @@ try:
     call("/api/project/remove", {"id": p["id"]})
     st = call("/api/state")
     assert not st["projects"] and not st["chats"], st
-    print("밖에서 온 요청 거절, 채팅 지우기:", moved, "/ 과제 빼기")
+    print("밖에서 온 요청 거절, 대화 지우기:", moved, "/ 과제 빼기")
     print("모든 시험 통과")
 finally:
     srv.terminate()

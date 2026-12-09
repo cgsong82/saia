@@ -1,4 +1,4 @@
-"""채팅끼리 일 주고받기(saia-chat) 시험: 맡기기와 답 돌려받기, 연쇄 금지, 횟수 상한, 대화기록."""
+"""대화끼리 일 주고받기(saia-chat) 시험: 맡기기와 답 돌려받기, 연쇄 금지, 횟수 상한, 대화기록."""
 import json
 import os
 import shutil
@@ -78,7 +78,7 @@ try:
         assert r.get("chat_tool"), r
     # 1) 맡기고 답 돌려받기
     ans = ask(a["id"], "DeepSeek에게 맡겨")
-    assert "DeepSeek 채팅의 답" in ans and "1,737,745" in ans, ans
+    assert "DeepSeek 대화의 답" in ans and "1,737,745" in ans, ans
     got = [e for e in events if e["chat"] == b["id"] and e["kind"] == "user"][-1]
     assert got["meta"]["by_agent"] and got["text"].startswith("[Claude에서 맡긴 일]"), got
     assert any(e["chat"] == b["id"] and e["kind"] == "relay_reply" for e in events)
@@ -101,7 +101,7 @@ try:
     print("연쇄 금지: 받은 쪽이 다시 넘기려다 거절됨")
     # 3) 사람 질문 하나에 3번까지
     ans = ask(a["id"], "4번 맡겨")
-    assert ans.count("DeepSeek 채팅의 답") == 3 and "횟수(3번)" in ans, ans
+    assert ans.count("DeepSeek 대화의 답") == 3 and "횟수(3번)" in ans, ans
     print("횟수 상한: 3번 맡기고 4번째는 거절됨")
     # 4) 대화기록
     talk = (Path(p["path"]) / ".saia" / "conversation-log.md").read_text(encoding="utf-8")

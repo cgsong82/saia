@@ -97,12 +97,12 @@ try:
     assert cred.exists()
     err = next((app / "runtime" / "logs").glob(f"claude_{c['id']}.stderr.log")).read_text(encoding="utf-8")
     assert f"CLAUDE_CONFIG_DIR={home}" in err, err
-    print("새 창 로그인 뒤 채팅 시작, 전용 폴더:", home.relative_to(app))
+    print("새 창 로그인 뒤 대화 시작, 전용 폴더:", home.relative_to(app))
     assert call("/api/check")["agents"]["claude"]["login"]["signed_in"] is True
     call("/api/agent/logout", {"agent": "claude"})
     assert not cred.exists()
     wait_for(lambda e: e["chat"] == c["id"] and e["kind"] == "status" and e["status"] == "suspended")
-    print("로그아웃: 로그인 파일 지움, 열린 채팅은 꺼짐")
+    print("로그아웃: 로그인 파일 지움, 열린 대화는 꺼짐")
     call("/api/agent/login", {"agent": "claude"})
     wait_file(cred, True)
     print("모델 상태 창의 로그인 단추: 새 창 로그인으로 로그인 파일 생김")
@@ -119,7 +119,7 @@ try:
         call("/api/agent/login", {"agent": "gemini"})
         raise AssertionError("Gemini는 모델 상태 창에서 로그인하지 않아야 함")
     except urllib.error.HTTPError as e:
-        assert "채팅을 열면" in json.loads(e.read().decode())["error"]
+        assert "대화를 열면" in json.loads(e.read().decode())["error"]
     print("모든 시험 통과")
 finally:
     srv.terminate()

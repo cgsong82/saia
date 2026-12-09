@@ -1,12 +1,16 @@
 ## What's new in {version}
 
+- "Deleted chats" has an ✕ next to "Restore" that deletes a chat permanently, after a confirmation. Files made or attached in the chat stay in the folder.
+- Switching between 한 and EN keeps you in the chat you were in, with the Activity panel and the text you were typing, instead of going back to a new chat.
+- The input box shows a scrollbar only when the text is taller than the box, and the scrollbar is thin and light.
+- The Korean screen now says 대화 for every chat, in projects as well as in Recent chats (it used to say 채팅 in projects). The English screen is unchanged.
+
+### Earlier in 0.4
+
 - Each chat under "Recent chats" has an ✕ that deletes it. A deleted chat is kept, and "Deleted chats" under the list brings it back.
 - In a project, the "+N" next to a chat tab shows the chats it delegated as tabs, the same as "+N" in the sidebar. Click it again (−) to hide them.
 - A folder icon next to the chat title opens the chat's folder, instead of showing the full path. Hover over it to see the path.
 - The plain "Connected" line no longer appears when a chat starts. Lines with something to say, such as a resumed session or the number of gates, still appear.
-
-### Earlier in 0.4
-
 - SAIA opens on the new chat screen when it starts.
 - In a new chat, your first message shows right away and the agent answers as soon as it has started (or after you sign in), instead of the message appearing only after the agent is ready.
 - General chats have "Activity" at the top right again, for the progress, inputs and outputs of the chat.

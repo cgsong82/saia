@@ -1,4 +1,4 @@
-"""채팅의 파일 단추 시험.
+"""대화의 파일 단추 시험.
 - 차례 안에서 만든 파일에 단추를 붙인다(files).
 - 파일을 고치지 않았어도 답이 경로나 이름으로 가리키는 과제 파일에 단추를 붙인다(named). 다시 시도한 답이 앞서 만든 파일을 가리킬 때도 같다.
   짧은 이름(8자 미만)은 경로가 함께 나올 때만 붙인다.
@@ -103,7 +103,7 @@ try:
     assert [f["path"] for f in arts[1]["files"]] == ["results/검증_결과.md"] and not arts[1]["named"], arts[1]
     print("답 뒤에 이어진 일에서 만든 파일: results/검증_결과.md (이미 붙인 test.md는 다시 붙이지 않음)")
 
-    # 5) 지난 채팅으로 다시 열어도 단추가 남는다
+    # 5) 지난 대화로 다시 열어도 단추가 남는다
     evs = call(f"/api/chat/events?id={c['id']}")
     assert sum(1 for e in evs if e["kind"] == "artifacts") == 5, [e for e in evs if e["kind"] == "artifacts"]
     try:

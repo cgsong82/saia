@@ -1,7 +1,7 @@
-/* SAIA 답 안의 화면 모양(연구보고서 모양). 채팅 안의 창과 결과 폴더에 저장한 HTML이 함께 쓴다. 그래프의 색은 view-render.js에 있다. */
+/* SAIA 답 안의 화면 모양(연구보고서 모양). 대화 안의 창과 결과 폴더에 저장한 HTML이 함께 쓴다. 그래프의 색은 view-render.js에 있다. */
 :root{--sv-text:#1b1b1a;--sv-muted:#6f6f6b;--sv-line:#e4e4e1;--sv-line2:#cfcfca;--sv-soft:#f4f4f2;--sv-panel:#fff;--sv-accent:#1f3a5f;--sv-head:#f1f3f6;--sv-rule:#3a3a38}
 html[data-theme=dark]{--sv-text:#e7e7e5;--sv-muted:#9a9a96;--sv-line:#2c2c2c;--sv-line2:#3d3d3d;--sv-soft:#222;--sv-panel:#1a1a1a;--sv-accent:#9db8da;--sv-head:#212833;--sv-rule:#8a8a86}
-/* 앱과 같은 밝기 설정(color-scheme)을 써야 채팅 안의 창 바탕이 투명하게 남는다(다르면 브라우저가 창 바탕을 흰색으로 칠한다) */
+/* 앱과 같은 밝기 설정(color-scheme)을 써야 대화 안의 창 바탕이 투명하게 남는다(다르면 브라우저가 창 바탕을 흰색으로 칠한다) */
 html{color-scheme:light}html[data-theme=dark]{color-scheme:dark}
 ::-webkit-scrollbar{width:10px;height:8px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}::-webkit-scrollbar-button{display:none}
 ::-webkit-scrollbar-thumb{background:var(--sv-line2);border:2px solid transparent;border-radius:6px;background-clip:padding-box}

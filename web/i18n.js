@@ -117,6 +117,7 @@
     t: s => (lang === "en" ? tr(s) : s),   // confirm 같은 대화상자 글에 쓴다
     set(v) {
       try { localStorage.setItem(KEY, v); } catch (e) { /* 없음 */ }
+      try { if (window.I18N_KEEP) window.I18N_KEEP(); } catch (e) { /* 없음 */ }   // 새로 고친 뒤 보던 화면으로 돌아오게 남긴다
       location.reload();
     },
     missing: () => [...miss].sort(),

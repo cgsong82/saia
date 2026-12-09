@@ -1,4 +1,4 @@
-"""시험용 에이전트로 서버를 띄우고, 화면에서 과제를 만들고 채팅해 본 뒤 화면 사진을 남긴다."""
+"""시험용 에이전트로 서버를 띄우고, 화면에서 과제를 만들고 대화해 본 뒤 화면 사진을 남긴다."""
 import json
 import os
 import shutil
@@ -12,7 +12,7 @@ from playwright.sync_api import sync_playwright
 
 
 def open_agent(pg, agent):
-    """새 채팅 창에서 주 모델을 고르고 채팅을 연다."""
+    """새 대화 창에서 주 모델을 고르고 대화를 연다."""
     pg.select_option("select[data-nrole=main]", agent)
     pg.click("#ncOpen")
 
@@ -89,7 +89,7 @@ try:
         open_agent(pg, "codex")
         pg.wait_for_timeout(1500)
         pg.screenshot(path=str(OUT / "3c_exit.png"))
-        print("멈춘 채팅 상태:", pg.inner_text("#working") or "(표시 없음)")
+        print("멈춘 대화 상태:", pg.inner_text("#working") or "(표시 없음)")
         pg.click(".tab.on .x")
         pg.wait_for_timeout(300)
         pg.click(".tab[data-tab=home]")
@@ -211,7 +211,7 @@ try:
         pg.click(".citem[data-file] >> nth=0")
         pg.wait_for_timeout(700)
         pg.screenshot(path=str(OUT / "13_reopened.png"))
-        print("다시 연 채팅 상태 점:", pg.get_attribute("#opts .dot", "class"), pg.get_attribute("#opts .dot", "title"))
+        print("다시 연 대화 상태 점:", pg.get_attribute("#opts .dot", "class"), pg.get_attribute("#opts .dot", "title"))
         pg.evaluate("document.querySelector('#opts .dot').className='dot busy'")
         pg.screenshot(path=str(OUT / "13c_busy_light.png"), clip={"x": 330, "y": 700, "width": 950, "height": 100})
         print("일하는 중 점 색(밝은 화면):", pg.evaluate("getComputedStyle(document.querySelector('#opts .dot')).backgroundColor"))
@@ -287,7 +287,7 @@ try:
         assert (old / "AGENTS.md").exists() and (old / "results").is_dir() and "이어서" in (old / "purpose.md").read_text(encoding="utf-8")
         print("이미 있는 폴더 넣기:", sorted(x.name for x in old.iterdir()))
         pg.screenshot(path=str(OUT / "20_oldadded.png"))
-        # 채팅 지우기와 되살리기
+        # 대화 지우기와 되살리기
         pg.evaluate("S.cur=S.projects.find(p=>p.kind!=='chats').id;S.open[S.cur]=true;render();loadPast(S.cur)")
         pg.wait_for_selector(".citem", timeout=5000)
         before = pg.locator(".citem").count()
@@ -301,7 +301,7 @@ try:
         pg.screenshot(path=str(OUT / "19b_trash.png"))
         pg.click("[data-restore] >> nth=0")
         pg.wait_for_function(f"document.querySelectorAll('.citem').length=={before}", timeout=5000)
-        print("지운 채팅 되살리기: 목록 수", before, "그대로 돌아옴")
+        print("지운 대화 되살리기: 목록 수", before, "그대로 돌아옴")
         sk = work / "스킬" / "hwpx-master"
         sk.mkdir(parents=True)
         (sk / "SKILL.md").write_text("---\nname: hwpx-master\ndescription: HWPX 형식의 공문, 기안문, 보고서를 작성하거나 한글 양식을 채울 때 사용한다.\n---\n본문", encoding="utf-8")
