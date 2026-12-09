@@ -3,6 +3,7 @@
 - '새로 만들기 → 새 대화'는 과제 목록에 없는 대화 공간에서 채팅을 연다. '최근 대화'에는 이 일반 대화만 최근 것부터 이름만 보이고,
   과제의 채팅은 과제 아래에만 있다. 닫은 일반 대화를 누르면 이전 대화를 이어서 연다.
 - 검색(Ctrl+K)은 모든 과제의 채팅 제목, 질문, 답에서 찾고, 찾은 낱말을 굵게 보이며, Enter나 누르면 그 채팅을 연다.
+- 일반 대화는 탭 줄 없는 화면에서 시작 화면(입력 칸과 모델)으로 열고(Ctrl+N), '과제로 옮기기'로 대화와 만든 파일을 과제로 옮긴다.
 - 과제와 최근 대화 구역은 머리를 눌러 접고 편다.
 화면 사진을 남긴다(인자로 폴더를 주면 그곳에)."""
 import json
@@ -78,25 +79,40 @@ try:
         assert pg.locator("#rlist .rci").count() == 0, pg.locator("#rlist").inner_text()
         print("과제의 채팅은 과제 아래에만 있고 최근 대화에는 없음")
 
-        # 3) 새로 만들기 → 새 대화: 과제 목록에 없는 대화 공간에서 새 채팅을 열고, 최근 대화에 쌓인다
+        # 3) 새로 만들기 → 새 대화: 과제 목록에 없는 대화 공간의 시작 화면(입력 칸과 모델만)에서 첫 글을 보내면 바로 시작한다
+        def settle(cid, n):   # 차례가 끝날 때까지 기다리며, 시험용 에이전트가 파일 쓰기 허락을 물으면 허락한다
+            pg.wait_for_function("""([cid,n])=>{const c=S.chats[cid];if(!c)return false;const done=new Set(c.events.filter(e=>e.kind==='permission_answer').map(e=>e.pid));
+                c.events.filter(e=>e.kind==='permission'&&!done.has(e.pid)).forEach(e=>api('/api/chat/permission',{id:cid,pid:e.pid,option:'a1'}).catch(()=>{}));
+                return c.events.filter(e=>e.kind==='turn_end').length>n&&c.status==='idle'}""", arg=[cid, n], timeout=30000)
+
+        def start(text):   # 시작 화면에서 첫 글을 보내고, 새 대화의 id를 돌려준다
+            pg.wait_for_selector("#gq", timeout=8000)
+            assert pg.locator("#main .tabs").count() == 0 and pg.locator("#gagent").count() == 1
+            pg.fill("#gq", text)
+            pg.keyboard.press("Enter")
+            pg.wait_for_function("()=>{const p=curProject();const t=p&&S.tab[p.id];return t&&t!=='home'&&S.chats[t]}", timeout=10000)
+            cid = pg.evaluate("()=>S.tab[curProject().id]")
+            settle(cid, 0)
+            return cid
+
         pg.locator("#btnCreate").click()
         items = pg.locator("#optMenu .oi").all_inner_texts()
-        assert items == ["새 대화", "새 과제"], items
+        assert items[0].startswith("새 대화") and "Ctrl+N" in items[0] and items[1] == "새 과제", items
         pg.locator("#optMenu [data-i='0']").click()
         pg.wait_for_function("()=>{const p=curProject();return p&&p.kind==='chats'&&S.tab[p.id]==='home'}", timeout=8000)
         home = pg.evaluate("()=>curProject()")
         assert home["name"] == "대화" and home["name"] not in pg.locator("#plist").inner_text(), home
-        pg.locator("#ncOpen").click()
-        pg.wait_for_function("pid=>{const t=S.tab[pid];return t&&t!=='home'&&S.chats[t]&&S.chats[t].status==='idle'}", arg=home["id"], timeout=20000)
-        cg = pg.evaluate("pid=>S.tab[pid]", home["id"])
-        ask(cg, "파일 알려줘")
+        pg.screenshot(path=str(OUT / "side_start.png"))
+        cg = start("파일 알려줘")
+        assert pg.locator(".pbar.gen .title").inner_text() == "파일 알려줘" and pg.locator("#btnMove").count() == 1 and pg.locator("#main .tabs").count() == 0
         pg.wait_for_function("()=>document.querySelectorAll('#rlist .rci').length===1", timeout=8000)
-        assert pg.locator("#rlist .rci .ct").all_inner_texts() == ["파일 알려줘"]
-        pg.locator("#btnCreate").click()
-        pg.locator("#optMenu [data-i='0']").click()   # 두 번째 새 대화도 같은 대화 공간을 쓴다
+        pg.screenshot(path=str(OUT / "side_general.png"))
+        pg.keyboard.press("Control+n")   # 단축키로 새 대화
         pg.wait_for_function("pid=>S.cur===pid&&S.tab[pid]==='home'", arg=home["id"], timeout=8000)
+        cg2 = start("그림 그려 줘")
+        pg.wait_for_function("()=>document.querySelectorAll('#rlist .rci').length===2", timeout=8000)
         assert len([p for p in pg.evaluate("()=>S.projects") if p.get("kind") == "chats"]) == 1
-        print("새 대화: 대화 공간(과제 목록에 없음)에서 열리고 최근 대화에 쌓임")
+        print("새 대화(메뉴와 Ctrl+N): 탭 줄 없는 시작 화면에서 첫 글을 보내면 시작, 최근 대화에 쌓임, 대화 공간은 하나")
 
         # 4) 닫은 일반 대화도 최근 대화에 남고, 누르면 이전 대화를 이어서 연다
         pg.evaluate("cid=>closeChat(cid)", cg)
@@ -111,11 +127,26 @@ try:
         pg.wait_for_function("pid=>{const t=S.tab[pid];return S.cur===pid&&t&&S.chats[t]&&S.chats[t].status!=='closed'&&S.chats[t].events.some(e=>e.kind==='user')}", arg=home["id"], timeout=20000)
         print("닫은 일반 대화를 최근 대화에서 누르면 이어서 엶, 새 과제 창도 열림")
 
+        # 4b) 과제로 옮기기: 대화 기록과 그 대화에서 만든 파일이 과제로 가고, 과제 아래에서 이어서 열린다
+        pg.locator("#rlist .rci", has_text="그림 그려 줘").click()
+        pg.wait_for_function("cid=>S.tab[S.cur]===cid", arg=cg2, timeout=10000)
+        made = sorted(x.name for x in (Path(home["path"]) / "results").glob("*"))
+        assert "chart.html" in made, made
+        pg.locator("#btnMove").click()
+        pg.locator(".dlg input[name=mvp][value='%s']" % pa["id"]).check()
+        pg.locator(".dlg [data-ok]").click()
+        pg.wait_for_function("([pid,cid])=>S.cur===pid&&S.tab[pid]===cid&&S.chats[cid]&&S.chats[cid].status!=='closed'", arg=[pa["id"], cg2], timeout=20000)
+        assert (Path(pa["path"]) / "results" / "chart.html").is_file() and not (Path(home["path"]) / "results" / "chart.html").exists()
+        assert "그림 그려 줘" in pg.locator("#plist").inner_text()
+        pg.wait_for_function("()=>document.querySelectorAll('#rlist .rci').length===1", timeout=8000)
+        ask(cg2, "파일 알려줘")   # 옮긴 대화에서 이어서 묻는다
+        print("과제로 옮기기: 기록과 만든 파일(chart.html)이 인구 과제로 가고, 과제 아래에서 이어서 물을 수 있음")
+
         # 5) 검색은 과제의 채팅과 일반 대화를 모두 찾는다
         pg.keyboard.press("Control+k")
         pg.wait_for_selector("#sq", timeout=3000)
         pg.fill("#sq", "만들어 둔")
-        pg.wait_for_function("()=>document.querySelectorAll('#sres .r').length===2", timeout=8000)
+        pg.wait_for_function("()=>document.querySelectorAll('#sres .r').length===3", timeout=8000)
         where = pg.locator("#sres .r .wh").all_inner_texts()
         assert any("예산 과제" in w for w in where) and any("대화" in w for w in where) and pg.locator("#sres mark").count() >= 2, where
         pg.screenshot(path=str(OUT / "side_search.png"))
@@ -123,7 +154,7 @@ try:
         pg.locator("#btnSearch").click()
         pg.fill("#sq", "시험용 숫자")   # 두 낱말이 모두 들어 있는 대화
         pg.wait_for_selector("#sres .r", timeout=8000)
-        assert pg.locator("#sres .r").count() == 1 and "인구 과제" in pg.locator("#sres .r").inner_text()
+        assert pg.locator("#sres .r").count() == 1 and "화면 보여 줘" in pg.locator("#sres .r").inner_text()
         pg.keyboard.press("Enter")
         pg.wait_for_function("pid=>S.cur===pid", arg=pa["id"], timeout=10000)
         print("검색: 과제의 채팅과 일반 대화를 함께 찾고, Enter로 그 채팅을 엶")

@@ -190,6 +190,16 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .file .fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px}
 .empty{margin:auto;text-align:center;color:var(--muted);max-width:520px;padding:30px}
 .newchat{max-width:640px;margin:36px auto;padding:0 20px;text-align:left}
+.gstart{max-width:720px;margin:0 auto;padding:18vh 20px 0}
+.gstart h3{font-size:20px;font-weight:600;margin:0 0 16px;text-align:center}
+.gbox{border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:10px 12px 8px;box-shadow:0 1px 6px rgba(0,0,0,.04)}
+.gbox:focus-within{border-color:var(--accent)}
+.gbox textarea{border:0;padding:4px 2px;resize:none;min-height:64px;max-height:40vh;font-size:14px;background:transparent}.gbox textarea:focus{outline:none}
+.gbar{display:flex;align-items:center;gap:6px;margin-top:6px}.gbar select{width:auto;max-width:200px;font-size:12.5px;padding:3px 6px}.gbar .sp{flex:1}
+.gbar .gsend{width:34px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.ghint{font-size:12px;color:var(--muted);text-align:center;margin-top:10px}
+.pbar.gen{padding:8px 16px 6px;border-bottom:1px solid var(--line)}.pbar.gen .sp{flex:1}
+.optmenu .oi kbd{margin-left:auto;font:11px var(--font);color:var(--muted)}
 .newchat h3{font-size:15px;font-weight:600;margin:0 0 14px}
 .newchat .ntitle{width:100%;font-size:14px;padding:8px 10px}
 .newchat .nsec{font-size:12.5px;font-weight:600;margin:18px 0 6px;color:var(--text)}
@@ -483,7 +493,7 @@ async function ouiCopyTables(key){
 function ouiMenu(btn,items){   // 단추 아래에 작은 메뉴를 연다. items: [이름, 할 일, 쓸 수 없으면 true]
   if($("#optMenu")){closeOptMenu();return}
   const r=btn.getBoundingClientRect(),m=document.createElement("div");m.className="optmenu";m.id="optMenu";m.style.width="250px";
-  m.innerHTML=`<div class="og">${items.map((x,i)=>`<div class="oi" data-i="${i}"${x[2]?' style="opacity:.45;pointer-events:none"':""}><span class="ck"></span>${esc(x[0])}</div>`).join("")}</div>`;
+  m.innerHTML=`<div class="og">${items.map((x,i)=>`<div class="oi" data-i="${i}"${x[2]?' style="opacity:.45;pointer-events:none"':""}><span class="ck"></span>${esc(x[0])}${x[3]?`<kbd>${esc(x[3])}</kbd>`:""}</div>`).join("")}</div>`;
   document.body.appendChild(m);
   m.style.left=Math.max(8,Math.min(r.left,innerWidth-258))+"px";
   const below=r.bottom+4+m.offsetHeight<innerHeight;m.style.top=(below?r.bottom+4:r.top-4-m.offsetHeight)+"px";
@@ -843,15 +853,22 @@ function openRecent(x){   // 최근 대화나 검색 결과에서 고른 채팅�
   if(!x)return;const p=S.projects.find(y=>y.id===x.project);if(!p)return;
   if(S.chats[x.id]&&S.chats[x.id].status!=="closed"){goChat(x.id);return}
   if(x.blocked){toast(`'${gradeName("비공개")}' 과제에서는 이 에이전트로 열 수 없습니다`);return}
-  S.cur=p.id;if(p.kind!=="chats"){S.open[p.id]=true;saveOpen()}render();reopenChat(p,x.file);
+  if(p.kind==="chats")parkGeneral(x.id);else{S.open[p.id]=true;saveOpen()}
+  S.cur=p.id;render();reopenChat(p,x.file);
 }
 let recentT=0;
 async function loadRecent(){try{S.recent=await api("/api/chats/recent")}catch(e){S.recent=S.recent||[]}renderRecent()}
 function scheduleRecent(){clearTimeout(recentT);recentT=setTimeout(loadRecent,1500)}
-function createMenu(btn){ouiMenu(btn,[["새 대화",newChat],["새 과제",dlgNew]])}
-async function newChat(){   // 과제 밖의 일반 대화: 대화 공간(처음이면 만든다)에서 새 채팅 화면을 연다
-  try{const p=await api("/api/chats/home",{lang:I18N.lang});if(!S.projects.find(x=>x.id===p.id))await loadState();
-    S.cur=p.id;S.tab[p.id]="home";render()}catch(e){toast(e.message)}
+function createMenu(btn){ouiMenu(btn,[["새 대화",newChat,false,"Ctrl+N"],["새 과제",dlgNew]])}
+async function chatHome(){const p=await api("/api/chats/home",{lang:I18N.lang});if(!S.projects.find(x=>x.id===p.id))await loadState();return S.projects.find(x=>x.id===p.id)}
+async function parkGeneral(keep){   // 일반 대화는 쉬고 있는 것을 둘까지만 켜 두고 오래된 것부터 끈다(다시 누르면 이어서 연다)
+  const home=S.projects.find(p=>p.kind==="chats");if(!home)return;
+  const idle=Object.values(S.chats).filter(c=>c.project===home.id&&!isKid(c)&&c.id!==keep&&["idle","suspended","exited"].includes(c.status))
+    .sort((a,b)=>((b.events[b.events.length-1]||{}).t||0)-((a.events[a.events.length-1]||{}).t||0));
+  for(const c of idle.slice(1)){await api("/api/chat/close",{id:c.id}).catch(()=>{});c.status="closed"}
+}
+async function newChat(){   // 과제 밖의 일반 대화: 대화 공간(처음이면 만든다)의 시작 화면을 연다
+  try{const p=await chatHome();parkGeneral(S.tab[p.id]);S.cur=p.id;S.tab[p.id]="home";closeOptMenu();render();setTimeout(()=>{const q=$("#gq");if(q)q.focus()},0)}catch(e){toast(e.message)}
 }
 function dlgSearch(){
   if(document.querySelector(".dlg .sres"))return;
@@ -929,8 +946,64 @@ function dlgTrash(p){
     b.closest(".mrow").remove();await loadPast(p.id);if(!(S.trash[p.id]||[]).length)d.remove()}catch(e){toast(e.message)}});
 }
 function render(){renderSide();renderMain()}
+function renderGeneral(p){   // 일반 대화(대화 공간): 탭 줄과 작업 현황 없이 대화 하나만 크게
+  const m=$("#main");let tab=S.tab[p.id];const c=S.chats[tab];
+  if(!c||c.status==="closed")tab=S.tab[p.id]="home";
+  const title=tab==="home"?"새 대화":((c.custom_title&&c.title)||chatName(c)||"새 대화"),canMove=tab!=="home"&&!isKid(c)&&(c.events||[]).some(e=>e.kind==="user");
+  m.innerHTML=`<div class="pbar gen"><span class="title" ${tab!=="home"&&!isKid(c)?'id="gTitle" title="두 번 누르면 제목을 바꿉니다"':""}>${esc(title)}</span>
+      <span class="path" id="ppath" title="이 대화가 쓰는 폴더를 엽니다">${esc(p.path)}</span><span class="sp"></span>
+      ${canMove?'<button class="ghost" id="btnMove" title="이 대화와 대화에서 만든 파일을 과제로 옮깁니다">과제로 옮기기</button>':""}</div>
+    <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
+  $("#ppath").onclick=()=>api("/api/open-folder",{id:p.id}).catch(()=>{});
+  if($("#gTitle"))$("#gTitle").ondblclick=()=>dlgRename(tab);
+  if($("#btnMove"))$("#btnMove").onclick=()=>dlgMoveChat(c);
+  if(tab==="home")renderStart(p);else renderChat(c);
+  renderArt(p);
+}
+function renderStart(p){   // 일반 대화의 시작 화면: 입력 칸과 모델만 고르고 첫 글을 보내면 바로 시작한다
+  const v=$("#view"),d=setupOf(p),agents=Object.entries(S.agents).filter(([k])=>availOf(k)||d.roles.main===k);
+  const modelSel=()=>{const o=optList(d.roles.main).find(x=>x.category==="model");if(!o)return "";
+    const cur=d.opts.main[o.id]!=null?d.opts.main[o.id]:o.value;
+    return `<select id="gmodel" data-oid="${esc(o.id)}" title="모델">${(o.options||[]).map(x=>`<option value="${esc(x.value)}" ${String(cur)===String(x.value)?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`};
+  const keep=S.gdraft||"";
+  v.innerHTML=`<div class="gstart"><h3>새 대화</h3><div class="gbox"><textarea id="gq" rows="3" placeholder="무엇이든 물어보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
+    <div class="gbar"><select id="gagent" title="에이전트">${agents.map(([k,a])=>{const row=S.check&&rowOf(k),need=row&&row.need;
+      return `<option value="${k}" ${d.roles.main===k?"selected":""}>${esc(a.name)}${need?` (${need})`:""}</option>`}).join("")}</select>${modelSel()}
+      <span class="sp"></span><button class="primary gsend" id="gsend" title="보내기 (Enter)">↵</button></div></div>
+    <div class="ghint">과제 없이 바로 묻는 대화입니다. 왼쪽 '최근 대화'에 남고, 필요하면 과제로 옮길 수 있습니다.</div></div>`;
+  const q=$("#gq");q.value=keep;q.oninput=()=>{S.gdraft=q.value};
+  q.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("#gsend").click()}};
+  $("#gagent").onchange=e=>{d.roles.main=e.target.value;d.opts.main={};renderStart(p);$("#gq").focus()};
+  if($("#gmodel"))$("#gmodel").onchange=e=>{d.opts.main[e.target.dataset.oid]=e.target.value};
+  $("#gsend").onclick=async()=>{
+    const text=q.value.trim();if(!text){q.focus();return}
+    const role_opts={};for(const r of ROLES){role_opts[r]={};for(const o of optList(d.roles[r]))role_opts[r][o.id]=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value}
+    $("#gsend").disabled=true;
+    if(!await openChat(p.id,d.roles.main,{title:"",roles:d.roles,role_opts,refs:[]})){$("#gsend").disabled=false;return}
+    S.gdraft="";const id=S.tab[p.id];p.roles=Object.assign({},d.roles);
+    for(let i=0;i<1200;i++){const c=S.chats[id];if(!c)return;   // 에이전트가 켜지면 첫 글을 보낸다. 로그인이 필요하거나 켜지 못하면 입력 칸에 남겨 둔다
+      if(c.status==="idle")break;
+      if(["exited","closed","auth","suspended"].includes(c.status)||i===1199){c._draft=text;if(S.tab[p.id]===id)renderMain();return}
+      await new Promise(r=>setTimeout(r,100))}
+    try{await api("/api/chat/prompt",{id,text})}catch(e){const c=S.chats[id];if(c)c._draft=text;toast(e.message)}
+  };
+}
+function dlgMoveChat(c){
+  const projs=S.projects.filter(p=>p.kind!=="chats"),ext=(S.agents[c.agent]||{}).external;
+  if(!projs.length){toast("옮길 과제가 없습니다. 먼저 새 과제를 만드세요");return}
+  const d=dialog(`<h4>과제로 옮기기</h4><div class="hint" style="margin:0 0 8px">대화와, 이 대화에서 만든 파일과 붙인 파일을 고른 과제 폴더로 옮깁니다. 옮긴 뒤에는 과제 아래에서 이어서 엽니다.</div>
+    <div class="mrows">${projs.map((p,i)=>{const no=ext&&p.grade==="비공개";return `<label class="chk" style="${no?"opacity:.5":""}" title="${no?`외부 모델과 나눈 대화는 '${esc(gradeName("비공개"))}' 과제로 옮길 수 없습니다`:esc(p.path)}">
+      <input type="radio" name="mvp" value="${p.id}" ${no?"disabled":""} ${!no&&p.id===(projs.find(x=>!(ext&&x.grade==="비공개"))||{}).id?"checked":""}><span>${esc(p.name)}</span></label>`}).join("")}</div>
+    <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>옮기기</button></div>`,
+    async dd=>{const r=dd.querySelector("input[name=mvp]:checked");if(!r)throw new Error("과제를 고르세요");
+      const res=await api("/api/chat/move",{id:c.id,project:r.value});delete S.chats[c.id];
+      const home=S.projects.find(p=>p.kind==="chats");if(home&&S.tab[home.id]===c.id)S.tab[home.id]="home";
+      await loadState();const p=S.projects.find(x=>x.id===res.project);S.cur=p.id;S.open[p.id]=true;saveOpen();
+      toast(`「${p.name}」 과제로 옮겼습니다`+(res.moved.length?` (파일 ${res.moved.length}개)`:""));loadRecent();await reopenChat(p,res.file)});
+}
 function renderMain(){
   const p=curProject(),m=$("#main");
+  if(p&&p.kind==="chats"){renderGeneral(p);return}
   if(!p){m.innerHTML=`<div class="view"><div class="empty"><div style="font-size:15px;color:var(--text);margin-bottom:6px">과제를 고르거나 새로 만드세요</div>
     과제 하나가 작업 공간 하나입니다. 과제 폴더 안에서 여러 에이전트와 채팅하고, 채팅 사이에 글을 넘길 수 있습니다.
     <div style="margin-top:16px"><button class="primary" onclick="dlgNew()">새 과제</button></div></div></div>`;return}
@@ -1534,14 +1607,16 @@ function listen(){
     if(e.kind==="opened"||(e.kind==="status"&&e.status==="closed")){renderMain();renderSide()}
     else{const p=curProject();if((p&&S.tab[p.id]===e.chat)||e.kind==="status"||e.kind==="artifacts")schedule()}   // 보고 있지 않은 채팅의 글은 화면을 다시 그리지 않는다
     if(e.kind==="user"||e.kind==="status")scheduleSide();
-    if(e.kind==="turn_end"||(e.kind==="status"&&e.status==="closed"))scheduleRecent()};
+    if(e.kind==="turn_end"||(e.kind==="status"&&e.status==="closed"))scheduleRecent();
+    if(e.kind==="user"){const p=curProject();if(p&&p.kind==="chats"&&S.tab[p.id]===e.chat)renderMain()}};   // 일반 대화: 첫 글이 오면 머리의 제목과 '과제로 옮기기'를 새로 그린다
 }
 async function runCheck(){S.check=null;renderChips();try{S.check=await api("/api/check")}catch(e){S.check=null}renderChips();if(curProject()&&S.tab[S.cur]==="home")renderMain()}
 $("#btnModels").onclick=dlgModels;
 $("#btnCreate").onclick=ev=>{ev.stopPropagation();createMenu(ev.currentTarget)};$("#btnSearch").onclick=dlgSearch;
 document.querySelectorAll("aside [data-ic]").forEach(el=>el.innerHTML=IC[el.dataset.ic]);
 document.querySelectorAll("aside .ssec").forEach(h=>h.onclick=()=>{const f=sideFold();f[h.dataset.sec]=!f[h.dataset.sec];try{localStorage.setItem("__LSP__-sfold",JSON.stringify(f))}catch(e){}renderSide()});
-addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="k"){e.preventDefault();dlgSearch()}});$("#btnTools").onclick=dlgTools;$("#btnVer").onclick=dlgUpdate;
+addEventListener("keydown",e=>{if(!(e.ctrlKey||e.metaKey)||e.shiftKey||e.altKey)return;const k=e.key.toLowerCase();
+  if(k==="k"){e.preventDefault();dlgSearch()}else if(k==="n"){e.preventDefault();if(document.querySelector(".dim"))return;newChat()}});$("#btnTools").onclick=dlgTools;$("#btnVer").onclick=dlgUpdate;
 $("#btnLang").innerHTML=`<span class="${I18N.lang==="ko"?"on":""}">한</span> / <span class="${I18N.lang==="en"?"on":""}">EN</span>`;
 $("#btnLang").onclick=()=>I18N.set(I18N.lang==="en"?"ko":"en");
 $("#btnTheme").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"":"dark";document.documentElement.dataset.theme=t;try{localStorage.setItem("__LSP__-theme",t)}catch(e){}};

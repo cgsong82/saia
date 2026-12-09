@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.4.4"
+APP_VERSION = "0.4.5"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -3264,6 +3264,82 @@ def delete_chat(project_id, chat_id):
     return str((bin_ / files[0].name).relative_to(Path(p["path"])))
 
 
+def move_chat(chat_id, target_id):
+    """일반 대화를 과제로 옮긴다. 대화 기록(그 대화가 일을 맡긴 작업자 채팅 포함)과, 그 대화에서 만든 결과 파일과 붙인 파일을
+    과제 폴더의 같은 자리로 옮긴다(같은 이름이 있으면 _2를 붙인다). 에이전트 세션은 작업 폴더에 묶여 있으므로, 옮긴 대화를 다시 열 때
+    세션을 불러오지 못하면 앞의 대화를 글로 넘겨 새 세션에서 이어 간다."""
+    src = next((x for x in load_projects() if x.get("kind") == "chats"), None)
+    dst = project_by_id(target_id)
+    if not src or not re.fullmatch(r"\w+", str(chat_id or "")):
+        raise ValueError("옮길 대화를 찾지 못했습니다")
+    if not dst or dst.get("kind") == "chats":
+        raise ValueError("옮길 과제를 찾지 못했습니다")
+    c = CHATS.get(chat_id)
+    if c and c.status in ("working", "waiting", "starting", "auth"):
+        raise ValueError("에이전트가 일하는 중입니다. 끝난 뒤에 옮기세요")
+    d = Path(src["path"]) / STATE / "chats"
+    logs = list(d.glob(f"*_{chat_id}.jsonl"))
+    if not logs:
+        raise ValueError("대화 기록을 찾지 못했습니다")
+    opened = next((e for e in read_log(logs[0]) if e.get("kind") == "opened"), {})
+    if dst["grade"] == "비공개" and CFG["agents"].get(opened.get("agent") or "", {}).get("external"):
+        raise ValueError(f"외부 모델과 나눈 대화는 '{GRADE_KO['비공개']}' 과제로 옮길 수 없습니다")
+    if c and c.status != "closed":
+        c.close()
+        time.sleep(0.3)   # 끄면서 남기는 마지막 줄까지 기록에 쓰인 뒤에 옮긴다
+    kids = child_logs(d, chat_id)
+    root_s, root_d = Path(src["path"]), Path(dst["path"])
+    rels = []
+    for f in logs[:1] + kids:   # 이 대화와 작업자가 만든 파일, 사람이 붙인 파일
+        for e in read_log(f):
+            if e.get("kind") == "artifacts":
+                rels += [x.get("path") for x in e.get("files") or [] if isinstance(x, dict)]
+            elif e.get("kind") == "user":
+                rels += [x if isinstance(x, str) else (x or {}).get("path") for x in (e.get("meta") or {}).get("files") or []]
+    renamed, moved = {}, []
+    for rel in dict.fromkeys(r for r in rels if r):
+        a = (root_s / rel).resolve()
+        if root_s.resolve() not in a.parents or not a.is_file() or STATE in a.relative_to(root_s.resolve()).parts:
+            continue
+        b, n = root_d / rel, 2
+        while b.exists():
+            b = (root_d / rel).with_name(f"{Path(rel).stem}_{n}{Path(rel).suffix}")
+            n += 1
+        b.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(a), str(b))
+        new = b.relative_to(root_d).as_posix()
+        moved.append(new)
+        if new != Path(rel).as_posix():
+            renamed[rel] = new
+    out_dir = root_d / STATE / "chats"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    def fix(e):   # 과제 id와 바뀐 파일 이름을 고쳐 적는다
+        if "project" in e:
+            e["project"] = dst["id"]
+        if e.get("kind") == "artifacts":
+            for x in e.get("files") or []:
+                if isinstance(x, dict) and x.get("path") in renamed:
+                    x["path"] = renamed[x["path"]]
+        if e.get("kind") == "user" and (e.get("meta") or {}).get("files"):
+            e["meta"]["files"] = [renamed.get(x, x) if isinstance(x, str) else x for x in e["meta"]["files"]]
+        return e
+    for f in logs[:1] + kids:
+        lines = []
+        for l in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                lines.append(json.dumps(fix(json.loads(l)), ensure_ascii=False))
+            except json.JSONDecodeError:
+                lines.append(l)
+        target = out_dir / f.name
+        if target.exists():
+            raise ValueError("같은 이름의 대화 기록이 과제에 이미 있습니다")
+        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        f.unlink()
+        CHATS.pop(f.stem.rsplit("_", 1)[-1], None)
+    return {"project": dst["id"], "file": logs[0].name, "moved": moved}
+
+
 def trashed_chats(p):
     """지운 채팅 목록(최근에 지운 것부터)."""
     d = Path(p["path"]) / STATE / "chats" / "지운 채팅"
@@ -4199,6 +4275,8 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/chat/permission":
                 CHATS[b["id"]].answer_permission(b["pid"], b.get("option"))
                 self._json({"ok": True})
+            elif u.path == "/api/chat/move":
+                self._json(move_chat(b.get("id"), b.get("project")))
             elif u.path == "/api/chat/close":
                 c = CHATS.get(b["id"])
                 if c:

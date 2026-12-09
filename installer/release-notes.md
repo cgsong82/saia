@@ -1,17 +1,18 @@
 ## What's new in {version}
 
-- "New" has "New chat" for a general chat outside any project, and "New project". General chats use a `Chats` folder (`대화` in Korean) in the project location, which does not appear in the project list.
-- "Recent chats" now lists only these general chats; project chats stay under their project. "Search" still finds both.
-- The "+" next to "Projects" is gone; create projects from "New".
-- Fixed: right after an update, the sidebar could stay in Korean in the English screen, because the app kept an old copy of the translation file. The app now loads the files of its own version.
+- General chats are simpler: "New chat" (or Ctrl+N) opens a start screen with one input box and a model choice, and the chat begins when you send the first message. A general chat shows one conversation without the tab bar and work panel; its title is at the top.
+- "Move to project" at the top of a general chat moves the chat, the files made or attached in it, and the chats it delegated to, into a project of your choice. The chat then continues under that project; if the agent cannot reload its session in the new folder, SAIA passes the earlier conversation along as text.
+- SAIA keeps at most two idle general chats running and closes older ones; clicking one under "Recent chats" reopens it.
 
 ### Earlier in 0.4
 
+- "New" has "New chat" for a general chat outside any project, and "New project"; general chats use a `Chats` folder (`대화` in Korean) and appear under "Recent chats", while project chats stay under their project.
 - The sidebar has "New" and "Search" (Ctrl+K) at the top, then "Projects" and "Recent chats", each with an icon. Search finds words in titles, questions and answers and opens the chat.
 - Views in answers are drawn in a research-report style: numbered figures and tables, units, notes and sources, key figures, right-aligned numbers, and a chart with bars and a line on two axes.
 - The buttons under a view are "Copy" (picture, tables and chart values, or code) and "Send to artifacts", which saves the view as HTML in the results folder and opens it on the right, where it can also be saved as a picture (PNG).
 - A chat that drew views before the update is told once, before its next question, to get the new view guide.
 - Views follow the app's light or dark theme, and scrollbars are thin and gray.
+- Right after an update, the app no longer keeps using an old copy of its translation file.
 
 ## Install
 
