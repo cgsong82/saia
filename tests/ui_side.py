@@ -223,6 +223,37 @@ try:
         ta.dispatch_event("input")
         print("입력 칸 스크롤 막대: 한 줄", one, "/ 15줄", many)
 
+        # 5d) 시작 화면: 로고와 인사, ＋로 파일 붙이기, 아래 폴더 단추로 과제를 골라 그 과제의 대화로 시작한다
+        pg.keyboard.press("Control+n")
+        pg.wait_for_selector("#gq", timeout=8000)
+        assert pg.locator(".ghello img.logo").count() == 2 and pg.locator("#gtarget").inner_text().strip().startswith("과제 없이")
+        up = work / "붙일자료.txt"
+        up.write_text("가구 수 메모", encoding="utf-8")
+        pg.set_input_files("#gfile", str(up))
+        pg.wait_for_selector("#gatts .att", timeout=5000)
+        pg.locator("#gtarget").click()
+        menu = pg.locator("#optMenu .oi").all_inner_texts()
+        assert any("예산 과제" in x for x in menu) and any("이미 있는 폴더 쓰기" in x for x in menu), menu
+        pg.locator("#optMenu .oi", has_text="예산 과제").click()
+        assert "예산 과제" in pg.locator("#gtarget").inner_text() and "과제의 대화로 시작합니다" in pg.locator(".ghint").inner_text()
+        assert pg.locator("#gatts .att").count() == 1   # 시작할 곳을 바꾸어도 붙인 파일은 남는다
+        pg.screenshot(path=str(OUT / "side_start_project.png"))
+        pg.evaluate("()=>{document.documentElement.dataset.theme='dark'}")
+        pg.wait_for_timeout(200)
+        pg.screenshot(path=str(OUT / "side_start_dark.png"))
+        pg.evaluate("()=>{document.documentElement.dataset.theme='light'}")
+        pg.fill("#gq", "붙인 자료 봐 줘")
+        pg.keyboard.press("Enter")
+        pg.wait_for_function("id=>S.cur===id&&S.tab[id]&&S.chats[S.tab[id]]", arg=pb["id"], timeout=10000)
+        cp = pg.evaluate("id=>S.tab[id]", pb["id"])
+        settle(cp, 0)
+        fl = pg.evaluate("cid=>(S.chats[cid].events.find(e=>e.kind==='user').meta||{}).files", cp)
+        assert fl and (Path(pb["path"]) / fl[0]).read_text(encoding="utf-8") == "가구 수 메모", fl
+        assert pg.locator("#main .tabs").count() == 1 and "예산 과제" in pg.locator(".pbar .title, .pbar b").first.inner_text()
+        print("시작 화면에서 파일을 붙이고 예산 과제를 골라 시작: 과제 대화로 열리고 파일은 과제 폴더에", fl)
+        pg.locator("#rlist .rci").first.click()   # 다음 시험을 위해 일반 대화로 돌아간다
+        pg.wait_for_selector("#gTitle", timeout=8000)
+
         # 6) 구역 접기
         pg.locator("aside .ssec[data-sec=recent]").click()
         assert pg.locator("#rlist .rci").count() == 0

@@ -195,14 +195,26 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .file .fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px}
 .empty{margin:auto;text-align:center;color:var(--muted);max-width:520px;padding:30px}
 .newchat{max-width:640px;margin:36px auto;padding:0 20px;text-align:left}
-.gstart{max-width:720px;margin:0 auto;padding:18vh 20px 0}
-.gstart h3{font-size:20px;font-weight:600;margin:0 0 16px;text-align:center}
-.gbox{border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:10px 12px 8px;box-shadow:0 1px 6px rgba(0,0,0,.04)}
+.gstart{max-width:720px;margin:0 auto;padding:17vh 20px 0}
+.ghello{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 22px;font-size:27px;font-weight:500;letter-spacing:-.01em}
+.ghello .logo{width:34px;height:34px}
+.gbox{border:1px solid var(--line2);border-radius:16px;background:var(--panel);padding:12px 14px 9px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+.gbox.drop{border-style:dashed;border-color:var(--accent)}
+.gplus{width:30px;height:30px;padding:0;font-size:18px;line-height:1;border-radius:8px;display:inline-flex;align-items:center;justify-content:center}
+.gunder{display:flex;align-items:center;gap:2px;margin-top:8px;padding:0 2px}.gunder .sp{flex:1}
+.gunder select{width:auto;max-width:210px;border:0;color:var(--muted);font-size:12.5px;padding:4px 18px 4px 7px;border-radius:6px;cursor:pointer;-webkit-appearance:none;appearance:none;
+  background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a8a86' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 5px center/9px 6px}
+.gunder select option{color:var(--text);background:var(--panel)}
+.gunder select:hover{color:var(--text);background:var(--soft)}.gunder select:focus{outline:none}
+.gfold{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12.5px;padding:4px 7px;border-radius:6px;max-width:320px;cursor:pointer}
+.gfold:hover{color:var(--text);background:var(--soft)}.gfold svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+.gfold span:not(.car){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gfold .car{font-size:10px}
+.optmenu .oi .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gbox:focus-within{border-color:var(--accent)}
 .gbox textarea{border:0;padding:4px 2px;resize:none;min-height:64px;max-height:40vh;font-size:14px;background:transparent;overflow-y:hidden}.gbox textarea:focus{outline:none}
-.gbar{display:flex;align-items:center;gap:6px;margin-top:6px}.gbar select{width:auto;max-width:200px;font-size:12.5px;padding:3px 6px}.gbar .sp{flex:1}
+.gbar{display:flex;align-items:center;gap:6px;margin-top:6px}.gbar .sp{flex:1}
 .gbar .gsend{width:34px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
-.ghint{font-size:12px;color:var(--muted);text-align:center;margin-top:10px}
+.ghint{font-size:12px;color:var(--muted);text-align:center;margin-top:14px}
 .pbar.gen{padding:8px 16px 6px;border-bottom:1px solid var(--line)}.pbar.gen .sp{flex:1}.pbar.gen button.on{background:var(--accent-soft);color:var(--text)}
 .optmenu .oi kbd{margin-left:auto;font:11px var(--font);color:var(--muted)}
 .newchat h3{font-size:15px;font-weight:600;margin:0 0 14px}
@@ -990,30 +1002,75 @@ function renderGeneral(p){   // 일반 대화(대화 공간): 탭 줄과 작업 
   if(tab==="home")renderStart(p);else renderChat(c);
   renderArt(p);
 }
-function renderStart(p){   // 일반 대화의 시작 화면: 입력 칸과 모델만 고르고 첫 글을 보내면 바로 시작한다
-  const v=$("#view"),d=setupOf(p),agents=Object.entries(S.agents).filter(([k])=>availOf(k)||d.roles.main===k);
+function greet(){const h=new Date().getHours();return h>=5&&h<11?"좋은 아침이에요":h>=11&&h<17?"좋은 오후예요":h>=17&&h<23?"좋은 저녁이에요":"늦은 밤이에요"}
+function renderStart(p){   // 새 대화의 시작 화면: 첫 글과 붙일 파일, 시작할 곳(과제 없이 또는 과제), 모델만 고르고 보내면 바로 시작한다
+  const v=$("#view"),tp=(S.gtarget&&S.projects.find(x=>x.id===S.gtarget&&x.kind!=="chats"))||null;if(!tp)S.gtarget=null;
+  const t=tp||p,d=setupOf(t),secret=t.grade==="비공개";
+  const agents=Object.entries(S.agents).filter(([k,a])=>!(secret&&a.external)&&(availOf(k)||d.roles.main===k));
   const modelSel=()=>{const o=optList(d.roles.main).find(x=>x.category==="model");if(!o)return "";
     const cur=d.opts.main[o.id]!=null?d.opts.main[o.id]:o.value;
     return `<select id="gmodel" data-oid="${esc(o.id)}" title="모델">${(o.options||[]).map(x=>`<option value="${esc(x.value)}" ${String(cur)===String(x.value)?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`};
-  const keep=S.gdraft||"";
-  v.innerHTML=`<div class="gstart"><h3>새 대화</h3><div class="gbox"><textarea id="gq" rows="3" placeholder="무엇이든 물어보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
-    <div class="gbar"><select id="gagent" title="에이전트">${agents.map(([k,a])=>{const row=S.check&&rowOf(k),need=row&&row.need;
-      return `<option value="${k}" ${d.roles.main===k?"selected":""}>${esc(a.name)}${need?` (${need})`:""}</option>`}).join("")}</select>${modelSel()}
-      <span class="sp"></span><button class="primary gsend" id="gsend" title="보내기 (Enter)">↵</button></div></div>
-    <div class="ghint">과제 없이 바로 묻는 대화입니다. 왼쪽 '최근 대화'에 남고, 필요하면 과제로 옮길 수 있습니다.</div></div>`;
-  const q=$("#gq");q.value=keep;q.oninput=()=>{S.gdraft=q.value;fitTa(q,Math.round(innerHeight*.4))};if(keep)requestAnimationFrame(()=>fitTa(q,Math.round(innerHeight*.4)));
+  const keep=S.gdraft||"",lt=($(".brand .logo.lt")||{}).src||"",dk=($(".brand .logo.dk")||{}).src||"";
+  v.innerHTML=`<div class="gstart"><div class="ghello">${lt?`<img class="logo lt" src="${lt}" alt=""><img class="logo dk" src="${dk}" alt="">`:""}<span>${greet()}</span></div>
+    <div class="gbox" id="gbox"><textarea id="gq" rows="2" placeholder="무엇이든 물어보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
+    <div class="atts" id="gatts"></div>
+    <div class="gbar"><button class="ghost gplus" id="gplus" title="파일·그림 붙이기 (끌어다 놓거나 붙여 넣어도 됩니다)">＋</button><span class="sp"></span><button class="primary gsend" id="gsend" title="보내기 (Enter)">↵</button></div>
+    <input type="file" id="gfile" multiple hidden></div>
+    <div class="gunder"><button class="gfold" id="gtarget" title="대화를 시작할 과제나 폴더를 고릅니다">${IC.folder}<span>${esc(tp?tp.name:"과제 없이")}</span><span class="car">▾</span></button><span class="sp"></span>
+      <select id="gagent" title="에이전트">${agents.map(([k,a])=>{const row=S.check&&rowOf(k),need=row&&row.need;
+      return `<option value="${k}" ${d.roles.main===k?"selected":""}>${esc(a.name)}${need?` (${need})`:""}</option>`}).join("")}</select>${modelSel()}</div>
+    <div class="ghint">${tp?`「${esc(tp.name)}」 과제의 대화로 시작합니다. 과제 규칙과 역할 설정을 따르고, 왼쪽 과제 아래에 남습니다.`:"과제 없이 바로 묻는 대화입니다. 왼쪽 '최근 대화'에 남고, 필요하면 과제로 옮길 수 있습니다."}</div></div>`;
+  const q=$("#gq"),box=$("#gbox"),again=()=>{renderStart(p);$("#gq").focus()};q.value=keep;
+  q.oninput=()=>{S.gdraft=q.value;fitTa(q,Math.round(innerHeight*.4))};if(keep)requestAnimationFrame(()=>fitTa(q,Math.round(innerHeight*.4)));
   q.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("#gsend").click()}};
-  $("#gagent").onchange=e=>{d.roles.main=e.target.value;d.opts.main={};renderStart(p);$("#gq").focus()};
+  // 붙일 파일: 보낼 때 시작할 곳의 폴더에 올린다(그 전에 시작할 곳을 바꾸어도 된다)
+  const addG=fs=>{S.gatts=S.gatts||[];fs=[...fs];const room=Math.max(0,(S.maxFiles||10)-S.gatts.length);
+    if(fs.length>room){toast(`파일은 한 번에 ${S.maxFiles||10}개까지 붙일 수 있습니다. ${fs.length-room}개는 붙이지 않았습니다`);fs=fs.slice(0,room)}
+    for(const f of fs){if(f.size>30*1024*1024){toast(f.name+": 30MB보다 큰 파일은 붙일 수 없습니다");continue}
+      S.gatts.push({file:f,name:f.name||"붙인그림.png",thumb:f.type.startsWith("image/")?URL.createObjectURL(f):null})}
+    drawG()};
+  const drawG=()=>{const el=$("#gatts");if(!el)return;
+    el.innerHTML=(S.gatts||[]).map((a,i)=>`<span class="att" title="${esc(a.name)}">${a.thumb?`<img src="${a.thumb}" alt="">`:`<span class="ext" style="font-size:9.5px;font-weight:700;color:var(--muted)">${esc(extOf(a.name).toUpperCase()||"파일")}</span>`}
+      <span>${esc(a.name)}</span><span class="x" data-grm="${i}" title="붙인 파일 제거">✕</span></span>`).join("");
+    el.querySelectorAll("[data-grm]").forEach(x=>x.onclick=()=>{S.gatts.splice(+x.dataset.grm,1);drawG()})};
+  drawG();
+  $("#gplus").onclick=()=>$("#gfile").click();
+  $("#gfile").onchange=e=>{addG(e.target.files);e.target.value=""};
+  q.addEventListener("paste",e=>{const fs=[...(e.clipboardData||{}).files||[]];if(fs.length){e.preventDefault();addG(fs)}});
+  box.ondragover=e=>{e.preventDefault();box.classList.add("drop")};box.ondragleave=()=>box.classList.remove("drop");
+  box.ondrop=e=>{e.preventDefault();box.classList.remove("drop");addG(e.dataTransfer.files)};
+  $("#gtarget").onclick=e=>{e.stopPropagation();gTargetMenu(e.currentTarget,again)};
+  $("#gagent").onchange=e=>{d.roles.main=e.target.value;d.opts.main={};again()};
   if($("#gmodel"))$("#gmodel").onchange=e=>{d.opts.main[e.target.dataset.oid]=e.target.value};
   $("#gsend").onclick=async()=>{
-    const text=q.value.trim();if(!text){q.focus();return}
+    const text=q.value.trim(),atts=S.gatts||[];if(!text&&!atts.length){q.focus();return}
     const role_opts={};for(const r of ROLES){role_opts[r]={};for(const o of optList(d.roles[r]))role_opts[r][o.id]=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value}
-    $("#gsend").disabled=true;
-    if(!await openChat(p.id,d.roles.main,{title:"",roles:d.roles,role_opts,refs:[]})){$("#gsend").disabled=false;return}
-    S.gdraft="";const id=S.tab[p.id];p.roles=Object.assign({},d.roles);
-    try{await api("/api/chat/prompt",{id,text})}   // 글은 바로 대화에 보이고, 에이전트는 켜진 뒤(로그인이 필요하면 로그인 뒤) 이 글을 받는다
-    catch(e){const c=S.chats[id];if(c)c._draft=text;toast(e.message);if(S.tab[p.id]===id)renderMain()}
+    const btn=$("#gsend");btn.disabled=true;const files=[];
+    try{for(const a of atts){const data=await new Promise((ok,no)=>{const rd=new FileReader();rd.onload=()=>ok(rd.result);rd.onerror=()=>no(new Error(a.name+": 파일을 읽지 못했습니다"));rd.readAsDataURL(a.file)});
+      files.push((await api("/api/project/upload",{id:t.id,name:a.name,data})).path)}}
+    catch(e){toast(e.message);btn.disabled=false;return}
+    if(tp){S.cur=tp.id;S.open[tp.id]=true;saveOpen()}   // 과제에서 시작하면 그 과제 화면으로 간다
+    if(!await openChat(t.id,d.roles.main,{title:"",roles:d.roles,role_opts,refs:tp?(d.refs||[]):[]})){btn.disabled=false;if(tp){S.cur=p.id;render()}return}
+    S.gdraft="";S.gatts=[];S.gtarget=null;const id=S.tab[t.id];t.roles=Object.assign({},d.roles);
+    if(tp){tp.role_opts=Object.fromEntries(ROLES.map(r=>[r,{agent:d.roles[r],values:role_opts[r]}]));render();loadPast(tp.id)}
+    try{await api("/api/chat/prompt",{id,text,files})}   // 글은 바로 대화에 보이고, 에이전트는 켜진 뒤(로그인이 필요하면 로그인 뒤) 이 글을 받는다
+    catch(e){const c=S.chats[id];if(c)c._draft=text;toast(e.message);if(S.tab[t.id]===id)renderMain()}
   };
+}
+function gTargetMenu(btn,done){   // 새 대화를 시작할 곳: 과제 없이, 과제 하나, 또는 새 과제나 이미 있는 폴더
+  if($("#optMenu")){closeOptMenu();return}
+  const projs=S.projects.filter(x=>x.kind!=="chats"),cur=S.gtarget||"",r=btn.getBoundingClientRect(),m=document.createElement("div");
+  m.className="optmenu";m.id="optMenu";m.style.width="270px";m.style.maxHeight="60vh";
+  m.innerHTML=`<div class="og"><div class="oh">대화를 시작할 곳</div>${[["","과제 없이"]].concat(projs.map(x=>[x.id,x.name])).map(([id,nm])=>
+      `<div class="oi" data-t="${id}" title="${esc(id?(projs.find(x=>x.id===id)||{}).path||"":"")}"><span class="ck">${id===cur?"✓":""}</span><span class="nm">${esc(nm)}</span></div>`).join("")}</div>
+    <div class="og"><div class="oi" data-new="new"><span class="ck"></span>새 과제 만들기…</div><div class="oi" data-new="old"><span class="ck"></span>이미 있는 폴더 쓰기…</div></div>`;
+  document.body.appendChild(m);
+  m.style.left=Math.max(8,Math.min(r.left,innerWidth-278))+"px";
+  const below=r.bottom+4+m.offsetHeight<innerHeight;m.style.top=(below?r.bottom+4:Math.max(8,r.top-4-m.offsetHeight))+"px";
+  m.onclick=ev=>ev.stopPropagation();
+  m.querySelectorAll("[data-t]").forEach(x=>x.onclick=()=>{closeOptMenu();S.gtarget=x.dataset.t||null;done()});
+  m.querySelectorAll("[data-new]").forEach(x=>x.onclick=()=>{closeOptMenu();dlgNew({mode:x.dataset.new,onDone:np=>{S.gtarget=np.id;done()}})});
+  setTimeout(()=>{document.addEventListener("click",closeOptMenu,{once:true})},0);
 }
 function dlgMoveChat(c){
   const projs=S.projects.filter(p=>p.kind!=="chats"),ext=(S.agents[c.agent]||{}).external;
@@ -1574,7 +1631,7 @@ async function pickInto(btn,input,title,start){
     if(r.path){input.value=r.path;input.dispatchEvent(new Event("input"))}}
   catch(e){toast(e.message)}finally{btn.disabled=false;btn.textContent=lab}
 }
-function dlgNew(){
+function dlgNew(o={}){
   const root=S.workRoot,hasLocal=Object.values(S.agents).some(a=>!a.external);
   const d=dialog(`<h4>새 과제</h4>
     <div class="seg2"><button class="on" data-mode="new">새 폴더 만들기</button><button data-mode="old">이미 있는 폴더 쓰기</button></div>
@@ -1589,7 +1646,9 @@ function dlgNew(){
     async d=>{const old=mode==="old",grade=d.querySelector("input[name=g]:checked").value,purpose=d.querySelector("#npurpose").value;
       const p=old?await api("/api/project/add",{path:d.querySelector("#apath").value,name:d.querySelector("#nname").value,grade,purpose,lang:I18N.lang})
                  :await api("/api/project/create",{name:d.querySelector("#nname").value,purpose,grade,location:d.querySelector("#nloc").value,lang:I18N.lang});
-      await loadState();S.cur=p.id;S.open[p.id]=true;saveOpen();render();loadPast(p.id)});
+      await loadState();S.open[p.id]=true;saveOpen();
+      if(o.onDone){renderSide();loadPast(p.id);o.onDone(p);return}
+      S.cur=p.id;render();loadPast(p.id)});
   let mode="new";
   const nm=d.querySelector("#nname"),loc=d.querySelector("#nloc"),pa=d.querySelector("#apath");
   const base=()=>pa.value.trim().replace(/[\\/]+$/,"").split(/[\\/]/).pop();
@@ -1605,6 +1664,7 @@ function dlgNew(){
     d.querySelector("[data-ok]").textContent=mode==="old"?"넣기":"만들기";prev();(mode==="old"?pa:nm).focus()});
   d.querySelector("#nbrowse").onclick=e=>pickInto(e.currentTarget,loc,"과제 폴더를 만들 위치 고르기",root);
   d.querySelector("#abrowse").onclick=e=>pickInto(e.currentTarget,pa,"과제로 쓸 폴더 고르기","");
+  if(o.mode==="old")d.querySelector("[data-mode=old]").click();
 }
 /* ---------- 시작 ---------- */
 async function loadState(){

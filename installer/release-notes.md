@@ -1,12 +1,16 @@
 ## What's new in {version}
 
+- The new chat screen shows the SAIA logo and a greeting, with a larger input box.
+- A ＋ in the input box attaches files to the first message. Files can also be dropped on the box or pasted.
+- A folder button under the box chooses where the chat starts: no project (a general chat), one of your projects, a new project, or an existing folder. A chat started in a project opens under that project and follows its rules and role settings.
+- The model choice sits at the right under the box.
+
+### Earlier in 0.4
+
 - "Deleted chats" has an ✕ next to "Restore" that deletes a chat permanently, after a confirmation. Files made or attached in the chat stay in the folder.
 - Switching between 한 and EN keeps you in the chat you were in, with the Activity panel and the text you were typing, instead of going back to a new chat.
 - The input box shows a scrollbar only when the text is taller than the box, and the scrollbar is thin and light.
 - The Korean screen now says 대화 for every chat, in projects as well as in Recent chats (it used to say 채팅 in projects). The English screen is unchanged.
-
-### Earlier in 0.4
-
 - Each chat under "Recent chats" has an ✕ that deletes it. A deleted chat is kept, and "Deleted chats" under the list brings it back.
 - In a project, the "+N" next to a chat tab shows the chats it delegated as tabs, the same as "+N" in the sidebar. Click it again (−) to hide them.
 - A folder icon next to the chat title opens the chat's folder, instead of showing the full path. Hover over it to see the path.
