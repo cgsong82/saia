@@ -130,16 +130,16 @@ try:
     log = (app / "runtime" / "logs" / "app.log").read_text(encoding="utf-8", errors="replace")
     assert "창: webview" in log and "앱 창 설정: 오른쪽 클릭 메뉴와 단축키를 켰습니다" in log and "앱 창 설정을 바꾸지 못했습니다" not in log, log[-1500:]
     print("오른쪽 클릭 메뉴와 단축키 켜기: 오류 없음")
-    # 답 안의 화면: WebView2 안에서도 격리된 창(iframe)이 exe에 든 OpenUI 묶음으로 표를 그리는지 본다
-    view = pg.js("""new Promise(res=>{const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');f.style.height='300px';
-      const code='root = Card([t])\\nt = Table([Col(\\"연도\\", [\\"2025\\", \\"2072\\"]), Col(\\"총인구\\", [5168, 3622], \\"number\\")])';
+    # 답 안의 화면: WebView2 안에서도 격리된 창(iframe)이 exe에 든 화면 언어(view-lang.js)와 그리는 부분(view-render.js)으로 표와 그래프를 그리는지 본다
+    view = pg.js("""new Promise(res=>{const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');f.style.width='700px';f.style.height='300px';
+      const code='root = Card([c, t])\\nc = ComboChart(\\"총인구와 비율\\", [\\"2025\\", \\"2072\\"], [Series(\\"총인구\\", [5168, 3622])], [Series(\\"비율\\", [20.3, 47.7])], \\"만 명\\", \\"%\\")\\nt = Table(\\"총인구\\", [\\"연도\\", \\"총인구\\"], [[\\"2025\\", 5168], [\\"2072\\", 3622]], \\"만 명\\")';
       let h=0;addEventListener('message',e=>{if(e.source!==f.contentWindow||!e.data||!e.data.oui)return;
-        if(e.data.type==='ready')f.contentWindow.postMessage({oui:1,code,streaming:false,theme:'light'},'*');
+        if(e.data.type==='ready')f.contentWindow.postMessage({oui:1,code,streaming:false,theme:'light',lang:'ko'},'*');
         if(e.data.type==='h')h=e.data.h;
-        if(e.data.type==='done')res({errors:e.data.errors,empty:e.data.empty,h})});
-      setTimeout(()=>res({timeout:true}),20000);f.src='/openui-frame.html';document.body.appendChild(f)})""")
-    assert view and not view.get("timeout") and not view["errors"] and not view["empty"] and view["h"] > 60, view
-    print("답 안의 화면: WebView2에서 OpenUI 묶음으로 표를 그림(높이", view["h"], "px)")
+        if(e.data.type==='done')setTimeout(()=>res({errors:e.data.errors,empty:e.data.empty,tables:e.data.tables,h}),300)});
+      setTimeout(()=>res({timeout:true}),20000);f.src='/view-frame.html?v=x';document.body.appendChild(f)})""")
+    assert view and not view.get("timeout") and not view["errors"] and not view["empty"] and view["tables"] == 2 and view["h"] > 250, view
+    print("답 안의 화면: WebView2에서 그래프와 표를 그림(높이", view["h"], "px)")
     close_and_wait(p)
     print("창을 닫으면 SAIA가 꺼짐")
 

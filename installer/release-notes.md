@@ -1,9 +1,11 @@
 ## What's new in {version}
 
-- Views in answers have new buttons: open the view large on the right, copy it as a picture (to paste into Hangul or PowerPoint), copy its tables (to paste into Excel or Hangul), and save it to the results folder as a picture (PNG) or as HTML.
-- Views look cleaner: the app's own font, key figures that fit the width, tables with right-aligned numbers and thousands separators, Korean axis labels (1천, 5만), wider bars, no legend for a single series, and horizontal bar charts that show every bar.
-- Agents get clearer layout advice: one card with key figures, one or two charts and a table; line charts for trends over time and bar charts for categories.
-- Since 0.3.0, agents can draw tables, charts, key figures and short choices right in their answers.
+- Views in answers are redrawn in a research-report style: numbered figures and tables ([그림 1], 〈표 1〉), units, notes and sources, key figures, right-aligned numbers with thousands separators, and colors that stay readable for color-blind readers and in the dark theme.
+- New chart: bars and a line on two axes, for two measures with different units over the same years (for example population and a ratio). Agents use it only when the two measures are read together.
+- The buttons under a view are now "Copy" (picture, tables and chart values, or code) and "Send to artifacts", which saves the view as HTML in the results folder and opens it on the right, where it can also be saved as a picture (PNG). Sending the same view twice does not make a second file.
+- SAIA now reads view blocks with the OpenUI language core and draws them itself. The guide agents read is a quarter of its former length, and a saved view is about 0.3 MB instead of 3.6 MB.
+- If only part of a view could be drawn, SAIA shows that part and a note with the reason, and you can ask the agent to fix it.
+- Views made with 0.3.0 or 0.3.1 used the old OpenUI components. SAIA now draws the parts it can (such as the title and buttons) and shows the reason for the rest; "Ask to fix it" has the agent write the view again.
 
 ## Install
 

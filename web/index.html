@@ -233,9 +233,11 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .plan{font-size:12.5px;color:var(--muted);margin:6px 0;border:1px solid var(--line);border-radius:var(--r);padding:6px 10px}
 .end{display:flex;gap:2px;margin:2px 0 14px}
 .oui{margin:4px 0 12px}.oui iframe{display:block;width:100%;border:0;background:transparent;transition:height .12s}
-.oui .ouibar{display:none;gap:2px;margin-top:2px}.oui.done .ouibar{display:flex}.ouibar .ib[data-k=table]{display:none}.ouibar.has-table .ib[data-k=table]{display:inline-flex}
-#abody.view{padding:14px 16px;overflow:auto}#abody.view iframe{display:block;width:100%;border:0;background:transparent}
+.oui .ouibar{display:none;gap:2px;margin-top:2px;align-items:center}.oui.done .ouibar{display:flex}
+.ouibar .ib.txt,#aViewTools .ib.txt{width:auto;padding:0 8px 0 6px;gap:5px;font-size:12px}
+#aViewTools{display:inline-flex;gap:2px;align-items:center}
 .oui.bad iframe,.oui.bad .ouibar{display:none}.oui pre{max-height:260px;overflow:auto;font-size:12px}
+.ouimsg .warn{font-size:12px;color:var(--wait)}
 .composer{padding:4px 0 12px;background:transparent}
 .composer .row{display:flex;gap:8px;align-items:flex-end}
 .composer textarea{resize:none;min-height:40px;max-height:200px;border-radius:12px;padding:9px 12px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
@@ -407,20 +409,15 @@ function ouiSend(f,force){   // 창에 코드를 보낸다. 받는 중에는 너
 function ouiFrame(key){   // 화면 하나를 그리는 격리된 창
   const rec=OUI.get(key)||{},f=document.createElement("iframe");
   f.setAttribute("sandbox","allow-scripts");f.title="화면";f._key=key;
-  f.style.height=(rec.h||120)+"px";f.src="/openui-frame.html?v="+encodeURIComponent(S.version||"");
+  f.style.height=(rec.h||120)+"px";f.src="/view-frame.html?v="+encodeURIComponent(S.version||"");
   return f;
 }
-function ouiBar(key,inPanel){   // 화면 아래의 단추: 크게 보기, 그림 복사, 표 복사, 저장(그림·HTML·코드)
+function ouiBar(key){   // 화면 아래의 단추: 복사(그림·표·코드), 아티팩트로 보내기(결과 폴더에 HTML로 저장하고 오른쪽 판에 연다)
   const bar=document.createElement("div");bar.className="ouibar";bar._key=key;
-  bar.innerHTML=(inPanel?"":`<button class="ib" data-k="expand" title="오른쪽에서 크게 보기">${IC.expand}</button>`)+
-    `<button class="ib" data-k="image" title="그림으로 복사(한글·파워포인트에 붙여 넣기)">${IC.image}</button>`+
-    `<button class="ib" data-k="table" title="표 복사(엑셀·한글에 붙여 넣기)">${IC.table}</button>`+
-    `<button class="ib" data-k="save" title="저장">${IC.save}</button>`;
-  bar.querySelector("[data-k=image]").onclick=()=>ouiCopyImage(key);
-  bar.querySelector("[data-k=table]").onclick=()=>ouiCopyTables(key);
-  bar.querySelector("[data-k=save]").onclick=ev=>{ev.stopPropagation();ouiSaveMenu(key,ev.currentTarget)};
-  if(!inPanel)bar.querySelector("[data-k=expand]").onclick=()=>ouiOpenPanel(key);
-  if((OUI.get(key)||{}).tables)bar.classList.add("has-table");
+  bar.innerHTML=`<button class="ib" data-k="copy" title="복사(그림·표·코드)">${IC.copy}</button>`+
+    `<button class="ib txt" data-k="art" title="결과 폴더에 HTML로 저장하고 오른쪽 판에서 봅니다">${IC.panel}<span>아티팩트로 보내기</span></button>`;
+  bar.querySelector("[data-k=copy]").onclick=ev=>{ev.stopPropagation();ouiCopyMenu(key,ev.currentTarget)};
+  bar.querySelector("[data-k=art]").onclick=()=>ouiToArt(key);
   return bar;
 }
 function mountOui(col){
@@ -456,35 +453,40 @@ async function ouiCopyTables(key){
     toast("표를 복사했습니다")}
   catch(e){toast("표를 복사하지 못했습니다: "+e.message)}
 }
-function ouiSaveMenu(key,btn){
+function ouiMenu(btn,items){   // 단추 아래에 작은 메뉴를 연다. items: [이름, 할 일, 쓸 수 없으면 true]
   if($("#optMenu")){closeOptMenu();return}
-  const r=btn.getBoundingClientRect(),m=document.createElement("div");m.className="optmenu";m.id="optMenu";m.style.width="230px";
-  m.innerHTML=`<div class="og"><div class="oi" data-k="png"><span class="ck"></span>그림(PNG)으로 결과 폴더에 저장</div>
-    <div class="oi" data-k="html"><span class="ck"></span>HTML로 결과 폴더에 저장</div><div class="oi" data-k="code"><span class="ck"></span>코드 복사</div></div>`;
+  const r=btn.getBoundingClientRect(),m=document.createElement("div");m.className="optmenu";m.id="optMenu";m.style.width="250px";
+  m.innerHTML=`<div class="og">${items.map((x,i)=>`<div class="oi" data-i="${i}"${x[2]?' style="opacity:.45;pointer-events:none"':""}><span class="ck"></span>${esc(x[0])}</div>`).join("")}</div>`;
   document.body.appendChild(m);
-  m.style.left=Math.max(8,Math.min(r.left,innerWidth-238))+"px";
+  m.style.left=Math.max(8,Math.min(r.left,innerWidth-258))+"px";
   const below=r.bottom+4+m.offsetHeight<innerHeight;m.style.top=(below?r.bottom+4:r.top-4-m.offsetHeight)+"px";
   m.onclick=ev=>ev.stopPropagation();
-  m.querySelector("[data-k=png]").onclick=()=>{closeOptMenu();ouiSave(key,"png")};
-  m.querySelector("[data-k=html]").onclick=()=>{closeOptMenu();ouiSave(key,"html")};
-  m.querySelector("[data-k=code]").onclick=()=>{closeOptMenu();navigator.clipboard.writeText((OUI.get(key)||{}).code||"");toast("복사했습니다")};
+  m.querySelectorAll("[data-i]").forEach(x=>x.onclick=()=>{closeOptMenu();items[+x.dataset.i][1]()});
   setTimeout(()=>{document.addEventListener("click",closeOptMenu,{once:true})},0);
 }
+async function ouiCode(key){const rec=OUI.get(key);return rec&&rec.code!=null?rec.code:await ouiAsk(key,"code")}
+async function ouiCopyCode(key){try{await navigator.clipboard.writeText(await ouiCode(key));toast("복사했습니다")}catch(e){toast(e.message)}}
+function ouiCopyMenu(key,btn){
+  const rec=OUI.get(key)||{};
+  ouiMenu(btn,[["그림으로 복사(한글·파워포인트에 붙여 넣기)",()=>ouiCopyImage(key)],
+    ["표로 복사(엑셀·한글에 붙여 넣기)",()=>ouiCopyTables(key),rec.tables===0],
+    ["코드 복사",()=>ouiCopyCode(key)]]);
+}
 function ouiProject(key){const rec=OUI.get(key),c=rec&&S.chats[rec.chat];return c&&S.projects.find(x=>x.id===c.project)}
-function ouiOpenPanel(key){const p=ouiProject(key);if(p)openArt(p,"__view__:"+key)}
-function ouiTitle(code){const m=/CardHeader\(\s*"((?:[^"\\]|\\.)*)"/.exec(code||"");return m?m[1]:"화면"}
-function renderViewArt(p,el,key){   // 오른쪽 판에서 크게 보기
-  const rec=OUI.get(key);
-  el.hidden=false;el._board=null;
-  el.innerHTML=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><button class="ghost" id="aBack" title="작업 현황으로 돌아가기">←</button>
-    <span class="apick" style="font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(rec?ouiTitle(rec.code):"화면")}</span>
-    <span id="aViewBar"></span><button class="ghost" id="aClose" title="닫기">✕</button></div><div class="abody view" id="abody"></div>`;
-  const body=$("#abody");
-  if(!rec){body.innerHTML='<div class="sys">이 화면은 더 이상 없습니다. 채팅을 다시 열어 주세요</div>'}
-  else{body.appendChild(ouiFrame(key));$("#aViewBar").appendChild(ouiBar(key,true));$("#aViewBar .ouibar").style.display="flex"}
-  $("#aClose").onclick=()=>{S.art[p.id]=null;renderArt(p);artToggleMark(p)};
-  $("#aBack").onclick=()=>openArt(p,"__board__");
-  artResize(el);
+async function ouiToArt(key){   // 결과 폴더에 HTML로 저장하고 오른쪽 판에 연다. 같은 화면을 이미 저장했으면 그 파일을 연다
+  const rec=OUI.get(key),p=ouiProject(key);if(!rec||!p)return;
+  try{const r=await api("/api/project/view_save",{id:p.id,code:rec.code});toast((r.existing?"이미 저장한 화면입니다: ":"결과 폴더에 저장했습니다: ")+r.path);openArt(p,r.path)}
+  catch(e){toast(e.message)}
+}
+function ouiArtTools(p,f,path){   // 오른쪽 판에 연 저장된 화면: 그 화면이 알려 오면 머리에 복사·그림 저장 단추를 단다
+  const box=$("#aViewTools");if(!box)return;
+  const key=f._key;
+  box.innerHTML=`<button class="ib" data-k="copy" title="복사(그림·표·코드)">${IC.copy}</button><button class="ib txt" data-k="png" title="이 화면을 그림 파일(PNG)로 결과 폴더에 저장합니다">${IC.image}<span>그림 저장</span></button>`;
+  box.querySelector("[data-k=copy]").onclick=ev=>{ev.stopPropagation();ouiCopyMenu(key,ev.currentTarget)};
+  box.querySelector("[data-k=png]").onclick=async()=>{
+    try{const png=await ouiAsk(key,"png",{bg:"#ffffff"}),code=await ouiAsk(key,"code");
+      const r=await api("/api/project/view_save",{id:p.id,code,png});toast(r.path+"에 저장했습니다");openArt(p,r.path)}
+    catch(e){toast(e.message)}};
 }
 function ouiVal(v){if(Array.isArray(v))return v.map(ouiVal).join(" / ");
   if(v&&typeof v==="object")return Object.entries(v).filter(([,x])=>x!==false&&x!=null).map(([k,x])=>x===true?k:k+"="+ouiVal(x)).join(" / ");
@@ -505,31 +507,29 @@ function ouiAction(cid,a){
     if(v.length)t+=(t?"\n\n":"")+"(입력한 값) "+v.join(", ")}
   ouiSendText(cid,t);
 }
-async function ouiSave(key,kind){
-  const rec=OUI.get(key),p=ouiProject(key);if(!p)return;
-  try{const png=kind==="png"?await ouiAsk(key,"png",{bg:ouiBg()}):undefined;   // 화면에 보이는 그대로(밝은 화면이면 흰 바탕) 남긴다
-    const r=await api("/api/project/view_save",{id:p.id,code:rec.code,png});toast(r.path+"에 저장했습니다");openArt(p,r.path)}
-  catch(e){toast(e.message)}
-}
 addEventListener("message",e=>{
   const d=e.data;if(!d||!d.oui)return;
+  if(d.type==="ready"&&d.saved){   // 오른쪽 판에 연 저장된 화면(결과 폴더의 HTML)
+    const f=[...document.querySelectorAll("#abody iframe")].find(x=>x.contentWindow===e.source),p=curProject();
+    if(f&&p&&S.art[p.id]){f._key="art:"+p.id+":"+S.art[p.id];f._ready=true;f.contentWindow.postMessage({oui:1,theme:ouiTheme()},"*");ouiArtTools(p,f,S.art[p.id])}
+    return;
+  }
   const f=[...document.querySelectorAll("iframe")].find(x=>x._key&&x.contentWindow===e.source);if(!f)return;
   const rec=OUI.get(f._key);
-  if(d.type==="png"||d.type==="tables"){const w=OUIREQ.get(d.req);if(w){OUIREQ.delete(d.req);d.error?w.rej(new Error(d.error)):w.res(d.data)}return}
+  if(d.type==="png"||d.type==="tables"||d.type==="code"){const w=OUIREQ.get(d.req);if(w){OUIREQ.delete(d.req);d.error?w.rej(new Error(d.error)):w.res(d.data)}return}
   if(d.type==="ready"){f._ready=true;ouiSend(f,true)}
   else if(d.type==="h"){const h=Math.max(30,Math.min(+d.h||0,5000));f.style.height=h+"px";if(rec)rec.h=h}
   else if(d.type==="action"){if(rec)ouiAction(rec.chat,d.action)}
-  else if(d.type==="done"){   // 다 받았는데 그리지 못했으면 까닭과 코드를 보이고, 에이전트에게 고쳐 달라고 할 수 있게 한다
+  else if(d.type==="done"){   // 다 받았는데 그리지 못한 곳이 있으면 까닭과 코드를 보이고, 에이전트에게 고쳐 달라고 할 수 있게 한다
     if(rec)rec.tables=d.tables||0;
-    document.querySelectorAll(".ouibar").forEach(b=>{if(b._key===f._key)b.classList.toggle("has-table",!!d.tables)});
-    const box=f.parentNode,msg=box.querySelector(".ouimsg"),bad=!!(d.empty&&(d.errors||[]).length);
+    const box=f.parentNode,msg=box.querySelector(".ouimsg"),errs=d.errors||[],bad=!!(d.empty&&errs.length);
     if(!msg)return;
     box.classList.toggle("bad",bad);
-    if(!bad){msg.innerHTML="";return}
-    const why=String(d.errors[0]).split(/ Available components|\. Available/)[0].slice(0,200);   // 묶음의 오류 글은 부품 목록까지 붙어 길다
-    msg.innerHTML=`<div class="err">화면을 그리지 못했습니다: ${esc(why)}</div><div class="acts"><button data-ouicode>코드 보기</button><button data-ouifix>고쳐 달라고 하기</button></div><pre hidden><code>${esc(rec?rec.code:"")}</code></pre>`;
+    if(!errs.length||!rec){msg.innerHTML="";return}
+    const why=String(errs[0]).slice(0,200);
+    msg.innerHTML=`<div class="${bad?"err":"warn"}">${bad?"화면을 그리지 못했습니다: ":"화면의 일부를 그리지 못했습니다: "}${esc(why)}</div><div class="acts"><button data-ouicode>코드 보기</button><button data-ouifix>고쳐 달라고 하기</button></div><pre hidden><code>${esc(rec.code)}</code></pre>`;
     msg.querySelector("[data-ouicode]").onclick=()=>{const pre=msg.querySelector("pre");pre.hidden=!pre.hidden};
-    msg.querySelector("[data-ouifix]").onclick=()=>rec&&ouiSendText(rec.chat,"방금 답의 openui-lang 블록을 화면으로 그리지 못했습니다. 오류: "+d.errors.slice(0,3).map(x=>String(x).split(/ Available components/)[0].slice(0,300)).join("; ")+"\nchat_view_guide의 규칙에 맞게 고쳐 다시 보내 주세요.");
+    msg.querySelector("[data-ouifix]").onclick=()=>ouiSendText(rec.chat,"방금 답의 openui-lang 블록을 화면으로 다 그리지 못했습니다. 오류: "+errs.slice(0,3).map(x=>String(x).slice(0,300)).join("; ")+"\nchat_view_guide의 규칙에 맞게 고쳐 다시 보내 주세요.");
   }
 });
 new MutationObserver(()=>document.querySelectorAll("iframe").forEach(f=>{if(f._key&&f._ready)f.contentWindow.postMessage({oui:1,theme:ouiTheme()},"*")}))
@@ -952,7 +952,9 @@ const IC={retry:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.6M4 5
   expand:'<svg viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
   image:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>',
   table:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 14.5h18M9 5v14"/></svg>',
-  save:'<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>'};
+  save:'<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  panel:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16M7 10l3 2-3 2"/></svg>',
+  code:'<svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>'};
 function ago(t){if(!t)return "";const s=Date.now()/1000-t;if(s<60)return "방금";if(s<3600)return Math.floor(s/60)+"분 전";if(s<86400)return Math.floor(s/3600)+"시간 전";
   const d=new Date(t*1000);return (d.getMonth()+1)+"월 "+d.getDate()+"일"}
 function patchList(col,parts){   // 항목마다 칸을 두고, 글이 바뀐 칸만 바꾼다(글을 받는 동안 화면 전체가 다시 그려져 커서가 떨리지 않게)
@@ -1157,10 +1159,10 @@ async function renderArt(p){
   const el=$("#art");if(!el)return;const path=S.art[p.id];
   if(!path){el.hidden=true;el.innerHTML="";el._board=null;return}
   if(path==="__board__"){renderBoard(p);return}
-  if(String(path).startsWith("__view__:")){renderViewArt(p,el,String(path).slice(9));return}
+  if(String(path).startsWith("__view__:")){openArt(p,"__board__");return}
   el.hidden=false;el._board=null;const ext=extOf(path),url=`/api/project/raw?id=${p.id}&path=${encodeURIComponent(path)}&v=${Date.now()}`;
   el.innerHTML=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><button class="ghost" id="aBack" title="작업 현황으로 돌아가기">←</button><button class="ghost apick" id="aPick" title="${esc(path)}">${esc(artLabel(path))} ▾</button><span class="sp" style="flex:1"></span>
-    <button class="ghost" id="aReload" title="다시 읽기">새로 고침</button><button class="ghost" id="aDir" title="이 파일이 있는 폴더를 탐색기에서 엽니다">폴더</button><button class="ghost" id="aOpen" title="브라우저 새 창에서 엽니다">새 창</button><button class="ghost" id="aClose" title="닫기">✕</button></div><div class="abody" id="abody"></div>`;
+    <span id="aViewTools"></span><button class="ghost" id="aReload" title="다시 읽기">새로 고침</button><button class="ghost" id="aDir" title="이 파일이 있는 폴더를 탐색기에서 엽니다">폴더</button><button class="ghost" id="aOpen" title="브라우저 새 창에서 엽니다">새 창</button><button class="ghost" id="aClose" title="닫기">✕</button></div><div class="abody" id="abody"></div>`;
   const body=$("#abody");
   if(["html","htm","pdf"].includes(ext))body.innerHTML=`<iframe src="${url}" ${ext==="pdf"?"":'sandbox="allow-scripts allow-popups allow-forms allow-modals"'}></iframe>`;
   else if(OFFICE.includes(ext)){   // 화면에서 미리 볼 수 없는 형식: 파일 열기·폴더 단추와, 같은 이름의 PDF가 있으면 그 미리보기

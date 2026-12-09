@@ -13,6 +13,7 @@
   python saia.py --install  Claude·Codex 연결 프로그램(ACP 어댑터)과 OpenCode 설치 후 점검
 """
 import base64
+import hashlib
 import json
 import html as html_lib
 import mimetypes
@@ -35,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -2968,35 +2969,52 @@ def save_upload(project_id, name, data):
 
 
 def view_guide():
-    """에이전트에게 주는 openui-lang 문법 안내(web/openui-guide.md, tools/make_openui_guide.py가 묶음의 부품 목록으로 만든다)."""
+    """에이전트에게 주는 openui-lang 문법 안내(web/view-guide.md). tools/viewlib/build.mjs가 SAIA 부품 목록(library.mjs)으로 만든다."""
     try:
-        text = (WEB / "openui-guide.md").read_text(encoding="utf-8")
+        text = (WEB / "view-guide.md").read_text(encoding="utf-8")
     except OSError:
-        raise ValueError("화면 문법 안내 파일(openui-guide.md)을 찾지 못했습니다") from None
+        raise ValueError("화면 문법 안내 파일(view-guide.md)을 찾지 못했습니다") from None
     return re.sub(r"^<!--.*?-->\s*", "", text, flags=re.S)
 
 
 VIEW_PAGE = """<!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="saia-view" content="{digest}">
 <title>{title}</title>
-<!-- {app}에서 저장한 화면입니다. 그림은 OpenUI(MIT, https://openui.com) 묶음으로 그립니다. 인터넷 없이 열립니다. -->
+<!-- {app}에서 저장한 화면입니다. 글은 OpenUI의 언어 처리 부분(@openuidev/lang-core, MIT, https://openui.com)으로 읽고 {app}의 부품으로 그립니다. 인터넷 없이 열립니다. -->
 <style>{css}</style>
-<style>{saia_css}</style>
-<style>body{{margin:0;padding:24px;font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif}}#root{{max-width:980px;margin:0 auto}}</style>
+<style>body{{margin:0;padding:24px;background:#f6f6f5}}html[data-theme=dark] body{{background:#121212}}#root{{max-width:980px;margin:0 auto}}</style>
 </head><body class="saia-saved"><div id="root"></div>
-<script>{js}</script>
-<script>{saia_js}</script>
+<script>{lang_js}</script>
+<script>{render_js}</script>
+<script>{h2i_js}</script>
 <script>
-(function(){{const O=window.__OpenUI,code={code},el=document.getElementById("root");
-saiaView.watch(el,()=>/[가-힣]/.test(code)?"ko":"en");   // 채팅 안의 화면과 같은 모양으로 다듬는다
-O.createRoot(el).render(O.React.createElement(O.Renderer,{{response:code,library:O.openuiChatLibrary,isStreaming:false}}));}})();
+(function(){{
+  const code={code},lang="{lang}",el=document.getElementById("root"),L=window.SaiaLang,res=L.createParser(L.schema,"Card").parse(code);
+  let theme="light",width=0;
+  const draw=()=>{{width=el.clientWidth;SaiaView.render(el,res,{{lang,theme,width}})}};
+  draw();new ResizeObserver(()=>{{if(Math.abs(el.clientWidth-width)>3)draw()}}).observe(el);
+  // {app} 오른쪽 판에서 열었을 때: 앱이 부탁하면 그림(PNG), 붙여 넣기용 표, 코드를 내주고, 앱의 밝기 설정을 따른다
+  const post=m=>{{if(parent!==window)parent.postMessage(Object.assign({{oui:1}},m),"*")}};
+  addEventListener("message",async e=>{{
+    if(e.source!==parent||parent===window)return;const d=e.data||{{}};if(!d.oui)return;
+    if(d.theme&&d.theme!==theme){{theme=d.theme;document.documentElement.dataset.theme=theme;draw()}}
+    if(d.cmd==="code")post({{type:"code",req:d.req,data:code}});
+    if(d.cmd==="tables")post({{type:"tables",req:d.req,data:SaiaView.tables()}});
+    if(d.cmd==="png"){{const t=theme;try{{if(t!=="light"){{theme="light";document.documentElement.dataset.theme="light";draw()}}   // 그림 파일은 밝은 바탕으로 남긴다
+      el.classList.add("saia-capture");post({{type:"png",req:d.req,data:await htmlToImage.toPng(el,{{pixelRatio:2,backgroundColor:"#ffffff",width:el.scrollWidth,height:el.scrollHeight}})}})}}
+      catch(err){{post({{type:"png",req:d.req,error:String(err&&err.message||err)}})}}
+      finally{{el.classList.remove("saia-capture");if(t!=="light"){{theme=t;document.documentElement.dataset.theme=t;draw()}}}}}}
+  }});
+  post({{type:"ready",saved:1}});
+}})();
 </script></body></html>
 """
 
 
 def save_view(project_id, code, png=None):
     """채팅에 그린 openui-lang 화면을 결과 폴더에 저장한다. png(화면이 만든 그림의 data URL)가 오면 그림 파일로,
-    없으면 인터넷 없이 열리는 HTML 한 파일로 저장한다."""
+    없으면 인터넷 없이 열리는 HTML 한 파일로 저장한다. 같은 화면을 HTML로 이미 저장했으면 그 파일을 알려 준다."""
     p = project_by_id(project_id)
     if not p:
         raise ValueError("과제를 찾지 못했습니다")
@@ -3009,6 +3027,17 @@ def save_view(project_id, code, png=None):
     d = Path(p["path"]) / NAMES["results"]
     d.mkdir(exist_ok=True)
     ext = "png" if png else "html"
+    digest = hashlib.sha256(code.encode("utf-8")).hexdigest()[:16]
+    rel = lambda f: {"path": f.relative_to(Path(p["path"])).as_posix(), "name": f.name, "size": f.stat().st_size}
+    if not png:
+        mark = f'<meta name="saia-view" content="{digest}">'
+        for old in sorted(d.glob("*.html")):
+            try:
+                with old.open(encoding="utf-8", errors="ignore") as fh:
+                    if mark in fh.read(600):
+                        return {**rel(old), "existing": True}
+            except OSError:
+                pass
     f = d / f"{time.strftime('%Y%m%d')}_{stem}.{ext}"
     n = 2
     while f.exists():
@@ -3020,14 +3049,14 @@ def save_view(project_id, code, png=None):
         if not data.startswith(b"\x89PNG") or len(data) > 40_000_000:
             raise ValueError("화면을 그림으로 만들지 못했습니다")
         f.write_bytes(data)
-        return {"path": f.relative_to(Path(p["path"])).as_posix(), "name": f.name, "size": f.stat().st_size}
-    page = VIEW_PAGE.format(title=html_lib.escape(title), app=APP, css=(WEB / "openui-styles.css").read_text(encoding="utf-8"),
-                            saia_css=(WEB / "openui-saia.css").read_text(encoding="utf-8"),
-                            saia_js=(WEB / "openui-saia.js").read_text(encoding="utf-8"),
-                            js=(WEB / "openui-bundle.min.js").read_text(encoding="utf-8"),
+        return rel(f)
+    web = lambda name: (WEB / name).read_text(encoding="utf-8").replace("</script", "<\\/script")
+    page = VIEW_PAGE.format(title=html_lib.escape(title), app=APP, digest=digest, lang="ko" if re.search(r"[가-힣]", code) else "en",
+                            css=(WEB / "view.css").read_text(encoding="utf-8"), lang_js=web("view-lang.js"), render_js=web("view-render.js"),
+                            h2i_js=web("html-to-image.js"),
                             code=json.dumps(code, ensure_ascii=False).replace("</", "<\\/"))   # 글 안의 </script>가 페이지를 끊지 않게
     f.write_text(page, encoding="utf-8")
-    return {"path": f.relative_to(Path(p["path"])).as_posix(), "name": f.name, "size": f.stat().st_size}
+    return rel(f)
 
 
 def child_logs(d, chat_id):
@@ -3354,7 +3383,7 @@ CHAT_INSTRUCTIONS = (f"{APP} 과제의 다른 채팅과 일을 주고받는 연�
                      "작업기록은 add_worklog 도구로 남기고 작업기록 파일(worklog.md)을 직접 고치지 않는다(여러 채팅이 함께 고치면 앞의 기록이 지워질 수 있다). "
                      "같은 과제의 다른 메인 채팅이 만든 파일은 읽기만 하고, 고쳐야 하면 새 이름으로 저장한다. "
                      f"다른 채팅의 진행 상황을 알려고 {STATE} 폴더의 파일을 읽지 않는다. "
-                     "답에서 표, 차트, 핵심 수치, 짧은 선택지를 화면으로 보이면 이해가 쉬울 때는 chat_view_guide 도구로 문법을 받아 "
+                     "답에서 표, 그래프, 핵심 수치를 화면으로 보이면 이해가 쉬울 때는 chat_view_guide 도구로 문법을 받아 "
                      "```openui-lang 블록을 답에 넣는다. 사람이 보관할 결과는 지금처럼 결과 폴더의 파일로 만든다.")
 CHAT_TOOLS = [
     {"name": "list_chats", "description": f"같은 {APP} 과제에 열려 있는 다른 채팅(에이전트)의 이름과 상태를 본다. 다른 채팅에 일을 맡기기 전에 쓴다.",
@@ -3374,8 +3403,8 @@ CHAT_TOOLS = [
          "message_id": {"type": "string", "description": "send_to_chat이나 ask_role이 알려 준 message_id"},
          "wait_seconds": {"type": "integer", "description": "기다릴 시간(초). 최대 50, 기본 40"}},
          "required": ["message_id"]}},
-    {"name": "chat_view_guide", "description": (f"답 안에 표, 차트, 핵심 수치 카드, 짧은 선택지(단추, 입력 양식)를 화면으로 그려 보일 때 쓰는 문법(openui-lang)을 받는다. "
-                                                "그린 화면은 답의 ```openui-lang 블록에 쓰고, {APP} 채팅이 그 블록을 화면으로 그린다. "
+    {"name": "chat_view_guide", "description": (f"답 안에 표, 그래프, 핵심 수치, 다음 질문 단추를 보고서 모양의 화면으로 그려 보일 때 쓰는 문법(openui-lang)을 받는다. "
+                                                "그린 화면은 답의 ```openui-lang 블록에 쓰고, {APP} 채팅이 그 블록을 화면으로 그린다(그림·표 번호, 단위, 주, 출처를 붙인다). "
                                                 "처음 쓰기 전에 한 번 받으면 되고, 블록 밖은 평소처럼 마크다운으로 쓴다."),
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "add_worklog", "description": ("과제의 작업기록 파일(worklog.md) 표 맨 아래에 한 줄을 덧붙인다. 그 파일을 직접 고치지 말고 이 도구를 쓴다. "
@@ -3739,6 +3768,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
             elif re.fullmatch(r"/[\w.-]+\.(svg|png|ico|css|js|html)", u.path) and (WEB / u.path[1:]).is_file():
                 data = (WEB / u.path[1:]).read_bytes()
+                if u.path.endswith(".html"):
+                    data = data.replace(b"__V__", APP_VERSION.encode())   # 화면 창이 부르는 스크립트에 판 번호를 붙여, 새 판에서 옛 사본을 쓰지 않게 한다
                 ctype = {"svg": "image/svg+xml", "png": "image/png", "ico": "image/x-icon", "css": "text/css; charset=utf-8",
                          "js": "text/javascript; charset=utf-8", "html": "text/html; charset=utf-8"}[u.path.rsplit(".", 1)[1]]
                 self.send_response(200)

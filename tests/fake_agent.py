@@ -229,14 +229,16 @@ def run_prompt(rid, params):
         return log_prompt(rid, sid)
     if "맡겨" in text.split("\n")[-1] and SERVERS:
         return relay_prompt(rid, sid, text.split("\n")[-1])
-    if text.split("\n")[-1] in ("화면 보여 줘", "깨진 화면"):   # 답 안에 openui-lang 블록을 조금씩 흘려보낸다(채팅이 그리는 화면 시험)
-        good = text.split("\n")[-1] == "화면 보여 줘"
-        block = ("root = Card([head, chart, tbl, follow])\nhead = CardHeader(\"총인구 추이\", \"단위: 만 명\")\n"
-                 "chart = LineChart([\"2025\", \"2050\", \"2072\"], [s1], \"linear\", \"연도\", \"만 명\")\n"
-                 "s1 = Series(\"중위\", [5168, 4711, 3622])\ntbl = Table([c1, c2])\n"
-                 "c1 = Col(\"연도\", [\"2025\", \"2050\", \"2072\"])\nc2 = Col(\"총인구\", [5168, 4711, 3622], \"number\")\n"
-                 "follow = FollowUpBlock([f1])\nf1 = FollowUpItem(\"시도별로도 보여 줘\")") if good else \
-                "root = Card([w])\nw = FancyWidget(\"없는 부품\")"
+    if text.split("\n")[-1] in ("화면 보여 줘", "깨진 화면", "반쯤 깨진 화면"):   # 답 안에 openui-lang 블록을 조금씩 흘려보낸다(채팅이 그리는 화면 시험)
+        ask = text.split("\n")[-1]
+        block = {"화면 보여 줘": ("root = Card([head, figs, combo, tbl, follow])\nhead = CardHeader(\"총인구 추이\", \"2025~2072년, 중위 추계\")\n"
+                                "figs = KeyFigures([k1, k2])\nk1 = KeyFigure(\"총인구(2072)\", 3622, \"만 명\")\nk2 = KeyFigure(\"65세 이상 비율(2072)\", 47.7, \"%\")\n"
+                                "combo = ComboChart(\"총인구와 65세 이상 비율\", [\"2025\", \"2050\", \"2072\"], [s1], [s2], \"만 명\", \"%\", \"시험 자료\", [\"시험용 숫자.\"])\n"
+                                "s1 = Series(\"총인구\", [5168, 4711, 3622])\ns2 = Series(\"65세 이상 비율\", [20.3, 40.1, 47.7])\n"
+                                "tbl = Table(\"연도별 총인구\", [\"연도\", \"총인구\"], [[\"2025\", 5168], [\"2050\", 4711], [\"2072\", 3622]], \"만 명\", \"시험 자료\")\n"
+                                "follow = FollowUpBlock([f1])\nf1 = FollowUpItem(\"시도별로도 보여 줘\")"),
+                 "깨진 화면": "root = Card([w])\nw = FancyWidget(\"없는 부품\")",
+                 "반쯤 깨진 화면": ("root = Card([t, w])\nt = Table(\"남은 표\", [\"구분\", \"값\"], [[\"가\", 1200]])\nw = FancyWidget(\"없는 부품\")")}[ask]
         parts = ["표와 그림으로 정리했습니다.\n\n```openui-lang\n"] + [l + "\n" for l in block.split("\n")] + ["```\n\n", "숫자는 시험용입니다."]
         for part in parts:
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}})

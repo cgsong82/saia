@@ -1,0 +1,51 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="/view.css?v=__V__">
+<style>html,body{margin:0;background:transparent}body{padding:2px 2px 8px;overflow:hidden}</style>
+</head>
+<body><div id="root"></div>
+<script src="/view-lang.js?v=__V__"></script>
+<script src="/view-render.js?v=__V__"></script>
+<script src="/html-to-image.js?v=__V__"></script>
+<script>
+// 채팅에 들어온 openui-lang 블록 하나를 그리는 창. 앱 화면이 postMessage로 코드를 보내면, 받는 중에도 차례로 읽어 그린다.
+// 이 창은 높이와 단추 동작, 그리지 못한 까닭을 알려 주고, 앱 화면이 부탁하면 그림(PNG)이나 붙여 넣기용 표를 내준다.
+(function(){
+  const el=document.getElementById("root"),L=window.SaiaLang;
+  let parser=L.createStreamingParser(L.schema,"Card"),res=null,code="",streaming=false,lang="ko",theme="light",width=0;
+  const post=m=>parent.postMessage(Object.assign({oui:1},m),"*");
+  const draw=()=>{width=el.clientWidth;return SaiaView.render(el,res,{lang,theme,streaming,width,onAction:a=>post({type:"action",action:a})})};
+  function problems(r){   // 다 받은 뒤에도 그리지 못한 부분
+    const m=(r&&r.meta)||{},out=(m.errors||[]).filter(e=>e.severity!=="warning").map(e=>String(e.message||e));
+    if((m.unresolved||[]).length)out.push((lang==="en"?"Names used but never defined: ":"정의하지 않은 이름: ")+m.unresolved.join(", "));
+    return out;
+  }
+  function update(c,s){
+    code=c;streaming=s;
+    try{res=parser.set(c,!s)}catch(e){parser=L.createStreamingParser(L.schema,"Card");res={root:null,meta:{errors:[{message:String(e&&e.message||e)}]}}}
+    const out=draw();
+    if(!s)requestAnimationFrame(()=>post({type:"done",errors:problems(res),empty:!out.drawn,tables:out.tables}));
+  }
+  async function capture(bg){
+    el.classList.add("saia-capture");
+    try{return await htmlToImage.toPng(el,{pixelRatio:2,backgroundColor:bg||"#ffffff",width:el.scrollWidth,height:el.scrollHeight})}
+    finally{el.classList.remove("saia-capture")}
+  }
+  addEventListener("message",async e=>{
+    if(e.source!==parent)return;
+    const d=e.data||{};if(!d.oui)return;
+    let again=false;
+    if(d.lang&&d.lang!==lang){lang=d.lang==="en"?"en":"ko";again=true}
+    if(d.theme&&d.theme!==theme){theme=d.theme;document.documentElement.dataset.theme=theme;again=true}
+    if(typeof d.code==="string")update(d.code,!!d.streaming);else if(again&&res)draw();
+    if(d.cmd==="png"){try{post({type:"png",req:d.req,data:await capture(d.bg)})}catch(err){post({type:"png",req:d.req,error:String(err&&err.message||err)})}}
+    if(d.cmd==="tables")post({type:"tables",req:d.req,data:SaiaView.tables()});
+  });
+  new ResizeObserver(()=>{
+    if(res&&Math.abs(el.clientWidth-width)>3)draw();   // 창 폭이 바뀌면 그래프를 새 폭에 맞춰 다시 그린다
+    post({type:"h",h:Math.ceil(document.documentElement.scrollHeight)});
+  }).observe(document.body);
+  post({type:"ready"});
+})();
+</script>
+</body></html>

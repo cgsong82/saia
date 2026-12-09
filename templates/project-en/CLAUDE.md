@@ -11,7 +11,7 @@ This folder is a {{app}} project workspace. Read `purpose.md` before you start.
 
 - Save result files in the `results\` folder and start each file name with the date (YYYYMMDD). If another worker answers the same question again, add the worker's name at the end of the file name.
 - When a chart or a formatted table helps, make an HTML file and save it in `results\`. It can be opened on the right side of the {{app}} window.
-- When showing a table, a chart or key figures right in the answer makes it clearer, get the syntax with the `chat_view_guide` tool of {{chat_tool}} and put an `openui-lang` block in the answer. The {{app}} chat draws the block, and the person can save it in `results\`.
+- When showing a table, a chart or key figures right in the answer makes it clearer, get the syntax with the `chat_view_guide` tool of {{chat_tool}} and put an `openui-lang` block in the answer. The {{app}} chat draws the block as a report-style view (numbered figures and tables, units, notes, sources), and the person can save it in `results\`.
 - When you make a presentation (pptx) or a document (hwpx, docx), also save a PDF with the same name in `results\`. {{app}} previews it from that PDF. Convert with PowerPoint, Hangul or LibreOffice, whichever is available on this PC, and say so in the answer if conversion fails.
 
 ## Environment

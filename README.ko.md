@@ -84,7 +84,7 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 - 답 아래의 "다른 채팅에 넘기기" 단추를 누르면 그 답을 같은 과제의 다른 채팅으로 넘길 수 있습니다. 채팅 사이에 오간 글은 과제 폴더의 `.saia\conversation-log.md`에 기록됩니다.
 - 입력창 아래의 "＋"로 파일이나 그림을 첨부합니다(한 번에 10개까지). 첨부한 파일은 과제 폴더의 `attachments` 폴더에 저장됩니다.
 - 에이전트가 만든 파일은 답 아래에 파일 단추로 표시되고, 화면 오른쪽에서 HTML, 그림, PDF, 마크다운, CSV 파일을 바로 볼 수 있습니다. 발표자료(pptx), 한글(hwpx), 워드(docx) 파일은 같은 이름의 PDF가 있으면 그 PDF로 미리 보여 줍니다.
-- 에이전트는 답 안에 표, 차트, 핵심 수치, 짧은 선택지를 화면으로 그려 보일 수 있습니다. 에이전트가 답에 `openui-lang` 블록을 쓰면 SAIA가 그 자리에 화면을 그리며, 답이 흘러 들어오는 동안에도 차례로 그려집니다. 화면의 단추나 이어서 물어볼 것을 누르면 그 글이 다음 질문으로 갑니다. 화면 아래의 단추로 오른쪽 판에서 크게 보고, 그림으로 복사해 한글이나 파워포인트에 붙여 넣고, 표를 복사해 엑셀이나 한글에 붙여 넣을 수 있습니다. 저장 단추로는 그림(PNG)이나 인터넷 없이 열리는 HTML 파일로 `results` 폴더에 저장합니다. 그리는 데에는 [OpenUI](https://openui.com)(MIT 라이선스)의 브라우저용 묶음을 쓰며, 묶음 파일은 SAIA에 들어 있어 인터넷 연결이 필요하지 않습니다. 에이전트는 채팅 연결 도구의 `chat_view_guide`로 그리는 문법을 받습니다.
+- 에이전트는 답 안에 핵심 수치, 그래프(선, 막대, 가로 막대, 원, 막대와 선을 두 축에 함께 그리는 그래프), 표, 다음 질문 단추를 연구보고서 모양의 화면으로 그려 보일 수 있습니다. 에이전트가 답에 `openui-lang` 블록을 쓰면 SAIA가 그 자리에 화면을 그리며, 답이 흘러 들어오는 동안에도 차례로 그려집니다. 그림과 표에는 [그림 1], 〈표 1〉 같은 번호와 단위, 주, 출처가 붙고, 숫자는 자릿수 쉼표를 넣어 오른쪽으로 맞춥니다. 화면 아래의 복사 단추로 그림(한글·파워포인트에 붙여 넣기), 표와 그래프 값(엑셀·한글에 붙여 넣기), 코드를 복사합니다. "아티팩트로 보내기"를 누르면 인터넷 없이 열리는 HTML 파일로 `results` 폴더에 저장하고 오른쪽 판에 열며, 그곳에서 그림(PNG)으로도 저장할 수 있습니다. 글을 읽는 데에는 [OpenUI](https://openui.com)의 언어 처리 부분(@openuidev/lang-core, MIT 라이선스)을 쓰고, 화면은 SAIA가 직접 그립니다. 모두 SAIA에 들어 있어 인터넷 연결이 필요하지 않습니다. 에이전트는 채팅 연결 도구의 `chat_view_guide`로 그리는 문법을 받습니다.
 - 에이전트는 `add_worklog` 도구로 작업기록을 남기며, 날짜와 시각, 작업자는 SAIA가 채웁니다.
 - 왼쪽 아래의 "모델 상태"에는 연결된 모델의 수가 표시됩니다. 창을 열면 바로 사용할 수 있는 "연결된 모델"과 로그인이나 설정이 남은 "준비가 필요한 모델"로 나뉘어 보이며, 모델마다 설치 상태와 로그인 상태, 계정 사용량(Claude, Codex)을 확인할 수 있습니다. 설치되지 않았거나 서버 주소를 입력하지 않은 모델은 새 채팅 창의 선택 목록에 나타나지 않습니다.
 - "내 도구"에서는 스킬(SKILL.md가 들어 있는 폴더, `.skill`, `.zip`)을 설치하고 MCP 서버를 추가합니다. 둘 다 에이전트별로 고를 수 있습니다. MCP 서버는 주소(`https://…`), 서버를 켜는 실행 명령(예: `uvx korean-stat-mcp`), 또는 서버 안내서의 설정 JSON을 붙여 넣고, 키가 필요하면 추가 설정 칸에 `KOSIS_API_KEY=…`나 `Authorization: Bearer …`로 적습니다. 추가하면 SAIA가 연결을 확인하고 찾은 도구 개수를 보여 줍니다. 키는 이 PC의 SAIA 폴더에만 저장합니다. 설치한 도구는 새로 여는 채팅부터 사용할 수 있습니다.
@@ -162,6 +162,6 @@ Windows용 릴리스 파일은 이 저장소의 소스로 GitHub Actions에서 �
 
 SAIA는 [Apache License 2.0](LICENSE)에 따라 배포됩니다.
 
-답 안의 화면을 그리는 `web/openui-bundle.min.js`, `web/openui-styles.css`는 Thesys Inc.의 OpenUI 브라우저용 묶음(@openuidev/browser-bundle)이며 MIT 라이선스를 따릅니다([web/openui-LICENSE.txt](web/openui-LICENSE.txt)). 이 묶음에는 React, Recharts, Radix 같은 공개 소프트웨어가 들어 있고, 각 라이선스 고지는 묶음 파일 안에 남아 있습니다. 화면을 그림으로 바꾸는 `web/html-to-image.js`는 html-to-image(MIT 라이선스, [web/html-to-image-LICENSE.txt](web/html-to-image-LICENSE.txt))입니다.
+답 안의 화면 글을 읽는 `web/view-lang.js`는 Thesys Inc.의 OpenUI 언어 처리 부분(@openuidev/lang-core, MIT 라이선스, [web/openui-LICENSE.txt](web/openui-LICENSE.txt))과 zod(MIT 라이선스, [web/zod-LICENSE.txt](web/zod-LICENSE.txt))를 `tools/viewlib`에서 SAIA의 부품 목록과 함께 묶은 파일입니다. 화면을 그림으로 바꾸는 `web/html-to-image.js`는 html-to-image(MIT 라이선스, [web/html-to-image-LICENSE.txt](web/html-to-image-LICENSE.txt))입니다.
 
 Copyright 2026 cgsong82 (S&J AI Atelier)

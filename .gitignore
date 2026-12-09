@@ -6,3 +6,4 @@ profile/
 __pycache__/
 *.pyc
 *.bak
+tools/viewlib/node_modules/
