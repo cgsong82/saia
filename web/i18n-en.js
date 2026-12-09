@@ -98,9 +98,6 @@ window.I18N_EN = {
   "완전히 지우기": "Delete permanently",
   "좋은 아침이에요": "Good morning",
   "울트라코드": "Ultracode",
-  "울트라코드 ⓘ": "Ultracode ⓘ",
-  "켬": "On",
-  "끔": "Off",
   "기본 설정": "Default settings",
   "모델·추론 수준·모드 고르기": "Choose model, reasoning and mode",
   "켜면 Claude가 큰 작업마다 하위 에이전트 여러 개로 나누어 처리하는 워크플로를 스스로 짭니다. 사용량이 크게 늘 수 있습니다": "When on, Claude plans a workflow that splits each substantial task across several subagents. Usage can rise a lot",
@@ -519,7 +516,7 @@ window.I18N_RX = [
   [String.raw`(\d+)월 (\d+)일 (\d+:\d+) 기준 계정 전체 사용량입니다\({APP} 밖에서 쓴 것도 포함\)`, "Account-wide usage as of $1/$2 $3 (includes use outside {APP})"],
   [String.raw`사용량은 계정 전체 기준이며, 그 모델로 대화할 때마다 새로 받습니다\. 사용량을 알려 주지 않는 모델: (.+)\.`, "Usage is for the whole account and is updated each time you chat with that model. Models that do not report usage: $1."],
   [String.raw`새 채팅 설정: (.+)`, "New chat settings: $1"],
-  [String.raw`새 대화 설정: (.+)`, "New chat settings: $1"],
+  [String.raw`새 대화 설정: (.+)`, (m, w) => "New chat settings: " + w(m[1])],
   [String.raw`(.+) 서버에 키로 접속합니다`, "Connects to $1 with a key"],
   [String.raw`(.+) 서버에 키 없이 접속합니다`, "Connects to $1 without a key"],
   [String.raw`서버: (.+)`, (m, w) => "Server: " + w(m[1])],
@@ -656,7 +653,7 @@ window.I18N_RX = [
   [String.raw`(.+) 대화가 일하는 중이라 지금은 보낼 수 없습니다`, "The $1 chat is working, so you cannot send now"],
   [String.raw`(.*(?:연결 안 됨|키 거절|응답 \d+).*)`, m => m[1].split("연결 안 됨").join("not connected").split("키 거절").join("key rejected").replace(/응답 (\d+)/g, "response $1")],
   [String.raw`(.+) \((로그인 필요|설정 필요|연결 안 됨)\)`, (m, w) => `${m[1]} (${w(m[2])})`],
-  [String.raw`(.*) · 울트라코드(.*)`, "$1 · Ultracode$2"],   // 설정 단추 글(모델 · 추론 수준 · 울트라코드)
+  [String.raw`(.*) · 울트라코드(.*)`, (m, w) => `${w(m[1])} · Ultracode${m[2]}`],   // 설정 단추 글(모델 · 추론 수준 · 울트라코드)
   [String.raw`(.+) \(설치 필요\)`, "$1 (not installed)"],
   [String.raw`(.+): (.+)`, (m, w) => { const b = w(m[2]); return b === m[2] ? null : `${m[1]}: ${b}`; }],
   [String.raw`(.+) \((.+)\)`, (m, w) => { const a = w(m[1]); return a === m[1] ? null : `${a} (${w(m[2])})`; }],

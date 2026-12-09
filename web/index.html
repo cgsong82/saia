@@ -194,7 +194,7 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .file .ext{font-size:9.5px;font-weight:700;color:var(--muted);border:1px solid var(--line2);border-radius:3px;padding:0 3px}
 .file .fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px}
 .empty{margin:auto;text-align:center;color:var(--muted);max-width:520px;padding:30px}
-.newchat{max-width:640px;margin:36px auto;padding:0 20px;text-align:left}
+.newchat{max-width:640px;margin:36px auto;padding:0 20px;text-align:left}.newchat.wide{max-width:780px}
 .gstart{max-width:720px;margin:0 auto;padding:17vh 20px 0}
 .ghello{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 22px;font-size:27px;font-weight:500;letter-spacing:-.01em}
 .ghello .logo{width:34px;height:34px}
@@ -212,6 +212,7 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .gopt{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12.5px;padding:4px 7px;border-radius:6px;cursor:pointer;max-width:340px;white-space:nowrap}
 .gopt:hover{color:var(--text);background:var(--soft)}.gopt .om{border-left:1px solid var(--line2);padding-left:6px}.gopt .car{font-size:10px}
 .gnoopt{font-size:12.5px;color:var(--muted);padding:4px 7px;cursor:help}
+.tip{cursor:help;color:var(--muted);font-weight:400}
 .optmenu .oi .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gbox:focus-within{border-color:var(--accent)}
 .gbox textarea{border:0;padding:4px 2px;resize:none;min-height:64px;max-height:40vh;font-size:14px;background:transparent;overflow-y:hidden}.gbox textarea:focus{outline:none}
@@ -1047,7 +1048,7 @@ function renderStart(p){   // 새 대화의 시작 화면: 첫 글과 붙일 파
   const bindOpt=()=>{const b=$("#gopt");if(b)b.onclick=e=>{e.stopPropagation();optMenuBox(b,glist(),(cfg,val)=>{d.opts.main[cfg]=val;$("#goptBox").innerHTML=optBtn();bindOpt()},true)}};bindOpt();
   $("#gsend").onclick=async()=>{
     const text=q.value.trim(),atts=S.gatts||[];if(!text&&!atts.length){q.focus();return}
-    const role_opts={};for(const r of ROLES){role_opts[r]={};for(const o of optList(d.roles[r],r==="main"))role_opts[r][o.id]=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value}
+    const role_opts={};for(const r of ROLES){role_opts[r]={};for(const o of optList(d.roles[r],true))role_opts[r][o.id]=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value}
     const btn=$("#gsend");btn.disabled=true;const files=[];
     try{for(const a of atts){const data=await new Promise((ok,no)=>{const rd=new FileReader();rd.onload=()=>ok(rd.result);rd.onerror=()=>no(new Error(a.name+": 파일을 읽지 못했습니다"));rd.readAsDataURL(a.file)});
       files.push((await api("/api/project/upload",{id:t.id,name:a.name,data})).path)}}
@@ -1144,7 +1145,7 @@ function setupOf(p){   // 새 대화 창의 초안. 처음에는 이 과제에�
 function optList(agent,all){const order=all?{model:0,thought_level:1,model_config:2,mode:3}:{model:0,thought_level:1,mode:3};   // 새 대화 창에서 고를 설정(모델·추론 수준·모드, all이면 울트라코드 같은 설정도)
   return ((S.agentOpts||{})[agent]||[]).filter(o=>o.category in order).sort((x,y)=>order[x.category]-order[y.category])}
 function optCell(p,d,r,cat){
-  const o=optList(d.roles[r]).find(x=>x.category===cat);
+  const o=optList(d.roles[r],true).find(x=>x.category===cat);
   if(!o)return cat==="model"&&!(S.agents[d.roles[r]]||{}).external?`<td class="na">${esc(L("local_kind","로컬 모델"))}</td>`
     :'<td class="na" title="이 에이전트로 대화를 한 번 열면 고를 수 있습니다. 그전에는 에이전트의 기본 설정으로 켭니다">-</td>';
   const cur=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value;   // 고르지 않았으면 마지막에 쓴 값
@@ -1162,12 +1163,13 @@ function renderHome(p){
     return lack.length?`<span class="warn" title="${esc((S.agents[d.roles[r]]||{}).name||"")}에는 ${esc(lack.map(t=>t.name).join(", "))}이(가) 설치되어 있지 않습니다. 왼쪽 아래 내 도구에서 설치할 수 있습니다">⚠</span>`:""};
   const agentSel=r=>`<select data-nrole="${r}">${Object.entries(S.agents).filter(([k,a])=>!(secret&&a.external)&&(availOf(k)||d.roles[r]===k)).map(([k,a])=>{const row=S.check&&rowOf(k),need=row&&row.need;
     return `<option value="${k}" ${d.roles[r]===k?"selected":""}>${esc(a.name)}${need?` (${need})`:""}</option>`}).join("")}</select>`;
-  v.innerHTML=`<div class="newchat"><h3>새 대화</h3>
+  const xo=ROLES.map(r=>optList(d.roles[r],true).find(o=>o.category==="model_config")).find(Boolean);   // 울트라코드처럼 모델에 딸린 설정
+  v.innerHTML=`<div class="newchat ${xo?"wide":""}"><h3>새 대화</h3>
     <input class="ntitle" id="ncTitle" placeholder="제목 (비우면 모델 이름으로 시작합니다)" value="${esc(d.title)}" maxlength="60">
     <div class="nsec">역할${secret?` <span>· '${esc(gradeName("비공개"))}' 과제라 ${esc(localName())}만 고를 수 있습니다</span>`:""}</div>
-    <table class="nteam"><colgroup><col style="width:84px"><col style="width:150px"><col><col style="width:96px"><col style="width:120px"></colgroup>
-      <tr><th>역할</th><th>에이전트</th><th>모델</th><th>추론 수준</th><th>모드</th></tr>
-      ${ROLES.map(r=>`<tr><td class="rn">${esc(RN[r]||r)}${gap(r)}</td><td>${agentSel(r)}</td>${optCell(p,d,r,"model")}${optCell(p,d,r,"thought_level")}${optCell(p,d,r,"mode")}</tr>`).join("")}
+    <table class="nteam"><colgroup><col style="width:84px"><col style="width:150px"><col><col style="width:96px">${xo?'<col style="width:88px">':""}<col style="width:120px"></colgroup>
+      <tr><th>역할</th><th>에이전트</th><th>${esc(OPTLABEL.model)}</th><th>${esc(OPTLABEL.thought_level)}</th>${xo?`<th>${optHeadCell(xo)}</th>`:""}<th>${esc(OPTLABEL.mode)}</th></tr>
+      ${ROLES.map(r=>`<tr><td class="rn">${esc(RN[r]||r)}${gap(r)}</td><td>${agentSel(r)}</td>${optCell(p,d,r,"model")}${optCell(p,d,r,"thought_level")}${xo?optCell(p,d,r,"model_config"):""}${optCell(p,d,r,"mode")}</tr>`).join("")}
     </table>
     <div class="nsec">참고 폴더 <span>· 읽기만 하고 고치지 않습니다</span></div>
     <div class="nrefs">${d.refs.length?d.refs.map((x,i)=>`<div class="rf"><span class="rp" title="${esc(x)}">${esc(x)}</span><span class="x" data-rmref="${i}" title="제거">✕</span></div>`).join(""):'<div class="none">없음</div>'}</div>
@@ -1181,7 +1183,7 @@ function renderHome(p){
   v.querySelector("#ncAddRef").onclick=async()=>{const b=v.querySelector("#ncAddRef");b.disabled=true;b.textContent="고르는 중…";
     try{const r=await api("/api/pick-folder",{title:"참고 폴더 고르기"});if(r.path&&!d.refs.includes(r.path))d.refs.push(r.path)}catch(e){toast(e.message)}renderHome(p)};
   v.querySelector("#ncOpen").onclick=()=>{
-    const role_opts={};for(const r of ROLES){role_opts[r]={};for(const o of optList(d.roles[r]))role_opts[r][o.id]=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value}   // 보이는 값 그대로 쓴다
+    const role_opts={};for(const r of ROLES){role_opts[r]={};for(const o of optList(d.roles[r],true))role_opts[r][o.id]=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value}   // 보이는 값 그대로 쓴다
     openChat(p.id,d.roles.main,{title:d.title.trim(),roles:d.roles,role_opts,refs:d.refs}).then(ok=>{if(ok){d.title="";
       p.roles=Object.assign({},d.roles);p.role_opts=Object.fromEntries(ROLES.map(r=>[r,{agent:d.roles[r],values:role_opts[r]}]));p.last_refs=[...d.refs]}})};
 }
@@ -1357,9 +1359,10 @@ function renderChat(c){
 }
 const OPTLABEL={model:"모델",thought_level:"추론 수준",mode:"모드"};
 const ULTRA_TIP="켜면 Claude가 큰 작업마다 하위 에이전트 여러 개로 나누어 처리하는 워크플로를 스스로 짭니다. 사용량이 크게 늘 수 있습니다";
-function optTitle(o){return OPTLABEL[o.category]||(/ultracode/i.test(String(o.id)+String(o.name))?"울트라코드":o.name)}   // 에이전트가 영어로만 알려 주는 설정 이름
-function valName(n){return {On:"켬",Off:"끔",on:"켬",off:"끔"}[n]||n}
-function optName(o){if(!o)return "";const v=o.options.find(x=>String(x.value)===String(o.value));return v?valName(v.name):String(o.value??"")}
+function optTitle(o){return OPTLABEL[o.category]||(isUltra(o)?"울트라코드":o.name)}   // 에이전트가 영어로만 알려 주는 설정 이름
+function isUltra(o){return /ultracode/i.test(String(o.id)+String(o.name))}
+function optHeadCell(o){return `${esc(optTitle(o))}${isUltra(o)?` <span class="tip" title="${esc(ULTRA_TIP)}">ⓘ</span>`:""}`}   // 설정 이름(울트라코드는 설명 ⓘ를 붙인다)
+function optName(o){if(!o)return "";const v=o.options.find(x=>String(x.value)===String(o.value));return v?v.name:String(o.value??"")}
 function optHead(list){   // 설정 단추의 글: 모델 · 추론 수준 · 켠 다른 설정, 그리고 모드
   const m=list.find(o=>o.category==="model"),e=list.find(o=>o.category==="thought_level"),md=list.find(o=>o.category==="mode");
   const extra=list.filter(o=>o!==m&&o!==e&&o!==md&&!/^(off|false|default|none)$/i.test(String(o.value))).map(optTitle);
@@ -1368,10 +1371,10 @@ function optMenuBox(btn,list,pick,below){   // 모델·추론 수준·울트라�
   if($("#optMenu")){closeOptMenu();return}
   const r=btn.getBoundingClientRect(),order={model:0,thought_level:1,model_config:2,mode:3};
   const m=document.createElement("div");m.className="optmenu";m.id="optMenu";
-  m.innerHTML=[...list].sort((a,b)=>(order[a.category]??9)-(order[b.category]??9)).map(o=>{const seg=o.category!=="model"&&o.options.length<=6,ultra=/ultracode/i.test(String(o.id)+String(o.name));
+  m.innerHTML=[...list].sort((a,b)=>(order[a.category]??9)-(order[b.category]??9)).map(o=>{const seg=o.category!=="model"&&o.options.length<=6;
     const items=o.options.map(v=>{const on=String(v.value)===String(o.value);
-      return `<div class="oi ${on?"on":""}" data-cfg="${esc(o.id)}" data-val="${esc(v.value)}">${seg?"":`<span class="ck">${on?"✓":""}</span>`}${esc(valName(v.name))}</div>`}).join("");
-    return `<div class="og"><div class="oh"${ultra?` title="${esc(ULTRA_TIP)}"`:""}>${esc(optTitle(o))}${ultra?" ⓘ":""}</div>${seg?`<div class="seg">${items}</div>`:items}</div>`}).join("");
+      return `<div class="oi ${on?"on":""}" data-cfg="${esc(o.id)}" data-val="${esc(v.value)}">${seg?"":`<span class="ck">${on?"✓":""}</span>`}${esc(v.name)}</div>`}).join("");
+    return `<div class="og"><div class="oh">${optHeadCell(o)}</div>${seg?`<div class="seg">${items}</div>`:items}</div>`}).join("");
   document.body.appendChild(m);
   m.style.right=Math.max(8,innerWidth-r.right)+"px";
   const h=m.offsetHeight,down=innerHeight-r.bottom-20,up=r.top-70;

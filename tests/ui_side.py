@@ -245,7 +245,8 @@ try:
         pg.evaluate("()=>{document.documentElement.dataset.theme='light'}")
         pg.fill("#gq", "붙인 자료 봐 줘")
         pg.keyboard.press("Enter")
-        pg.wait_for_function("id=>S.cur===id&&S.tab[id]&&S.chats[S.tab[id]]", arg=pb["id"], timeout=10000)
+        # 과제에 앞서 열어 둔 대화 탭이 있을 수 있으므로, 방금 보낸 글이 들어 있는 대화가 열릴 때까지 기다린다
+        pg.wait_for_function("id=>{const c=S.chats[S.tab[id]];return S.cur===id&&c&&c.events.some(e=>e.kind==='user'&&e.text==='붙인 자료 봐 줘')}", arg=pb["id"], timeout=10000)
         cp = pg.evaluate("id=>S.tab[id]", pb["id"])
         settle(cp, 0)
         fl = pg.evaluate("cid=>(S.chats[cid].events.find(e=>e.kind==='user').meta||{}).files", cp)

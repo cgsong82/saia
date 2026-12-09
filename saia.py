@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.5.1"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -229,7 +229,9 @@ def choice_summary(agent_id):
             continue
         hit = next((x for x in o.get("options", []) if str(x.get("value")) == str(val)), None)
         name = hit["name"] if hit else str(val or "")
-        names.append(o.get("name", "") if o.get("category") == "model_config" else name)
+        if o.get("category") == "model_config":   # 켠 설정은 이름으로 적는다(화면과 같게 울트라코드는 한글 이름)
+            name = "울트라코드" if re.search("ultracode", f"{o.get('id')}{o.get('name')}", re.I) else o.get("name", "")
+        names.append(name)
     return " · ".join(n for n in names if n)
 
 

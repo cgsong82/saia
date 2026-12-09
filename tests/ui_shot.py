@@ -141,10 +141,25 @@ try:
         pg.click("#optBtn")
         pg.wait_for_timeout(300)
         pg.screenshot(path=str(OUT / "8c_menu.png"))
+        heads = pg.locator("#optMenu .oh").all_inner_texts()
+        assert heads == ["모델", "추론 수준", "울트라코드 ⓘ", "모드"], heads   # 대화 안의 메뉴도 시작 화면, 과제의 새 대화 창과 같은 이름
+        assert pg.locator("#optMenu [data-cfg='ultracode'][data-val='off']").inner_text() == "Off"   # 값은 에이전트가 준 이름 그대로
         pg.click("#optMenu .seg .oi >> text=High")
         pg.wait_for_timeout(600)
         assert "High" in pg.inner_text("#optBtn"), pg.inner_text("#optBtn")
         pg.screenshot(path=str(OUT / "8d_after.png"), clip={"x": 330, "y": 690, "width": 950, "height": 110})
+        # 과제의 새 대화 창에도 울트라코드 칸이 같은 이름으로 생긴다(Claude가 주 모델일 때)
+        pg.click(".tab[data-tab='home']")
+        pg.wait_for_selector(".nteam", timeout=5000)
+        pg.select_option("[data-nrole='main']", "claude")
+        pg.wait_for_timeout(300)
+        th = pg.locator(".nteam th").all_inner_texts()
+        assert th[2:] == ["모델", "추론 수준", "울트라코드 ⓘ", "모드"], th
+        assert pg.locator("[data-nopt='main|ultracode']").count() == 1
+        pg.screenshot(path=str(OUT / "8e_newchat_ultra.png"))
+        print("과제의 새 대화 창 칸 이름:", th)
+        pg.locator(".tab[data-main]").first.click()
+        pg.wait_for_timeout(400)
         pg.click("[data-arttoggle]")
         pg.wait_for_selector("#art .board", timeout=5000)
         print("작업 현황:", pg.inner_text("#art .board").replace("\n", " / ")[:300])
