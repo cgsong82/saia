@@ -83,7 +83,8 @@ window.I18N_EN = {
   // 새 채팅
   "새 채팅": "New chat",
   "새로 만들기": "New",
-  "새 채팅이나 새 과제를 만듭니다": "Start a new chat or a new project",
+  "새 대화나 새 과제를 만듭니다": "Start a new chat or a new project",
+  "새 대화": "New chat",
   "검색": "Search",
   "모든 과제의 대화에서 찾습니다 (Ctrl+K)": "Search the chats of all projects (Ctrl+K)",
   "최근 대화": "Recent chats",

@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.4.3"
+APP_VERSION = "0.4.4"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -1301,6 +1301,33 @@ def create_project(name, location, grade, purpose, lang="ko"):
     folder.mkdir(parents=True, exist_ok=True)
     lang = lay_template(folder, name, grade, purpose, lang=lang)
     return register_project(name, str(folder), grade, lang)
+
+
+def chat_home(lang="ko"):
+    """'새로 만들기 → 새 대화'로 여는 일반 대화가 쓰는 공간. 과제 목록에는 보이지 않는 과제(kind=chats)이고, 처음 쓸 때 과제 폴더 위치에 만든다.
+    일반 대화의 채팅은 왼쪽 '최근 대화'에 보이고, 에이전트가 만든 파일은 이 폴더의 결과 폴더에 쌓인다."""
+    for p in load_projects():
+        if p.get("kind") == "chats" and Path(p["path"]).is_dir():
+            return p
+    base = "Chats" if lang == "en" else "대화"
+    root = Path(CFG["work_root"])
+    taken = {Path(p["path"]).resolve() for p in load_projects()}
+    folder, n = root / base, 2
+    while folder.resolve() in taken or (folder.exists() and any(folder.iterdir())):   # 이미 쓰는 폴더는 피한다
+        folder, n = root / f"{base}_{n}", n + 1
+    folder.mkdir(parents=True, exist_ok=True)
+    purpose = ("General chats started from \"New\" in the sidebar. Files the agents make go to the results folder here."
+               if lang == "en" else "왼쪽 '새로 만들기'에서 연 일반 대화가 쓰는 폴더다. 에이전트가 만든 파일은 이 폴더의 결과 폴더에 둔다.")
+    lay_template(folder, base, "공개", purpose, lang=lang)
+    p = register_project(base, str(folder), "공개", lang)
+    with PROJ_LOCK:
+        items = load_projects()
+        for x in items:
+            if x["id"] == p["id"]:
+                x["kind"] = "chats"
+                p = x
+        save_projects(items)
+    return p
 
 
 GRADE_RULES_EN = {
@@ -3002,10 +3029,12 @@ def past_chats(p):
 
 
 def recent_chats(limit=60):
-    """모든 과제의 메인 채팅을 최근 것부터(왼쪽 '최근 대화'). 작업자 채팅은 빼고, 열려 있는 채팅도 넣는다."""
+    """일반 대화(새로 만들기에서 연 채팅)를 최근 것부터(왼쪽 '최근 대화'). 과제의 채팅과 작업자 채팅은 빼고, 열려 있는 채팅도 넣는다."""
     open_ids = {c.id for c in CHATS.values() if c.status != "closed"}
     out = []
     for p in load_projects():
+        if p.get("kind") != "chats":
+            continue
         d = Path(p["path"]) / STATE / "chats"
         if not d.is_dir():
             continue
@@ -3903,7 +3932,7 @@ class Handler(BaseHTTPRequestHandler):
                     icons = "".join(f'<link rel="icon" type="image/png" sizes="{n}x{n}" href="/saia-icon-{n}.png?v={ver}">'
                                     for n in (16, 32, 48, 64, 96, 128, 192, 256) if (WEB / f"saia-icon-{n}.png").is_file())
                     icons += f'<link rel="apple-touch-icon" href="/saia-icon-192.png?v={ver}">'
-                data = ((WEB / "index.html").read_text(encoding="utf-8").replace("__ICONS__", icons).replace("__LOGOV__", ver).replace("__APP__", b["name"])
+                data = ((WEB / "index.html").read_text(encoding="utf-8").replace("__V__", APP_VERSION).replace("__ICONS__", icons).replace("__LOGOV__", ver).replace("__APP__", b["name"])
                         .replace("__SUBTITLE__", b.get("subtitle", "")).replace("__LSP__", PREFIX).encode("utf-8"))
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -4083,6 +4112,8 @@ class Handler(BaseHTTPRequestHandler):
             b = self._body()
             if u.path == "/api/project/create":
                 self._json(create_project(b.get("name", ""), b.get("location", ""), b.get("grade", "공개"), b.get("purpose", ""), b.get("lang", "ko")))
+            elif u.path == "/api/chats/home":
+                self._json(chat_home(b.get("lang", "ko")))
             elif u.path == "/api/project/roles":
                 self._json(set_project_roles(b.get("id"), b.get("roles"), b.get("opts")))
             elif u.path == "/api/project/add":

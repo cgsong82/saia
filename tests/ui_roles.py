@@ -44,7 +44,7 @@ try:
         pg.add_init_script("localStorage.setItem('saia-lang','ko');" + ("localStorage.setItem('saia-lang-audit','1');" if os.environ.get("SAIA_I18N_AUDIT") else ""))   # 화면은 한국어로 시험한다
         pg.goto("http://127.0.0.1:18800/")
         pg.wait_for_timeout(1000)
-        pg.click("#btnNew")
+        pg.evaluate("dlgNew()")
         pg.fill("#nname", "역할 나누기 시험")
         pg.click("[data-ok]")
         pg.wait_for_timeout(800)

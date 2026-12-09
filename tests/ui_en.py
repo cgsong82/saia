@@ -48,7 +48,7 @@ try:
         pg.wait_for_timeout(1200)
         assert pg.evaluate("I18N.lang") == "en" and "Recent chats" in pg.inner_text("aside") and "Search" in pg.inner_text("aside"), pg.inner_text("aside")
         pg.screenshot(path=str(OUT / "1_empty.png"))
-        pg.click("#btnNew")
+        pg.evaluate("dlgNew()")
         pg.wait_for_timeout(300)
         pg.screenshot(path=str(OUT / "2_newproject.png"))
         collect(pg)

@@ -1,11 +1,13 @@
 ## What's new in {version}
 
-- The left sidebar is reorganized: "New" (a new chat in the current project, or a new project) and "Search" at the top, then "Projects" as before and "Recent chats", each with an icon. Sections fold when you click their heading.
-- "Recent chats" lists the chats of all projects, newest first, by name only. Clicking a closed chat reopens it and continues the conversation.
-- "Search" (Ctrl+K) finds words in the titles, questions and answers of the chats in all projects, shows the matching sentence with the words in bold, and opens the chat with a click or Enter. With several words, it finds chats that contain all of them.
+- "New" has "New chat" for a general chat outside any project, and "New project". General chats use a `Chats` folder (`대화` in Korean) in the project location, which does not appear in the project list.
+- "Recent chats" now lists only these general chats; project chats stay under their project. "Search" still finds both.
+- The "+" next to "Projects" is gone; create projects from "New".
+- Fixed: right after an update, the sidebar could stay in Korean in the English screen, because the app kept an old copy of the translation file. The app now loads the files of its own version.
 
 ### Earlier in 0.4
 
+- The sidebar has "New" and "Search" (Ctrl+K) at the top, then "Projects" and "Recent chats", each with an icon. Search finds words in titles, questions and answers and opens the chat.
 - Views in answers are drawn in a research-report style: numbered figures and tables, units, notes and sources, key figures, right-aligned numbers, and a chart with bars and a line on two axes.
 - The buttons under a view are "Copy" (picture, tables and chart values, or code) and "Send to artifacts", which saves the view as HTML in the results folder and opens it on the right, where it can also be saved as a picture (PNG).
 - A chat that drew views before the update is told once, before its next question, to get the new view guide.

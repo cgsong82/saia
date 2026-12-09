@@ -332,8 +332,8 @@ html[lang=en] .dlg .hint{word-break:normal;overflow-wrap:anywhere}
 .langsw{font-size:12px;letter-spacing:.02em;padding:4px 8px}.langsw span{opacity:.45}.langsw span.on{opacity:1;font-weight:700}
 </style>
 <script>window.APPNAME="__APP__";window.I18N_KEY="__LSP__-lang";</script>
-<script src="/i18n-en.js"></script>
-<script src="/i18n.js"></script>
+<script src="/i18n-en.js?v=__V__"></script>
+<script src="/i18n.js?v=__V__"></script>
 </head>
 <body>
 <header>
@@ -343,10 +343,10 @@ html[lang=en] .dlg .hint{word-break:normal;overflow-wrap:anywhere}
 </header>
 <aside>
   <div class="resizer" id="resizer" title="끌어서 폭 조절"></div>
-  <div class="snav"><button class="ghost srow" id="btnCreate" title="새 채팅이나 새 과제를 만듭니다"><span class="si" data-ic="plus"></span>새로 만들기</button>
+  <div class="snav"><button class="ghost srow" id="btnCreate" title="새 대화나 새 과제를 만듭니다"><span class="si" data-ic="plus"></span>새로 만들기</button>
     <button class="ghost srow" id="btnSearch" title="모든 과제의 대화에서 찾습니다 (Ctrl+K)"><span class="si" data-ic="search"></span>검색<kbd>Ctrl+K</kbd></button></div>
   <div class="sscroll">
-    <div class="ssec" data-sec="proj"><span class="si" data-ic="proj"></span><span>과제</span><span class="sc" id="scProj"></span><button class="ghost sadd" id="btnNew" title="새 과제">＋</button></div>
+    <div class="ssec" data-sec="proj"><span class="si" data-ic="proj"></span><span>과제</span><span class="sc" id="scProj"></span></div>
     <div class="plist" id="plist"></div>
     <div class="ssec" data-sec="recent"><span class="si" data-ic="chat"></span><span>최근 대화</span><span class="sc" id="scRecent"></span></div>
     <div class="rcl" id="rlist"></div>
@@ -629,6 +629,7 @@ function secretBadge(){return `<span class="grade secret" title="질문과 파�
 function talkPath(){return (S.stateDir||".saia")+"/conversation-log.md"}   // 과제 안의 파일 이름은 화면 언어와 관계없이 영어(서버의 NAMES와 같음)
 function projChats(pid){return Object.values(S.chats).filter(c=>c.project===pid&&c.status!=="closed")}
 function curProject(){return S.projects.find(p=>p.id===S.cur)}
+function firstProject(){return ((S.projects.find(p=>p.kind!=="chats")||S.projects[0])||{}).id||null}
 
 /* ---------- 그리기 ---------- */
 function checkRows(){   // 모델마다 고를 수 있는지(avail: 설치됨, 로컬 모델은 주소까지 넣음)와 바로 쓸 수 있는지(ready: 로그인·연결까지 됨)
@@ -821,10 +822,10 @@ function recentList(){   // 모든 과제의 메인 채팅, 최근 것부터. �
   for(const x of S.recent||[])byId[x.id]=Object.assign({},x,{name:x.custom_title||x.first||"이름 없는 채팅",live:false});
   for(const c of Object.values(S.chats)){
     if(isKid(c)||c.status==="closed"||!(c.events||[]).some(e=>e.kind==="user"))continue;
-    const p=S.projects.find(x=>x.id===c.project);if(!p)continue;
+    const p=S.projects.find(x=>x.id===c.project);if(!p||p.kind!=="chats")continue;
     byId[c.id]=Object.assign(byId[c.id]||{},{id:c.id,project:c.project,project_name:p.name,agent:c.agent,live:true,status:c.status,
       name:(c.custom_title&&c.title)||chatName(c)||"새 채팅",t:(c.events.length?c.events[c.events.length-1].t:0)||c.t||0})}
-  return Object.values(byId).filter(x=>S.projects.some(p=>p.id===x.project)).sort((a,b)=>(b.t||0)-(a.t||0));
+  return Object.values(byId).filter(x=>S.projects.some(p=>p.id===x.project&&p.kind==="chats")).sort((a,b)=>(b.t||0)-(a.t||0));
 }
 function renderRecent(){
   const el=$("#rlist");if(!el)return;
@@ -842,14 +843,15 @@ function openRecent(x){   // 최근 대화나 검색 결과에서 고른 채팅�
   if(!x)return;const p=S.projects.find(y=>y.id===x.project);if(!p)return;
   if(S.chats[x.id]&&S.chats[x.id].status!=="closed"){goChat(x.id);return}
   if(x.blocked){toast(`'${gradeName("비공개")}' 과제에서는 이 에이전트로 열 수 없습니다`);return}
-  S.cur=p.id;S.open[p.id]=true;saveOpen();render();reopenChat(p,x.file);
+  S.cur=p.id;if(p.kind!=="chats"){S.open[p.id]=true;saveOpen()}render();reopenChat(p,x.file);
 }
 let recentT=0;
 async function loadRecent(){try{S.recent=await api("/api/chats/recent")}catch(e){S.recent=S.recent||[]}renderRecent()}
 function scheduleRecent(){clearTimeout(recentT);recentT=setTimeout(loadRecent,1500)}
-function createMenu(btn){
-  const p=curProject();
-  ouiMenu(btn,[["새 채팅"+(p?` (${p.name})`:""),()=>{if(!p)return;S.tab[p.id]="home";renderMain();renderSide()},!p],["새 과제",dlgNew]]);
+function createMenu(btn){ouiMenu(btn,[["새 대화",newChat],["새 과제",dlgNew]])}
+async function newChat(){   // 과제 밖의 일반 대화: 대화 공간(처음이면 만든다)에서 새 채팅 화면을 연다
+  try{const p=await api("/api/chats/home",{lang:I18N.lang});if(!S.projects.find(x=>x.id===p.id))await loadState();
+    S.cur=p.id;S.tab[p.id]="home";render()}catch(e){toast(e.message)}
 }
 function dlgSearch(){
   if(document.querySelector(".dlg .sres"))return;
@@ -878,7 +880,8 @@ function renderSide(){
   const tab=S.cur?S.tab[S.cur]:null;
   const fold=sideFold();$("#scProj").textContent=fold.proj?"▸":"▾";
   if(fold.proj){$("#plist").innerHTML="";renderRecent();return}
-  $("#plist").innerHTML=S.projects.length?S.projects.map(p=>{const on=p.id===S.cur,ex=!!S.open[p.id];let h=`<div class="pitem ${on?"on":""}" data-id="${p.id}">
+  const projs=S.projects.filter(p=>p.kind!=="chats");   // '새 대화'가 쓰는 대화 공간은 과제 목록에 넣지 않는다
+  $("#plist").innerHTML=projs.length?projs.map(p=>{const on=p.id===S.cur,ex=!!S.open[p.id];let h=`<div class="pitem ${on?"on":""}" data-id="${p.id}">
       <span class="car" data-toggle="${p.id}" title="${ex?"접기":"펴기"}">${ex?"▾":"▸"}</span><span class="nm" title="${esc(p.path)}">${esc(p.name)}</span>${p.grade==="비공개"?secretBadge():""}<span class="del" data-delp="${p.id}" title="목록에서 제거">✕</span></div>`;
     if(ex){const list=sideChats(p),n=S.showAll[p.id]?list.length:12;
       h+=`<div class="clist" data-pid="${p.id}">${list.slice(0,n).map(x=>{const st=x.live?(STATUS[x.status]||["",""]):null;
@@ -913,7 +916,7 @@ function dlgRemoveProject(p){
   dialog(`<h4>과제를 목록에서 제거</h4><div style="font-size:13px">「${esc(p.name)}」 과제를 __APP__ 목록에서 제거합니다.</div>
     <div class="hint">과제 폴더와 그 안의 파일, 채팅 기록은 그대로 둡니다. 다시 쓰려면 "＋ 새 과제"에서 "이미 있는 폴더 쓰기"로 넣으면 됩니다. 열려 있는 채팅은 끕니다.</div>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>제거</button></div>`,
-    async()=>{await api("/api/project/remove",{id:p.id});await loadState();if(S.cur===p.id)S.cur=(S.projects[0]||{}).id||null;render()})}
+    async()=>{await api("/api/project/remove",{id:p.id});await loadState();if(S.cur===p.id)S.cur=firstProject();render()})}
 async function loadPast(pid){if(!pid)return;scheduleRecent();try{S.past[pid]=await api("/api/project/chats?id="+pid)}catch(e){S.past[pid]=[]}
   try{S.trash[pid]=await api("/api/project/trash?id="+pid)}catch(e){S.trash[pid]=[]}renderSide()}
 function dlgTrash(p){
@@ -1510,7 +1513,7 @@ async function resync(){   // 연결이 돌아오면 채팅 기록을 새로 받
   const keep={};for(const [id,c] of Object.entries(S.chats))keep[id]={_draft:c._draft,_atts:c._atts,_open:c._open};
   S.chats={};
   try{await loadState();for(const id in keep)if(S.chats[id])for(const k in keep[id])if(keep[id][k]!==undefined)S.chats[id][k]=keep[id][k];
-    if(!S.projects.find(p=>p.id===S.cur))S.cur=(S.projects[0]||{}).id||null;render()}catch(e){}
+    if(!S.projects.find(p=>p.id===S.cur))S.cur=firstProject();render()}catch(e){}
 }
 function listen(){
   const es=new EventSource("/api/events");let lost=false;
@@ -1534,7 +1537,7 @@ function listen(){
     if(e.kind==="turn_end"||(e.kind==="status"&&e.status==="closed"))scheduleRecent()};
 }
 async function runCheck(){S.check=null;renderChips();try{S.check=await api("/api/check")}catch(e){S.check=null}renderChips();if(curProject()&&S.tab[S.cur]==="home")renderMain()}
-$("#btnNew").onclick=ev=>{ev.stopPropagation();dlgNew()};$("#btnModels").onclick=dlgModels;
+$("#btnModels").onclick=dlgModels;
 $("#btnCreate").onclick=ev=>{ev.stopPropagation();createMenu(ev.currentTarget)};$("#btnSearch").onclick=dlgSearch;
 document.querySelectorAll("aside [data-ic]").forEach(el=>el.innerHTML=IC[el.dataset.ic]);
 document.querySelectorAll("aside .ssec").forEach(h=>h.onclick=()=>{const f=sideFold();f[h.dataset.sec]=!f[h.dataset.sec];try{localStorage.setItem("__LSP__-sfold",JSON.stringify(f))}catch(e){}renderSide()});
@@ -1551,7 +1554,7 @@ try{document.documentElement.dataset.theme=localStorage.getItem("__LSP__-theme")
     addEventListener("mousemove",mv);addEventListener("mouseup",up)};
   r.ondblclick=()=>{document.documentElement.style.removeProperty("--side");try{localStorage.removeItem("__LSP__-side")}catch(e){}}})();
 (async()=>{try{S.open=JSON.parse(localStorage.getItem("__LSP__-open")||"{}")}catch(e){S.open={}}
-  await loadState();S.cur=(S.projects[0]||{}).id||null;if(S.cur)S.open[S.cur]=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();
+  await loadState();S.cur=firstProject();if(S.cur&&(curProject()||{}).kind!=="chats")S.open[S.cur]=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();
   Object.keys(S.open).filter(id=>S.open[id]&&S.projects.find(p=>p.id===id)).forEach(loadPast)})();
 </script>
 </body>
