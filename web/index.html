@@ -10,6 +10,11 @@ __ICONS__
   --font:"Pretendard","Pretendard Variable","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;--mono:"Cascadia Mono",Consolas,"D2Coding",monospace}
 [data-theme=dark]{--bg:#121212;--panel:#1a1a1a;--line:#2a2a2a;--line2:#383838;--text:#e7e7e5;--muted:#9a9a96;--soft:#222;--accent:#9db8da;--accent-soft:#1f2a38;--ok:#62b07c;--busy:#9db8da;--bad:#e07a70;--wait:#d6a54a}
 *{box-sizing:border-box}
+:root{color-scheme:light;--scroll:#cfcfcb;--scroll-hover:#a9a9a4}[data-theme=dark]{color-scheme:dark;--scroll:#3a3a3a;--scroll-hover:#55554f}
+/* 스크롤 막대: 바탕에 묻히는 가는 회색(어두운 화면에서 흰 막대가 튀지 않게) */
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}::-webkit-scrollbar-button{display:none}
+::-webkit-scrollbar-thumb{background:var(--scroll);border:2px solid transparent;border-radius:6px;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background-color:var(--scroll-hover)}
 html,body{height:100%;margin:0}
 body{font:13.5px/1.55 var(--font);color:var(--text);background:var(--bg);display:grid;grid-template-rows:48px 1fr;grid-template-columns:var(--side,248px) 1fr;grid-template-areas:"top top" "side main";overflow:hidden}
 button,input,textarea,select{font:inherit;color:inherit}
@@ -529,7 +534,7 @@ addEventListener("message",e=>{
     const why=String(errs[0]).slice(0,200);
     msg.innerHTML=`<div class="${bad?"err":"warn"}">${bad?"화면을 그리지 못했습니다: ":"화면의 일부를 그리지 못했습니다: "}${esc(why)}</div><div class="acts"><button data-ouicode>코드 보기</button><button data-ouifix>고쳐 달라고 하기</button></div><pre hidden><code>${esc(rec.code)}</code></pre>`;
     msg.querySelector("[data-ouicode]").onclick=()=>{const pre=msg.querySelector("pre");pre.hidden=!pre.hidden};
-    msg.querySelector("[data-ouifix]").onclick=()=>ouiSendText(rec.chat,"방금 답의 openui-lang 블록을 화면으로 다 그리지 못했습니다. 오류: "+errs.slice(0,3).map(x=>String(x).slice(0,300)).join("; ")+"\nchat_view_guide의 규칙에 맞게 고쳐 다시 보내 주세요.");
+    msg.querySelector("[data-ouifix]").onclick=()=>ouiSendText(rec.chat,"방금 답의 openui-lang 블록을 화면으로 다 그리지 못했습니다. 오류: "+errs.slice(0,3).map(x=>String(x).slice(0,300)).join("; ")+"\nchat_view_guide로 화면 문법 안내를 다시 받아(부품 목록이 바뀌었을 수 있습니다) 그 안내에 있는 부품으로 고쳐 다시 보내 주세요.");
   }
 });
 new MutationObserver(()=>document.querySelectorAll("iframe").forEach(f=>{if(f._key&&f._ready)f.contentWindow.postMessage({oui:1,theme:ouiTheme()},"*")}))

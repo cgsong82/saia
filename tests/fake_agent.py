@@ -229,6 +229,12 @@ def run_prompt(rid, params):
         return log_prompt(rid, sid)
     if "맡겨" in text.split("\n")[-1] and SERVERS:
         return relay_prompt(rid, sid, text.split("\n")[-1])
+    if text.split("\n")[-1] == "화면 안내 받아" and SERVERS:   # 화면 문법 안내 도구를 부른다
+        guide, err = mcp_tool("chat_view_guide", {})
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "g1", "title": "saia-chat: chat_view_guide", "kind": "other", "status": "completed"})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ("거절: " if err else "안내 받음: ") + guide[:30]}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
     if text.split("\n")[-1] in ("화면 보여 줘", "깨진 화면", "반쯤 깨진 화면"):   # 답 안에 openui-lang 블록을 조금씩 흘려보낸다(채팅이 그리는 화면 시험)
         ask = text.split("\n")[-1]
         block = {"화면 보여 줘": ("root = Card([head, figs, combo, tbl, follow])\nhead = CardHeader(\"총인구 추이\", \"2025~2072년, 중위 추계\")\n"

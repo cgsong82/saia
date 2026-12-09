@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -2639,6 +2639,10 @@ class Chat:
                     self.start(resume=True)
                     self.set_status("working")
                 body = text
+                cur = view_guide_version()
+                if cur and not text.lstrip().startswith("/") and stale_view_guide(self.events, cur):   # 예전 화면 안내를 기억하는 에이전트에게 한 번 알린다
+                    body = VIEW_GUIDE_NOTE.format(app=APP) + "\n\n" + body
+                    self.emit("view_guide_note", version=cur)
                 if self.retry_note:
                     body = self.retry_note + "\n\n" + body
                     self.retry_note = ""
@@ -2975,6 +2979,44 @@ def view_guide():
     except OSError:
         raise ValueError("화면 문법 안내 파일(view-guide.md)을 찾지 못했습니다") from None
     return re.sub(r"^<!--.*?-->\s*", "", text, flags=re.S)
+
+
+def view_guide_version():
+    """화면 문법 안내의 판. 안내 내용이 바뀌면(업데이트) 달라진다."""
+    try:
+        return hashlib.sha256((WEB / "view-guide.md").read_bytes()).hexdigest()[:12]
+    except OSError:
+        return ""
+
+
+def stale_view_guide(events, current):
+    """이 채팅의 에이전트가 마지막으로 받은 화면 안내가 지금 안내와 다르면 True. 받은 적이 없으면 False.
+    차례마다 본다. 앱이 적어 둔 판(view_guide, view_guide_note)이 있으면 그 판을, 없이 도구만 부른 차례(0.4.0 전)는 옛 판으로 본다."""
+    seen, turn_v, turn_old = None, None, False
+    def close():
+        nonlocal seen
+        if turn_v is not None:
+            seen = turn_v
+        elif turn_old:
+            seen = ""
+    for e in events:
+        k = e.get("kind")
+        if k == "user":
+            close()
+            turn_v, turn_old = None, False
+        elif k in ("view_guide", "view_guide_note"):
+            turn_v = e.get("version") or ""
+        elif k == "update":
+            u = e.get("update") or {}
+            if u.get("sessionUpdate") in ("tool_call", "tool_call_update") and "chat_view_guide" in str(u.get("title") or ""):
+                turn_old = True
+    close()
+    return seen is not None and seen != current
+
+
+VIEW_GUIDE_NOTE = ("[앱 알림]\n{app}가 업데이트되어 답 안의 화면(openui-lang)에 쓰는 부품 이름과 인자 순서가 바뀌었다. "
+                   "이 채팅에서 전에 받은 chat_view_guide 안내와 그 안내대로 쓴 화면은 더 이상 맞지 않는다. "
+                   "이번에 화면을 그린다면 먼저 chat_view_guide로 새 안내를 받고, 그 안내에 있는 부품만 쓴다.\n[앱 알림 끝]")
 
 
 VIEW_PAGE = """<!doctype html>
@@ -3717,6 +3759,8 @@ def mcp_handle(chat, m):
                 text = tool_add_worklog(chat, args)
             elif name == "chat_view_guide":
                 text = view_guide()
+                if chat is not None:
+                    chat.emit("view_guide", version=view_guide_version())   # 이 채팅의 에이전트가 받은 안내의 판
             else:
                 return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"없는 도구: {name}"}}
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
