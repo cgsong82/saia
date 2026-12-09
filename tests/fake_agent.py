@@ -229,6 +229,20 @@ def run_prompt(rid, params):
         return log_prompt(rid, sid)
     if "맡겨" in text.split("\n")[-1] and SERVERS:
         return relay_prompt(rid, sid, text.split("\n")[-1])
+    if text.split("\n")[-1] in ("화면 보여 줘", "깨진 화면"):   # 답 안에 openui-lang 블록을 조금씩 흘려보낸다(채팅이 그리는 화면 시험)
+        good = text.split("\n")[-1] == "화면 보여 줘"
+        block = ("root = Card([head, chart, tbl, follow])\nhead = CardHeader(\"총인구 추이\", \"단위: 만 명\")\n"
+                 "chart = LineChart([\"2025\", \"2050\", \"2072\"], [s1], \"linear\", \"연도\", \"만 명\")\n"
+                 "s1 = Series(\"중위\", [5168, 4711, 3622])\ntbl = Table([c1, c2])\n"
+                 "c1 = Col(\"연도\", [\"2025\", \"2050\", \"2072\"])\nc2 = Col(\"총인구\", [5168, 4711, 3622], \"number\")\n"
+                 "follow = FollowUpBlock([f1])\nf1 = FollowUpItem(\"시도별로도 보여 줘\")") if good else \
+                "root = Card([w])\nw = FancyWidget(\"없는 부품\")"
+        parts = ["표와 그림으로 정리했습니다.\n\n```openui-lang\n"] + [l + "\n" for l in block.split("\n")] + ["```\n\n", "숫자는 시험용입니다."]
+        for part in parts:
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}})
+            time.sleep(0.15)
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
     if text.split("\n")[-1] == "파일 알려줘":   # 파일을 고치지 않고 앞서 만든 파일을 답에서 가리킨다(다시 시도한 답처럼)
         update(sid, {"sessionUpdate": "tool_call", "toolCallId": "ls1", "title": "결과 폴더 보기", "kind": "read", "status": "completed"})
         for part in ("이미 만들어 둔 파일이 있습니다.\n\n**파일**\n\n- `results\\chart.html`를 열어 보세요.\n",

@@ -232,6 +232,9 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .perm.done{border-color:var(--line);color:var(--muted)}
 .plan{font-size:12.5px;color:var(--muted);margin:6px 0;border:1px solid var(--line);border-radius:var(--r);padding:6px 10px}
 .end{display:flex;gap:2px;margin:2px 0 14px}
+.oui{margin:4px 0 12px}.oui iframe{display:block;width:100%;border:0;background:transparent;transition:height .12s}
+.oui .ouibar{display:none;gap:6px;margin-top:2px}.oui.done .ouibar{display:flex}.oui .ouibar button{font-size:12px;padding:3px 9px}
+.oui.bad iframe,.oui.bad .ouibar{display:none}.oui pre{max-height:260px;overflow:auto;font-size:12px}
 .composer{padding:4px 0 12px;background:transparent}
 .composer .row{display:flex;gap:8px;align-items:flex-end}
 .composer textarea{resize:none;min-height:40px;max-height:200px;border-radius:12px;padding:9px 12px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
@@ -376,6 +379,90 @@ function md(src){
   }
   return out.join("");
 }
+
+/* ---------- 답 안의 화면(openui-lang 블록) ---------- */
+const OUI=new Map();   // 블록마다 코드와 다 받았는지, 높이를 둔다(채팅을 다시 그려도 창을 다시 만들지 않게)
+function splitOui(src){   // 글을 마크다운 조각(문자열)과 화면 블록({code,closed})으로 나눈다. 다른 코드 블록 안은 건드리지 않는다
+  const L=String(src||"").replace(/\r/g,"").split("\n"),out=[];let buf=[],code=null,other=false;
+  for(const l of L){
+    if(code){if(/^```\s*$/.test(l)){out.push({code:code.join("\n"),closed:true});code=null}else code.push(l);continue}
+    if(other){buf.push(l);if(/^```/.test(l))other=false;continue}
+    if(/^```\s*openui(-lang)?\s*$/i.test(l)){out.push(buf.join("\n"));buf=[];code=[];continue}
+    if(/^```/.test(l))other=true;
+    buf.push(l);
+  }
+  if(code)out.push({code:code.join("\n"),closed:false});else out.push(buf.join("\n"));
+  return out;
+}
+const ouiTheme=()=>document.documentElement.dataset.theme==="dark"?"dark":"light";
+function ouiSend(f,force){   // 창에 코드를 보낸다. 받는 중에는 너무 자주 보내지 않는다
+  const rec=OUI.get(f._key);if(!f._ready||!rec)return;
+  if(!force&&f._code===rec.code&&f._closed===rec.closed)return;
+  const now=Date.now();
+  if(!rec.closed&&!force&&now-(f._at||0)<150){clearTimeout(f._t);f._t=setTimeout(()=>ouiSend(f),160);return}
+  f._at=now;f._code=rec.code;f._closed=rec.closed;
+  f.contentWindow.postMessage({oui:1,code:rec.code,streaming:!rec.closed,theme:ouiTheme(),lang:document.documentElement.lang||"ko"},"*");
+}
+function mountOui(col){
+  col.querySelectorAll(".oui[data-oui]").forEach(box=>{
+    const rec=OUI.get(box.dataset.oui);if(!rec)return;
+    let f=box.querySelector("iframe");
+    if(!f){
+      f=document.createElement("iframe");f.setAttribute("sandbox","allow-scripts");f.title="화면";f._key=box.dataset.oui;
+      f.style.height=(rec.h||120)+"px";f.src="/openui-frame.html?v="+encodeURIComponent(S.version||"");
+      const msg=document.createElement("div");msg.className="ouimsg";
+      const bar=document.createElement("div");bar.className="ouibar";
+      bar.innerHTML=`<button data-ouisave title="인터넷 없이 열리는 HTML 파일로 저장합니다">결과 폴더에 저장</button><button data-ouicopy>코드 복사</button>`;
+      bar.querySelector("[data-ouisave]").onclick=()=>ouiSave(f._key);
+      bar.querySelector("[data-ouicopy]").onclick=()=>{navigator.clipboard.writeText((OUI.get(f._key)||{}).code||"");toast("복사했습니다")};
+      box.append(f,msg,bar);
+    }
+    box.classList.toggle("done",!!rec.closed);
+    ouiSend(f);
+  });
+}
+function ouiVal(v){if(Array.isArray(v))return v.map(ouiVal).join(" / ");
+  if(v&&typeof v==="object")return Object.entries(v).filter(([,x])=>x!==false&&x!=null).map(([k,x])=>x===true?k:k+"="+ouiVal(x)).join(" / ");
+  return String(v??"")}
+async function ouiSendText(cid,t){   // 화면의 단추나 양식이 보낸 글을 그 채팅의 다음 글로 보낸다. 에이전트가 일하는 중이면 입력 칸에만 넣는다
+  const c=S.chats[cid];if(!c||!t)return;
+  const busy=["working","waiting","starting","auth"].includes(c.status)||c.status==="exited";
+  const ta=$("#view textarea"),here=curProject()&&S.tab[curProject().id]===cid;
+  if(busy||!here){if(here&&ta){ta.value=t;c._draft=t}else c._draft=t;toast("에이전트가 일하는 중이라 입력 칸에 넣어 두었습니다. 일이 끝나면 보내세요");return}
+  try{await api("/api/chat/prompt",{id:cid,text:t})}catch(e){toast(e.message)}
+}
+function ouiAction(cid,a){
+  if(!a)return;
+  if(a.type==="open_url"){const u=String((a.params||{}).url||"");if(/^https?:\/\//i.test(u))window.open(u,"_blank");return}
+  let t=String(a.humanFriendlyMessage||(a.params||{}).message||"").trim();
+  const fs=a.formName&&a.formState&&a.formState[a.formName];
+  if(fs){const v=Object.entries(fs).map(([k,x])=>{const y=ouiVal(x&&typeof x==="object"&&"value" in x?x.value:x);return y?k+": "+y:""}).filter(Boolean);
+    if(v.length)t+=(t?"\n\n":"")+"(입력한 값) "+v.join(", ")}
+  ouiSendText(cid,t);
+}
+async function ouiSave(key){
+  const rec=OUI.get(key),c=rec&&S.chats[rec.chat],p=c&&S.projects.find(x=>x.id===c.project);if(!p)return;
+  try{const r=await api("/api/project/view_save",{id:p.id,code:rec.code});toast(r.path+"에 저장했습니다");openArt(p,r.path)}catch(e){toast(e.message)}
+}
+addEventListener("message",e=>{
+  const d=e.data;if(!d||!d.oui)return;
+  const f=[...document.querySelectorAll(".oui iframe")].find(x=>x.contentWindow===e.source);if(!f)return;
+  const rec=OUI.get(f._key);
+  if(d.type==="ready"){f._ready=true;ouiSend(f,true)}
+  else if(d.type==="h"){const h=Math.max(30,Math.min(+d.h||0,5000));f.style.height=h+"px";if(rec)rec.h=h}
+  else if(d.type==="action"){if(rec)ouiAction(rec.chat,d.action)}
+  else if(d.type==="done"){   // 다 받았는데 그리지 못했으면 까닭과 코드를 보이고, 에이전트에게 고쳐 달라고 할 수 있게 한다
+    const box=f.parentNode,msg=box.querySelector(".ouimsg"),bad=!!(d.empty&&(d.errors||[]).length);
+    box.classList.toggle("bad",bad);
+    if(!bad){msg.innerHTML="";return}
+    const why=String(d.errors[0]).split(/ Available components|\. Available/)[0].slice(0,200);   // 묶음의 오류 글은 부품 목록까지 붙어 길다
+    msg.innerHTML=`<div class="err">화면을 그리지 못했습니다: ${esc(why)}</div><div class="acts"><button data-ouicode>코드 보기</button><button data-ouifix>고쳐 달라고 하기</button></div><pre hidden><code>${esc(rec?rec.code:"")}</code></pre>`;
+    msg.querySelector("[data-ouicode]").onclick=()=>{const pre=msg.querySelector("pre");pre.hidden=!pre.hidden};
+    msg.querySelector("[data-ouifix]").onclick=()=>rec&&ouiSendText(rec.chat,"방금 답의 openui-lang 블록을 화면으로 그리지 못했습니다. 오류: "+d.errors.slice(0,3).map(x=>String(x).split(/ Available components/)[0].slice(0,300)).join("; ")+"\nchat_view_guide의 규칙에 맞게 고쳐 다시 보내 주세요.");
+  }
+});
+new MutationObserver(()=>document.querySelectorAll(".oui iframe").forEach(f=>{if(f._ready)f.contentWindow.postMessage({oui:1,theme:ouiTheme()},"*")}))
+  .observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});   // 어두운 화면으로 바꾸면 그린 화면도 따라 바꾼다
 
 /* ---------- 상태 ---------- */
 function userPos(list,at){let n=-1;for(let i=0;i<list.length;i++){if(list[i].kind==="user"){n++;if(n===at)return i}}return list.length}
@@ -794,15 +881,15 @@ const IC={retry:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.6M4 5
 function ago(t){if(!t)return "";const s=Date.now()/1000-t;if(s<60)return "방금";if(s<3600)return Math.floor(s/60)+"분 전";if(s<86400)return Math.floor(s/3600)+"시간 전";
   const d=new Date(t*1000);return (d.getMonth()+1)+"월 "+d.getDate()+"일"}
 function patchList(col,parts){   // 항목마다 칸을 두고, 글이 바뀐 칸만 바꾼다(글을 받는 동안 화면 전체가 다시 그려져 커서가 떨리지 않게)
-  if(col._items!==true){col.innerHTML="";col._items=true}
-  const kids=col.children;
-  for(let i=0;i<parts.length;i++){
-    const h=parts[i]||"";
-    if(i<kids.length&&kids[i]._h===h)continue;
-    const n=document.createElement("div");n.className="itm";n.innerHTML=h;n._h=h;
-    if(i<kids.length)col.replaceChild(n,kids[i]);else col.appendChild(n);
+  if(col._items!==true){col.innerHTML="";col._items=true}   // parts는 {k:칸 이름, h:내용}. 바뀌지 않은 칸은 옮기지도 않아 그린 화면(iframe)이 다시 열리지 않는다
+  const want=new Map(parts.map(p=>[p.k,p.h]));
+  for(const n of [...col.children])if(want.get(n._k)!==n._h)n.remove();
+  let ref=col.firstElementChild;
+  for(const p of parts){
+    if(ref&&ref._k===p.k){ref=ref.nextElementSibling;continue}
+    const n=document.createElement("div");n.className="itm";n.innerHTML=p.h;n._h=p.h;n._k=p.k;
+    col.insertBefore(n,ref);
   }
-  while(kids.length>parts.length)col.lastChild.remove();
 }
 function dur(sec){return sec<60?sec+"초":sec<3600?Math.round(sec/60)+"분":Math.floor(sec/3600)+"시간 "+Math.round(sec%3600/60)+"분"}
 function foldTurns(c,items,open){   // 한 차례의 작업 과정(중간 글, 생각, 도구)을 한 줄로 접는다. 끝난 차례는 최종 답만, 일하는 차례는 최근 3단계만 보인다
@@ -833,7 +920,21 @@ function renderChat(c){
   const items=chatModel(c),busy=c.status==="working"||c.status==="waiting"||c.status==="starting"||c.status==="auth";
   let lastUser=-1;items.forEach((x,j)=>{if(x.k==="user"&&!x.from)lastUser=j});
   const {fold,hide}=foldTurns(c,items,open);   // 작업 과정 접기
-  const parts=items.map((it,i)=>hide.has(i)?(fold[i]||""):(fold[i]||"")+itemHtml(it,i));
+  const parts=[];
+  items.forEach((it,i)=>{
+    if(fold[i])parts.push({k:"f"+i,h:fold[i]});
+    if(hide.has(i))return;
+    if(it.k==="text"&&/^```\s*openui/im.test(it.t)){   // 화면 블록은 따로 칸을 두어, 글이 이어 들어와도 그린 화면을 다시 만들지 않는다
+      splitOui(it.t).forEach((sg,n)=>{
+        if(typeof sg==="string"){if(sg.trim())parts.push({k:i+"."+n,h:`<div class="a md">${md(sg)}</div>`});return}
+        const key=c.id+"|"+i+"|"+n,old=OUI.get(key);
+        OUI.set(key,{code:sg.code,closed:sg.closed,chat:c.id,h:old&&old.h});
+        parts.push({k:i+"."+n,h:`<div class="oui" data-oui="${esc(key)}"></div>`});
+      });
+      return;
+    }
+    const h=itemHtml(it,i);if(h)parts.push({k:String(i),h});
+  });
   function itemHtml(it,i){
     if(it.k==="user")return it.from?`<div class="u fw"><div class="from">${esc(it.from)}에서 ${it.byAgent?"맡긴 일":"넘어온 글"}${it.note?" · 요청: "+esc(it.note):""}</div><div class="md">${md(it.t.replace(/^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?/,"").replace(/\n\n\[(내부 작업|검토) 안내\][\s\S]*$/,""))}</div></div>`:`<div class="uw ${i===lastUser?"last":""}">${c._editing===it.at&&!it.old?`<div class="uedit"><textarea data-etext="1" rows="3">${esc(c._editInit??it.t)}</textarea><div class="ueb"><button data-ecancel="1">취소</button><button class="primary" data-esend="${it.at}">보내기</button></div></div>`:`<div class="u">${esc(it.t)}</div>`}${it.files&&it.files.length?`<div class="ufiles">${it.files.map(f=>`<button class="file" data-art="${esc(f)}" title="${esc(f)}"><span class="ext">${esc(extOf(f).toUpperCase()||"파일")}</span><span class="fn">${esc(String(f).split("/").pop())}</span></button>`).join("")}</div>`:""}${c._editing===it.at&&!it.old?"":`<div class="uacts"><span class="ago" title="${esc(new Date((it.time||0)*1000).toLocaleString())}">${ago(it.time)}</span>${it.nver>1?`<span class="ver"><button class="ib" data-ver="${it.at}:-1" ${it.cur<=1?"disabled":""} title="앞의 시도">‹</button>${it.cur}/${it.nver}<button class="ib" data-ver="${it.at}:1" ${it.cur>=it.nver?"disabled":""} title="다음 시도">›</button></span>`:""}${it.old?"":`<button class="ib" data-retry="${it.at}" title="다시 시도: 이 글부터 새로 답하게 합니다">${IC.retry}</button><button class="ib" data-edit="${i}" title="고쳐 보내기">${IC.edit}</button>`}<button class="ib" data-ucopy="${i}" title="복사">${IC.copy}</button></div>`}</div>`;
     if(it.k==="text")return `<div class="a md">${md(it.t)}</div>`;
@@ -885,7 +986,8 @@ function renderChat(c){
     setTimeout(()=>ta.focus(),0);
   }
   const col=$("#col");
-  patchList(col,parts.some(Boolean)?parts:['<div class="sys">첫 메시지를 보내 보세요</div>']);   // 바뀐 항목만 새로 그린다
+  patchList(col,parts.length?parts:[{k:"empty",h:'<div class="sys">첫 메시지를 보내 보세요</div>'}]);   // 바뀐 항목만 새로 그린다
+  mountOui(col);   // 답 안의 화면 블록을 그린다
   const st=STATUS[c.status]||["",""];
   renderOpts(c);
   const dead=c.status==="exited";v.querySelector("textarea").disabled=dead;v.querySelector("textarea").placeholder=dead?"이 채팅은 멈췄습니다. 탭을 닫고 새 채팅을 여세요":"메시지 입력 (Enter 보내기, Shift+Enter 줄바꿈)";

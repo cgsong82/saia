@@ -130,6 +130,16 @@ try:
     log = (app / "runtime" / "logs" / "app.log").read_text(encoding="utf-8", errors="replace")
     assert "창: webview" in log and "앱 창 설정: 오른쪽 클릭 메뉴와 단축키를 켰습니다" in log and "앱 창 설정을 바꾸지 못했습니다" not in log, log[-1500:]
     print("오른쪽 클릭 메뉴와 단축키 켜기: 오류 없음")
+    # 답 안의 화면: WebView2 안에서도 격리된 창(iframe)이 exe에 든 OpenUI 묶음으로 표를 그리는지 본다
+    view = pg.js("""new Promise(res=>{const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');f.style.height='300px';
+      const code='root = Card([t])\\nt = Table([Col(\\"연도\\", [\\"2025\\", \\"2072\\"]), Col(\\"총인구\\", [5168, 3622], \\"number\\")])';
+      let h=0;addEventListener('message',e=>{if(e.source!==f.contentWindow||!e.data||!e.data.oui)return;
+        if(e.data.type==='ready')f.contentWindow.postMessage({oui:1,code,streaming:false,theme:'light'},'*');
+        if(e.data.type==='h')h=e.data.h;
+        if(e.data.type==='done')res({errors:e.data.errors,empty:e.data.empty,h})});
+      setTimeout(()=>res({timeout:true}),20000);f.src='/openui-frame.html';document.body.appendChild(f)})""")
+    assert view and not view.get("timeout") and not view["errors"] and not view["empty"] and view["h"] > 60, view
+    print("답 안의 화면: WebView2에서 OpenUI 묶음으로 표를 그림(높이", view["h"], "px)")
     close_and_wait(p)
     print("창을 닫으면 SAIA가 꺼짐")
 

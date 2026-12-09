@@ -14,6 +14,7 @@
 """
 import base64
 import json
+import html as html_lib
 import mimetypes
 import os
 import queue
@@ -34,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.2.6"
+APP_VERSION = "0.3.0"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -2966,6 +2967,58 @@ def save_upload(project_id, name, data):
     return {"path": f.relative_to(Path(p["path"])).as_posix(), "name": f.name, "size": len(raw)}
 
 
+def view_guide():
+    """에이전트에게 주는 openui-lang 문법 안내(web/openui-guide.md, tools/make_openui_guide.py가 묶음의 부품 목록으로 만든다)."""
+    try:
+        text = (WEB / "openui-guide.md").read_text(encoding="utf-8")
+    except OSError:
+        raise ValueError("화면 문법 안내 파일(openui-guide.md)을 찾지 못했습니다") from None
+    return re.sub(r"^<!--.*?-->\s*", "", text, flags=re.S)
+
+
+VIEW_PAGE = """<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title}</title>
+<!-- {app}에서 저장한 화면입니다. 그림은 OpenUI(MIT, https://openui.com) 묶음으로 그립니다. 인터넷 없이 열립니다. -->
+<style>{css}</style>
+<style>body{{margin:0;padding:24px;font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif}}#root{{max-width:980px;margin:0 auto}}</style>
+</head><body><div id="root"></div>
+<script>{js}</script>
+<script>
+(function(){{const O=window.__OpenUI,code={code},el=document.getElementById("root");
+O.createRoot(el).render(O.React.createElement(O.Renderer,{{response:code,library:O.openuiChatLibrary,isStreaming:false}}));
+const KO={{"Related Queries":"이어서 물어볼 것","Sources":"출처"}};   // 한국어 화면이면 묶음이 붙이는 영어 이름을 바꾼다
+if(/[가-힣]/.test(code))new MutationObserver(()=>{{const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;
+  while((n=w.nextNode())){{const t=n.nodeValue.trim();if(KO[t])n.nodeValue=n.nodeValue.replace(t,KO[t])}}}}).observe(el,{{childList:true,subtree:true}});}})();
+</script></body></html>
+"""
+
+
+def save_view(project_id, code):
+    """채팅에 그린 openui-lang 화면을 인터넷 없이 열리는 HTML 한 파일로 결과 폴더에 저장한다."""
+    p = project_by_id(project_id)
+    if not p:
+        raise ValueError("과제를 찾지 못했습니다")
+    code = str(code or "")
+    if not code.strip() or len(code) > 2_000_000:
+        raise ValueError("저장할 화면이 없습니다")
+    m = re.search(r'CardHeader\(\s*"((?:[^"\\]|\\.)*)"', code)
+    title = (m.group(1).replace('\\"', '"') if m else "") or "화면"
+    stem = re.sub(r"[^\w\s-]", "", title, flags=re.U).strip().replace(" ", "_")[:50].strip("_") or "화면"
+    d = Path(p["path"]) / NAMES["results"]
+    d.mkdir(exist_ok=True)
+    f = d / f"{time.strftime('%Y%m%d')}_{stem}.html"
+    n = 2
+    while f.exists():
+        f = d / f"{time.strftime('%Y%m%d')}_{stem}_{n}.html"
+        n += 1
+    page = VIEW_PAGE.format(title=html_lib.escape(title), app=APP, css=(WEB / "openui-styles.css").read_text(encoding="utf-8"),
+                            js=(WEB / "openui-bundle.min.js").read_text(encoding="utf-8"),
+                            code=json.dumps(code, ensure_ascii=False).replace("</", "<\\/"))   # 글 안의 </script>가 페이지를 끊지 않게
+    f.write_text(page, encoding="utf-8")
+    return {"path": f.relative_to(Path(p["path"])).as_posix(), "name": f.name, "size": f.stat().st_size}
+
+
 def child_logs(d, chat_id):
     """d 폴더에서 chat_id 메인이 연 작업자 채팅의 기록 파일."""
     out = []
@@ -3289,7 +3342,9 @@ CHAT_INSTRUCTIONS = (f"{APP} 과제의 다른 채팅과 일을 주고받는 연�
                      "답을 받은 뒤에 마지막 파일을 확인하고, 그다음에 작업기록을 적는다. "
                      "작업기록은 add_worklog 도구로 남기고 작업기록 파일(worklog.md)을 직접 고치지 않는다(여러 채팅이 함께 고치면 앞의 기록이 지워질 수 있다). "
                      "같은 과제의 다른 메인 채팅이 만든 파일은 읽기만 하고, 고쳐야 하면 새 이름으로 저장한다. "
-                     f"다른 채팅의 진행 상황을 알려고 {STATE} 폴더의 파일을 읽지 않는다.")
+                     f"다른 채팅의 진행 상황을 알려고 {STATE} 폴더의 파일을 읽지 않는다. "
+                     "답에서 표, 차트, 핵심 수치, 짧은 선택지를 화면으로 보이면 이해가 쉬울 때는 chat_view_guide 도구로 문법을 받아 "
+                     "```openui-lang 블록을 답에 넣는다. 사람이 보관할 결과는 지금처럼 결과 폴더의 파일로 만든다.")
 CHAT_TOOLS = [
     {"name": "list_chats", "description": f"같은 {APP} 과제에 열려 있는 다른 채팅(에이전트)의 이름과 상태를 본다. 다른 채팅에 일을 맡기기 전에 쓴다.",
      "inputSchema": {"type": "object", "properties": {}}},
@@ -3308,6 +3363,10 @@ CHAT_TOOLS = [
          "message_id": {"type": "string", "description": "send_to_chat이나 ask_role이 알려 준 message_id"},
          "wait_seconds": {"type": "integer", "description": "기다릴 시간(초). 최대 50, 기본 40"}},
          "required": ["message_id"]}},
+    {"name": "chat_view_guide", "description": (f"답 안에 표, 차트, 핵심 수치 카드, 짧은 선택지(단추, 입력 양식)를 화면으로 그려 보일 때 쓰는 문법(openui-lang)을 받는다. "
+                                                "그린 화면은 답의 ```openui-lang 블록에 쓰고, {APP} 채팅이 그 블록을 화면으로 그린다. "
+                                                "처음 쓰기 전에 한 번 받으면 되고, 블록 밖은 평소처럼 마크다운으로 쓴다."),
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "add_worklog", "description": ("과제의 작업기록 파일(worklog.md) 표 맨 아래에 한 줄을 덧붙인다. 그 파일을 직접 고치지 말고 이 도구를 쓴다. "
                                             f"날짜·시각과 작업자(에이전트와 모델 이름)는 {APP}가 채운다."),
      "inputSchema": {"type": "object", "properties": {
@@ -3616,6 +3675,8 @@ def mcp_handle(chat, m):
                 text = tool_ask_role(chat, args)
             elif name == "add_worklog":
                 text = tool_add_worklog(chat, args)
+            elif name == "chat_view_guide":
+                text = view_guide()
             else:
                 return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"없는 도구: {name}"}}
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
@@ -3665,10 +3726,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(data)
-            elif re.fullmatch(r"/[\w.-]+\.(svg|png|ico|css|js)", u.path) and (WEB / u.path[1:]).is_file():
+            elif re.fullmatch(r"/[\w.-]+\.(svg|png|ico|css|js|html)", u.path) and (WEB / u.path[1:]).is_file():
                 data = (WEB / u.path[1:]).read_bytes()
                 ctype = {"svg": "image/svg+xml", "png": "image/png", "ico": "image/x-icon", "css": "text/css; charset=utf-8",
-                         "js": "text/javascript; charset=utf-8"}[u.path.rsplit(".", 1)[1]]
+                         "js": "text/javascript; charset=utf-8", "html": "text/html; charset=utf-8"}[u.path.rsplit(".", 1)[1]]
                 self.send_response(200)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(data)))
@@ -3903,6 +3964,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True})
             elif u.path == "/api/project/upload":
                 self._json(save_upload(b.get("id"), b.get("name", ""), b.get("data", "")))
+            elif u.path == "/api/project/view_save":
+                self._json(save_view(b.get("id"), b.get("code", "")))
             elif u.path == "/api/chat/reopen":
                 self._json(reopen_chat(b.get("project"), b.get("file")).info())
             elif u.path == "/api/chat/option":

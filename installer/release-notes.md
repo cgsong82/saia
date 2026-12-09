@@ -1,11 +1,11 @@
 ## What's new in {version}
 
-- Retrying the last question now keeps the same agent session. The agent remembers the answer you discarded and is told to improve on it, instead of starting over with only part of the conversation.
-- On any retry, the agent is told which files the discarded answer made. Those files stay in the project folder, so before this change a retry often just pointed to them instead of doing the work again.
-- When the conversation has to be passed along as text (retrying an earlier question, or a restart where the agent's session cannot be reloaded), SAIA passes more of it to agents with a large context (up to 200,000 characters), drops whole older messages instead of cutting mid-sentence, and marks messages that came from another chat.
-- A command such as `/compact` is sent to the agent as typed, even right after a restart.
-- After the app was closed abruptly, the first message sent in a restored chat could be lost from its record. This is fixed.
-- Since 0.2.5, chats show file buttons for files the answer names and for files made after the answer.
+- Agents can now draw tables, charts, key figures and short choices right in their answers. When an agent writes an `openui-lang` block, the chat draws it as a view, piece by piece while the answer streams in, and it follows the dark theme.
+- Buttons and follow-up suggestions in a view send their text (with any form values) as the next question.
+- "Save to results" under a view saves it in the results folder as one HTML file that opens without internet access.
+- If a view cannot be drawn, the chat shows why, lets you see the code, and can ask the agent to fix it.
+- Agents get the syntax from a new tool of the chat connection, `chat_view_guide`. New projects' rules also mention it.
+- Views are drawn with the OpenUI browser bundle (MIT license, by Thesys), which is packed into the app, so no internet connection is needed.
 
 ## Install
 

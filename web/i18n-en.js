@@ -113,6 +113,13 @@ window.I18N_EN = {
   "첫 메시지를 보내 보세요": "Send the first message",
   "복사": "Copy",
   "복사했습니다": "Copied",
+  "결과 폴더에 저장": "Save to results",
+  "인터넷 없이 열리는 HTML 파일로 저장합니다": "Saves an HTML file that opens without internet access",
+  "코드 복사": "Copy code",
+  "코드 보기": "Show code",
+  "고쳐 달라고 하기": "Ask to fix it",
+  "화면": "View",
+  "에이전트가 일하는 중이라 입력 칸에 넣어 두었습니다. 일이 끝나면 보내세요": "The agent is working, so the text was put in the input box. Send it when the agent is done",
   "고쳐 보내기": "Edit and resend",
   "다시 시도: 이 글부터 새로 답하게 합니다": "Retry: answer again from this message",
   "다시 시도: 이 답을 지우고 새로 답하게 합니다": "Retry: discard this answer and answer again",
@@ -358,6 +365,8 @@ window.I18N_EN = {
 const DUR = s => s.replace(/(\d+)일/g, "$1d ").replace(/(\d+)시간/g, "$1h ").replace(/(\d+)분/g, "$1m ").replace(/(\d+)초/g, "$1s ").replace(/\s+$/, "").replace(/\s+/g, " ");
 window.I18N_POST = s => s.replace(/ · (주 모델|내부 작업|검토)/g, (_, r) => " · " + ({"주 모델": "Main", "내부 작업": "Worker", "검토": "Review"}[r]));   // 채팅 이름 안의 역할 이름
 window.I18N_RX = [
+  ["(.+)에 저장했습니다", "Saved to $1"],
+  ["화면을 그리지 못했습니다: (.+)", "Could not draw the view: $1"],
   [String.raw`((?:\d+(?:일|시간|분|초)\s*)+)`, m => DUR(m[1])],
   [String.raw`((?:\d+(?:일|시간|분|초)\s*)+)째`, m => DUR(m[1])],
   [String.raw`· ((?:\d+(?:일|시간|분|초)\s*)+)째`, m => "· " + DUR(m[1])],

@@ -84,6 +84,7 @@ New settings apply to chats that you open after saving. When you open a local mo
 - The "Pass to another chat" button under an answer sends that answer to another chat in the same project. Text passed between chats is recorded in `.saia\conversation-log.md` in the project folder.
 - The "＋" button under the input box attaches files or images (up to 10 at a time). SAIA saves attached files in the `attachments` folder of the project.
 - Files that an agent creates appear as file buttons under the answer. The right panel shows HTML, image, PDF, Markdown and CSV files directly. For slides (pptx), Hangul documents (hwpx) and Word documents (docx), it shows the PDF with the same name, if there is one.
+- Agents can draw tables, charts, key figures and short choices right in their answers. When an agent writes an `openui-lang` block, SAIA draws a view in its place, piece by piece while the answer streams in. Pressing a button or a follow-up in the view sends that text as the next question. "Save to results" under the view saves it in `results` as an HTML file that opens without internet access. Views are drawn with the browser bundle of [OpenUI](https://openui.com) (MIT license), which is packed into SAIA, so no internet connection is needed. Agents get the syntax with the `chat_view_guide` tool of the chat connection.
 - Agents write the work log with the `add_worklog` tool, and SAIA fills in the date, time and author.
 - "Models" at the bottom left shows how many models are connected. Its window lists "Connected models", which are ready to use, and "Models that need setup", which still need sign-in or settings. For each model, it shows whether the model is installed and signed in, and the account usage for Claude and Codex. Models that are not installed or have no server address do not appear in the new chat window.
 - "My tools" installs skills (a folder with SKILL.md, a `.skill` file or a `.zip` file) and adds MCP servers for each agent. For an MCP server, paste its address (`https://…`), the command that starts it (for example `uvx korean-stat-mcp`), or the settings JSON from the server's guide, and add keys on the extra settings line (`KOSIS_API_KEY=…` or `Authorization: Bearer …`). SAIA tests the connection and shows how many tools it found. Keys stay in the SAIA folder on your PC. Installed tools apply to chats that you open afterwards.
@@ -160,5 +161,7 @@ Windows release files are built by GitHub Actions from this repository. Release 
 ## License
 
 SAIA is released under the [Apache License 2.0](LICENSE).
+
+`web/openui-bundle.min.js` and `web/openui-styles.css`, which draw the views in answers, are the OpenUI browser bundle (@openuidev/browser-bundle) by Thesys Inc. under the MIT license ([web/openui-LICENSE.txt](web/openui-LICENSE.txt)). The bundle contains open source software such as React, Recharts and Radix, and their license notices are kept inside the bundle file.
 
 Copyright 2026 cgsong82 (S&J AI Atelier)

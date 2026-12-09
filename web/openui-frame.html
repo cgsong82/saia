@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="/openui-styles.css">
+<style>
+html,body{margin:0;background:transparent}
+body{padding:2px 2px 8px;overflow:hidden;font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif}
+</style></head>
+<body><div id="root"></div>
+<script src="/openui-bundle.min.js"></script>
+<script>
+// 채팅에 들어온 openui-lang 블록 하나를 그리는 창. 앱 화면이 postMessage로 코드를 보내고, 이 창은 높이와 단추 동작, 그리지 못한 까닭을 알려 준다.
+(function(){
+  const O=window.__OpenUI,el=document.getElementById("root"),root=O.createRoot(el);
+  let parsed=null,timer=null;
+  const post=m=>parent.postMessage(Object.assign({oui:1},m),"*");
+  function draw(code,streaming){
+    parsed=null;
+    root.render(O.React.createElement(O.Renderer,{response:code,library:O.openuiChatLibrary,isStreaming:streaming,
+      onParseResult:r=>{parsed=r},onAction:a=>post({type:"action",action:a})}));
+    clearTimeout(timer);
+    if(!streaming)timer=setTimeout(()=>{   // 다 받은 뒤: 그리지 못했으면 까닭을 알린다
+      const m=(parsed&&parsed.meta)||{},errors=(m.errors||[]).map(e=>String(e&&e.message||e));
+      const empty=!el.innerText.trim()&&!el.querySelector("svg,table,input,button");
+      post({type:"done",errors,empty});
+    },400);
+  }
+  const KO={"Related Queries":"이어서 물어볼 것","Sources":"출처"};   // 묶음이 스스로 붙이는 영어 이름을 한국어 화면에서 바꾼다
+  let lang="ko";
+  function localize(){if(lang!=="ko")return;
+    const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;
+    while((n=w.nextNode())){const t=n.nodeValue.trim();if(KO[t])n.nodeValue=n.nodeValue.replace(t,KO[t])}}
+  new MutationObserver(localize).observe(el,{childList:true,subtree:true,characterData:true});
+  addEventListener("message",e=>{
+    if(e.source!==parent)return;
+    const d=e.data||{};if(!d.oui)return;
+    if(d.lang)lang=d.lang;
+    if(d.theme)document.documentElement.setAttribute("data-openui-theme",d.theme);
+    if(typeof d.code==="string")draw(d.code,!!d.streaming);
+  });
+  new ResizeObserver(()=>post({type:"h",h:Math.ceil(document.documentElement.scrollHeight)})).observe(document.body);
+  post({type:"ready"});
+})();
+</script>
+</body></html>
