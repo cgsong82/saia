@@ -35,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -2981,21 +2981,22 @@ VIEW_PAGE = """<!doctype html>
 <title>{title}</title>
 <!-- {app}에서 저장한 화면입니다. 그림은 OpenUI(MIT, https://openui.com) 묶음으로 그립니다. 인터넷 없이 열립니다. -->
 <style>{css}</style>
+<style>{saia_css}</style>
 <style>body{{margin:0;padding:24px;font-family:"Pretendard","Malgun Gothic",system-ui,sans-serif}}#root{{max-width:980px;margin:0 auto}}</style>
-</head><body><div id="root"></div>
+</head><body class="saia-saved"><div id="root"></div>
 <script>{js}</script>
+<script>{saia_js}</script>
 <script>
 (function(){{const O=window.__OpenUI,code={code},el=document.getElementById("root");
-O.createRoot(el).render(O.React.createElement(O.Renderer,{{response:code,library:O.openuiChatLibrary,isStreaming:false}}));
-const KO={{"Related Queries":"이어서 물어볼 것","Sources":"출처"}};   // 한국어 화면이면 묶음이 붙이는 영어 이름을 바꾼다
-if(/[가-힣]/.test(code))new MutationObserver(()=>{{const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;
-  while((n=w.nextNode())){{const t=n.nodeValue.trim();if(KO[t])n.nodeValue=n.nodeValue.replace(t,KO[t])}}}}).observe(el,{{childList:true,subtree:true}});}})();
+saiaView.watch(el,()=>/[가-힣]/.test(code)?"ko":"en");   // 채팅 안의 화면과 같은 모양으로 다듬는다
+O.createRoot(el).render(O.React.createElement(O.Renderer,{{response:code,library:O.openuiChatLibrary,isStreaming:false}}));}})();
 </script></body></html>
 """
 
 
-def save_view(project_id, code):
-    """채팅에 그린 openui-lang 화면을 인터넷 없이 열리는 HTML 한 파일로 결과 폴더에 저장한다."""
+def save_view(project_id, code, png=None):
+    """채팅에 그린 openui-lang 화면을 결과 폴더에 저장한다. png(화면이 만든 그림의 data URL)가 오면 그림 파일로,
+    없으면 인터넷 없이 열리는 HTML 한 파일로 저장한다."""
     p = project_by_id(project_id)
     if not p:
         raise ValueError("과제를 찾지 못했습니다")
@@ -3007,12 +3008,22 @@ def save_view(project_id, code):
     stem = re.sub(r"[^\w\s-]", "", title, flags=re.U).strip().replace(" ", "_")[:50].strip("_") or "화면"
     d = Path(p["path"]) / NAMES["results"]
     d.mkdir(exist_ok=True)
-    f = d / f"{time.strftime('%Y%m%d')}_{stem}.html"
+    ext = "png" if png else "html"
+    f = d / f"{time.strftime('%Y%m%d')}_{stem}.{ext}"
     n = 2
     while f.exists():
-        f = d / f"{time.strftime('%Y%m%d')}_{stem}_{n}.html"
+        f = d / f"{time.strftime('%Y%m%d')}_{stem}_{n}.{ext}"
         n += 1
+    if png:
+        m = re.fullmatch(r"data:image/png;base64,([A-Za-z0-9+/=\s]+)", str(png))
+        data = base64.b64decode(m.group(1)) if m else b""
+        if not data.startswith(b"\x89PNG") or len(data) > 40_000_000:
+            raise ValueError("화면을 그림으로 만들지 못했습니다")
+        f.write_bytes(data)
+        return {"path": f.relative_to(Path(p["path"])).as_posix(), "name": f.name, "size": f.stat().st_size}
     page = VIEW_PAGE.format(title=html_lib.escape(title), app=APP, css=(WEB / "openui-styles.css").read_text(encoding="utf-8"),
+                            saia_css=(WEB / "openui-saia.css").read_text(encoding="utf-8"),
+                            saia_js=(WEB / "openui-saia.js").read_text(encoding="utf-8"),
                             js=(WEB / "openui-bundle.min.js").read_text(encoding="utf-8"),
                             code=json.dumps(code, ensure_ascii=False).replace("</", "<\\/"))   # 글 안의 </script>가 페이지를 끊지 않게
     f.write_text(page, encoding="utf-8")
@@ -3965,7 +3976,7 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/project/upload":
                 self._json(save_upload(b.get("id"), b.get("name", ""), b.get("data", "")))
             elif u.path == "/api/project/view_save":
-                self._json(save_view(b.get("id"), b.get("code", "")))
+                self._json(save_view(b.get("id"), b.get("code", ""), b.get("png")))
             elif u.path == "/api/chat/reopen":
                 self._json(reopen_chat(b.get("project"), b.get("file")).info())
             elif u.path == "/api/chat/option":

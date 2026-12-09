@@ -1,11 +1,9 @@
 ## What's new in {version}
 
-- Agents can now draw tables, charts, key figures and short choices right in their answers. When an agent writes an `openui-lang` block, the chat draws it as a view, piece by piece while the answer streams in, and it follows the dark theme.
-- Buttons and follow-up suggestions in a view send their text (with any form values) as the next question.
-- "Save to results" under a view saves it in the results folder as one HTML file that opens without internet access.
-- If a view cannot be drawn, the chat shows why, lets you see the code, and can ask the agent to fix it.
-- Agents get the syntax from a new tool of the chat connection, `chat_view_guide`. New projects' rules also mention it.
-- Views are drawn with the OpenUI browser bundle (MIT license, by Thesys), which is packed into the app, so no internet connection is needed.
+- Views in answers have new buttons: open the view large on the right, copy it as a picture (to paste into Hangul or PowerPoint), copy its tables (to paste into Excel or Hangul), and save it to the results folder as a picture (PNG) or as HTML.
+- Views look cleaner: the app's own font, key figures that fit the width, tables with right-aligned numbers and thousands separators, Korean axis labels (1천, 5만), wider bars, no legend for a single series, and horizontal bar charts that show every bar.
+- Agents get clearer layout advice: one card with key figures, one or two charts and a table; line charts for trends over time and bar charts for categories.
+- Since 0.3.0, agents can draw tables, charts, key figures and short choices right in their answers.
 
 ## Install
 

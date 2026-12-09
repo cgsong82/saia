@@ -24,6 +24,9 @@ PREAMBLE = (
 RULES = [
     "Use a block only where a screen helps. Keep explanations, caveats and sources in Markdown outside the block, or in the Card's sources.",
     "Write at most one or two blocks per answer. Each block is a complete program that starts with `root = Card(...)`.",
+    "A clean layout is one Card: a CardHeader with the title and the unit, up to four key figures in an OverviewCardBlock, one or two charts, then a Table when exact values matter. Put measures with different units in separate charts.",
+    "Choose the chart by the data: LineChart for a trend over time (years, months); BarChart to compare categories with short labels, such as regions (up to about twenty); HorizontalBarChart only for long labels and at most about ten categories; PieChart only for shares of one whole.",
+    "In tables, give numbers as numbers, not text, so the app can align them and add thousands separators. Give years and codes as text.",
     "Use only numbers you actually retrieved or computed in this task. Put units in the header, axis labels or column labels.",
     "Do not use Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge, VisualCardBlock or any image URL: the app may have no internet access.",
     "Buttons, FollowUpItem and form buttons send their text (and the form values) to you as the person's next message. Use them only for real next steps or choices.",
