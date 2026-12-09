@@ -43,10 +43,10 @@ try:
         pg.add_init_script("if(!localStorage.getItem('saia-lang'))localStorage.setItem('saia-lang','ko')")
         pg.goto("http://127.0.0.1:18805/")
         pg.wait_for_timeout(900)
-        assert "새 과제" in pg.inner_text("aside")
+        assert "새로 만들기" in pg.inner_text("aside") and "최근 대화" in pg.inner_text("aside")
         pg.click("#btnLang")   # 영어로 바꾸면 새로 그린다
         pg.wait_for_timeout(1200)
-        assert pg.evaluate("I18N.lang") == "en" and "New project" in pg.inner_text("aside"), pg.inner_text("aside")
+        assert pg.evaluate("I18N.lang") == "en" and "Recent chats" in pg.inner_text("aside") and "Search" in pg.inner_text("aside"), pg.inner_text("aside")
         pg.screenshot(path=str(OUT / "1_empty.png"))
         pg.click("#btnNew")
         pg.wait_for_timeout(300)
@@ -103,7 +103,7 @@ try:
         pg.evaluate("document.querySelectorAll('.dim').forEach(d=>d.remove())")
         pg.click("#btnLang")   # 한국어로 돌아간다
         pg.wait_for_timeout(1200)
-        assert pg.evaluate("I18N.lang") == "ko" and "새 과제" in pg.inner_text("aside")
+        assert pg.evaluate("I18N.lang") == "ko" and "새로 만들기" in pg.inner_text("aside")
         b.close()
     junk = {x for x in missing if x.startswith(("/", "results/", "attachments/")) or x in ("Pension study", "Regional households")}
     left = sorted(missing - junk)

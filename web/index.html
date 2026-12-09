@@ -41,8 +41,24 @@ aside{grid-area:side;background:var(--panel);border-right:1px solid var(--line);
 .resizer{position:absolute;top:0;right:-3px;width:6px;height:100%;cursor:col-resize;z-index:5}
 .resizer:hover,.resizer.drag{background:var(--line2)}
 body.resizing{cursor:col-resize;user-select:none}
-.side-head{display:flex;align-items:center;justify-content:space-between;padding:10px 10px 6px 14px;font-size:12px;color:var(--muted)}
-.plist{overflow:auto;flex:1;padding:0 6px}
+.snav{padding:8px 6px 4px;display:flex;flex-direction:column;gap:1px}
+.srow{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:var(--r);color:var(--text);font-size:13px}
+.srow:hover{background:var(--soft)}.srow kbd{margin-left:auto;font:11px var(--font);color:var(--muted)}
+.si{width:16px;height:16px;flex:none;display:inline-flex;color:var(--muted)}.si svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sscroll{overflow:auto;flex:1;min-height:0;padding:0 6px 8px}
+.ssec{display:flex;align-items:center;gap:9px;padding:10px 8px 4px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
+.ssec .sc{font-size:9px;opacity:0;margin-left:-2px}.ssec:hover .sc{opacity:1}
+.ssec .sadd{margin-left:auto;padding:0 6px;font-size:13px;line-height:18px;border:0;color:var(--muted)}.ssec .sadd:hover{background:var(--soft);color:var(--text)}
+.plist{padding:0}
+.rci{display:flex;align-items:center;gap:8px;padding:5px 8px 5px 33px;border-radius:var(--r);cursor:pointer;font-size:12.5px;color:var(--text)}
+.rci:hover{background:var(--soft)}.rci.on{background:var(--accent-soft)}.rci.blocked{color:var(--muted)}
+.rci .ct{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rcl .cmore{padding-left:33px}
+.sres{max-height:min(60vh,520px);overflow:auto;margin:8px -4px 0}
+.sres .r{padding:8px 10px;border-radius:var(--r);cursor:pointer;display:grid;grid-template-columns:18px 1fr auto;column-gap:8px;row-gap:2px;align-items:center}
+.sres .r:hover,.sres .r.on{background:var(--soft)}
+.sres .nm{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sres .wh{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.sres .sn{grid-column:2/4;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sres mark{background:none;color:var(--text);font-weight:650}
 .pitem{padding:7px 8px;border-radius:var(--r);cursor:pointer;display:flex;align-items:center;gap:8px}
 .pitem:hover{background:var(--soft)}
 .pitem.on{background:var(--accent-soft)}
@@ -327,8 +343,14 @@ html[lang=en] .dlg .hint{word-break:normal;overflow-wrap:anywhere}
 </header>
 <aside>
   <div class="resizer" id="resizer" title="끌어서 폭 조절"></div>
-  <div class="side-head"><span>과제</span><button class="ghost" id="btnNew" title="새 과제">＋ 새 과제</button></div>
-  <div class="plist" id="plist"></div>
+  <div class="snav"><button class="ghost srow" id="btnCreate" title="새 채팅이나 새 과제를 만듭니다"><span class="si" data-ic="plus"></span>새로 만들기</button>
+    <button class="ghost srow" id="btnSearch" title="모든 과제의 대화에서 찾습니다 (Ctrl+K)"><span class="si" data-ic="search"></span>검색<kbd>Ctrl+K</kbd></button></div>
+  <div class="sscroll">
+    <div class="ssec" data-sec="proj"><span class="si" data-ic="proj"></span><span>과제</span><span class="sc" id="scProj"></span><button class="ghost sadd" id="btnNew" title="새 과제">＋</button></div>
+    <div class="plist" id="plist"></div>
+    <div class="ssec" data-sec="recent"><span class="si" data-ic="chat"></span><span>최근 대화</span><span class="sc" id="scRecent"></span></div>
+    <div class="rcl" id="rlist"></div>
+  </div>
   <div class="side-foot"><button class="ghost mstat" id="btnTools" title="공용 도구와 내가 설치한 도구(스킬) 보기·설치"><span class="tico">⚒</span>내 도구<span class="sum" id="toolSum"></span></button>
     <button class="ghost mstat" id="btnModels" title="모델 연결과 로그인 상태 보기"></button>
     <button class="ghost mstat" id="btnVer" title="버전과 새 버전 확인"><span class="tico">ⓘ</span>버전<span class="sum" id="verSum"></span></button></div>
@@ -793,8 +815,69 @@ function sideChats(p){
     if(S.kidsOpen[x.id])ks.sort((a,b)=>a.role===b.role?a.t-b.t:(a.role==="worker"?-1:1)).forEach(k=>out.push(Object.assign(k,{kid:true})))}
   return out;
 }
+function sideFold(){try{return JSON.parse(localStorage.getItem("__LSP__-sfold")||"{}")}catch(e){return {}}}
+function recentList(){   // 모든 과제의 메인 채팅, 최근 것부터. 서버가 준 목록에 지금 열려 있는 채팅의 상태와 시각을 겹친다
+  const byId={};
+  for(const x of S.recent||[])byId[x.id]=Object.assign({},x,{name:x.custom_title||x.first||"이름 없는 채팅",live:false});
+  for(const c of Object.values(S.chats)){
+    if(isKid(c)||c.status==="closed"||!(c.events||[]).some(e=>e.kind==="user"))continue;
+    const p=S.projects.find(x=>x.id===c.project);if(!p)continue;
+    byId[c.id]=Object.assign(byId[c.id]||{},{id:c.id,project:c.project,project_name:p.name,agent:c.agent,live:true,status:c.status,
+      name:(c.custom_title&&c.title)||chatName(c)||"새 채팅",t:(c.events.length?c.events[c.events.length-1].t:0)||c.t||0})}
+  return Object.values(byId).filter(x=>S.projects.some(p=>p.id===x.project)).sort((a,b)=>(b.t||0)-(a.t||0));
+}
+function renderRecent(){
+  const el=$("#rlist");if(!el)return;
+  const fold=sideFold();$("#scRecent").textContent=fold.recent?"▸":"▾";
+  if(fold.recent){el.innerHTML="";return}
+  const list=recentList(),n=S.recentAll?list.length:30,tab=S.cur?S.tab[S.cur]:null;
+  el.innerHTML=list.length?list.slice(0,n).map(x=>{const busy=x.live&&["working","waiting","starting","auth"].includes(x.status),st=x.live?(STATUS[x.status]||["",""]):null;
+    return `<div class="rci ${x.live&&x.id===tab?"on":""} ${x.blocked?"blocked":""}" data-rid="${esc(x.id)}" title="${esc(x.name)} · ${esc(x.project_name||"")}${x.last?" · "+esc(x.last):""}">
+      <span class="ct">${esc(x.name)}</span>${busy?`<span class="dot ${st[0]}"></span>`:""}</div>`}).join("")+(list.length>n?`<div class="cmore" data-rmore>${list.length-n}개 더 보기</div>`:"")
+    :'<div class="muted" style="padding:4px 8px 4px 33px;font-size:12px">아직 대화가 없습니다</div>';
+  el.querySelectorAll("[data-rid]").forEach(d=>d.onclick=()=>openRecent(list.find(x=>x.id===d.dataset.rid)));
+  const m=el.querySelector("[data-rmore]");if(m)m.onclick=()=>{S.recentAll=true;renderRecent()};
+}
+function openRecent(x){   // 최근 대화나 검색 결과에서 고른 채팅을 연다. 열려 있으면 그 탭으로, 닫혀 있으면 이전 대화를 이어서 연다
+  if(!x)return;const p=S.projects.find(y=>y.id===x.project);if(!p)return;
+  if(S.chats[x.id]&&S.chats[x.id].status!=="closed"){goChat(x.id);return}
+  if(x.blocked){toast(`'${gradeName("비공개")}' 과제에서는 이 에이전트로 열 수 없습니다`);return}
+  S.cur=p.id;S.open[p.id]=true;saveOpen();render();reopenChat(p,x.file);
+}
+let recentT=0;
+async function loadRecent(){try{S.recent=await api("/api/chats/recent")}catch(e){S.recent=S.recent||[]}renderRecent()}
+function scheduleRecent(){clearTimeout(recentT);recentT=setTimeout(loadRecent,1500)}
+function createMenu(btn){
+  const p=curProject();
+  ouiMenu(btn,[["새 채팅"+(p?` (${p.name})`:""),()=>{if(!p)return;S.tab[p.id]="home";renderMain();renderSide()},!p],["새 과제",dlgNew]]);
+}
+function dlgSearch(){
+  if(document.querySelector(".dlg .sres"))return;
+  const d=dialog(`<h4>대화 검색</h4><input id="sq" placeholder="모든 과제의 채팅 제목과 질문, 답에서 찾습니다" autocomplete="off">
+    <div class="sres" id="sres"><div class="hint" style="padding:6px 10px">낱말을 여럿 쓰면 모두 들어 있는 대화를 찾습니다.</div></div>
+    <div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
+  d.querySelector(".dlg").classList.add("wide");
+  const q=d.querySelector("#sq"),box=d.querySelector("#sres");let t=0,seq=0,rows=[];
+  const mark=(s,words)=>{let h=esc(s);for(const w of words){if(!w)continue;h=h.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace(/&/g,"&amp;").replace(/</g,"&lt;"),"gi"),m=>`<mark>${m}</mark>`)}return h};
+  const go=x=>{d.remove();openRecent(x)};
+  async function run(){
+    const text=q.value.trim(),my=++seq;if(!text){box.innerHTML="";rows=[];return}
+    box.innerHTML='<div class="hint" style="padding:6px 10px">찾는 중…</div>';
+    try{rows=await api("/api/chats/search?q="+encodeURIComponent(text))}catch(e){rows=[];box.innerHTML=`<div class="hint" style="padding:6px 10px">${esc(e.message)}</div>`;return}
+    if(my!==seq)return;
+    const words=text.split(/\s+/);
+    box.innerHTML=rows.length?rows.map((x,i)=>`<div class="r ${i?"":"on"}" data-i="${i}">${markOf(x.agent)}<span class="nm">${mark(x.custom_title||x.first||"이름 없는 채팅",words)}</span><span class="wh">${esc(x.project_name)} · ${esc(x.last)}</span>
+      ${x.snippet?`<span class="sn"><span>${x.who==="u"?"질문:":"답:"}</span> ${mark(x.snippet,words)}</span>`:""}</div>`).join("")
+      :'<div class="hint" style="padding:6px 10px">찾은 대화가 없습니다</div>';
+    box.querySelectorAll("[data-i]").forEach(r=>r.onclick=()=>go(rows[+r.dataset.i]));
+  }
+  q.oninput=()=>{clearTimeout(t);t=setTimeout(run,250)};
+  q.onkeydown=e=>{if(e.key==="Enter"&&rows.length){e.preventDefault();go(rows[0])}if(e.key==="Escape")d.remove()};
+}
 function renderSide(){
   const tab=S.cur?S.tab[S.cur]:null;
+  const fold=sideFold();$("#scProj").textContent=fold.proj?"▸":"▾";
+  if(fold.proj){$("#plist").innerHTML="";renderRecent();return}
   $("#plist").innerHTML=S.projects.length?S.projects.map(p=>{const on=p.id===S.cur,ex=!!S.open[p.id];let h=`<div class="pitem ${on?"on":""}" data-id="${p.id}">
       <span class="car" data-toggle="${p.id}" title="${ex?"접기":"펴기"}">${ex?"▾":"▸"}</span><span class="nm" title="${esc(p.path)}">${esc(p.name)}</span>${p.grade==="비공개"?secretBadge():""}<span class="del" data-delp="${p.id}" title="목록에서 제거">✕</span></div>`;
     if(ex){const list=sideChats(p),n=S.showAll[p.id]?list.length:12;
@@ -803,7 +886,7 @@ function renderSide(){
           ${markOf(x.agent)}${x.kid?`<span class="rl">${esc(S.roleNames[x.role]||"작업자")}</span>`:""}<span class="ct">${esc(x.name)}</span>${x.nk?`<span class="kc" data-kids="${x.id}" title="맡긴 채팅 ${x.nk}개 ${S.kidsOpen[x.id]?"접기":"펴기"}">+${x.nk}</span>`:""}${st&&st[0]?`<span class="dot ${st[0]}" title="${st[1]}"></span>`:""}<span class="del" data-delc="${x.id}" data-pid="${p.id}" title="채팅 지우기(지운 채팅에서 되살릴 수 있습니다)">✕</span></div>`}).join("")||'<div class="cmore" style="cursor:default">아직 채팅이 없습니다</div>'}
         ${list.length>n?`<div class="cmore" data-more="${p.id}">${list.length-n}개 더 보기</div>`:""}${(S.trash[p.id]||[]).length?`<div class="cmore" data-trash="${p.id}">지운 채팅 ${S.trash[p.id].length}개</div>`:""}</div>`}
     return h}).join("")
-    :'<div class="muted" style="padding:8px 10px;font-size:12.5px">아직 과제가 없습니다</div>';
+    :'<div class="muted" style="padding:4px 8px 4px 33px;font-size:12px">아직 과제가 없습니다</div>';
   document.querySelectorAll(".pitem").forEach(d=>d.onclick=ev=>{const id=d.dataset.id;
     if(ev.target.dataset.toggle){S.open[id]=!S.open[id];saveOpen();if(S.open[id])loadPast(id);renderSide();return}
     if(ev.target.dataset.delp){dlgRemoveProject(S.projects.find(p=>p.id===id));return}
@@ -818,6 +901,7 @@ function renderSide(){
   document.querySelectorAll(".citem.live").forEach(d=>d.ondblclick=ev=>{if(!ev.target.dataset.delc&&!ev.target.dataset.kids)dlgRename(d.dataset.chat)});
   document.querySelectorAll("[data-more]").forEach(d=>d.onclick=()=>{S.showAll[d.dataset.more]=true;renderSide()});
   document.querySelectorAll("[data-trash]").forEach(d=>d.onclick=()=>dlgTrash(S.projects.find(p=>p.id===d.dataset.trash)));
+  renderRecent();
 }
 function saveOpen(){try{localStorage.setItem("__LSP__-open",JSON.stringify(S.open))}catch(e){}}
 function dlgDeleteChat(p,id){const c=S.chats[id],x=(S.past[p.id]||[]).find(y=>y.id===id),name=(c&&chatName(c))||(x&&x.first)||"이 채팅";
@@ -830,7 +914,7 @@ function dlgRemoveProject(p){
     <div class="hint">과제 폴더와 그 안의 파일, 채팅 기록은 그대로 둡니다. 다시 쓰려면 "＋ 새 과제"에서 "이미 있는 폴더 쓰기"로 넣으면 됩니다. 열려 있는 채팅은 끕니다.</div>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>제거</button></div>`,
     async()=>{await api("/api/project/remove",{id:p.id});await loadState();if(S.cur===p.id)S.cur=(S.projects[0]||{}).id||null;render()})}
-async function loadPast(pid){if(!pid)return;try{S.past[pid]=await api("/api/project/chats?id="+pid)}catch(e){S.past[pid]=[]}
+async function loadPast(pid){if(!pid)return;scheduleRecent();try{S.past[pid]=await api("/api/project/chats?id="+pid)}catch(e){S.past[pid]=[]}
   try{S.trash[pid]=await api("/api/project/trash?id="+pid)}catch(e){S.trash[pid]=[]}renderSide()}
 function dlgTrash(p){
   const list=S.trash[p.id]||[];
@@ -959,7 +1043,11 @@ const IC={retry:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.6M4 5
   table:'<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 14.5h18M9 5v14"/></svg>',
   save:'<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   panel:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16M7 10l3 2-3 2"/></svg>',
-  code:'<svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>'};
+  code:'<svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>',
+  plus:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>',
+  search:'<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>',
+  proj:'<svg viewBox="0 0 24 24"><path d="M3.5 9.5h17v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M5.5 6.5h13M8 3.5h8"/></svg>',
+  chat:'<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 0-6.9 12.1L4 20l4-1.1A8 8 0 1 0 12 4z"/></svg>'};
 function ago(t){if(!t)return "";const s=Date.now()/1000-t;if(s<60)return "방금";if(s<3600)return Math.floor(s/60)+"분 전";if(s<86400)return Math.floor(s/3600)+"시간 전";
   const d=new Date(t*1000);return (d.getMonth()+1)+"월 "+d.getDate()+"일"}
 function patchList(col,parts){   // 항목마다 칸을 두고, 글이 바뀐 칸만 바꾼다(글을 받는 동안 화면 전체가 다시 그려져 커서가 떨리지 않게)
@@ -1442,10 +1530,15 @@ function listen(){
       toast(`${c.title} 채팅이 ${e.kind==="permission"?"허락":"로그인"}을 기다립니다. 탭 줄의 그 탭에서 답해 주세요`)
     if(e.kind==="opened"||(e.kind==="status"&&e.status==="closed")){renderMain();renderSide()}
     else{const p=curProject();if((p&&S.tab[p.id]===e.chat)||e.kind==="status"||e.kind==="artifacts")schedule()}   // 보고 있지 않은 채팅의 글은 화면을 다시 그리지 않는다
-    if(e.kind==="user"||e.kind==="status")scheduleSide()};
+    if(e.kind==="user"||e.kind==="status")scheduleSide();
+    if(e.kind==="turn_end"||(e.kind==="status"&&e.status==="closed"))scheduleRecent()};
 }
 async function runCheck(){S.check=null;renderChips();try{S.check=await api("/api/check")}catch(e){S.check=null}renderChips();if(curProject()&&S.tab[S.cur]==="home")renderMain()}
-$("#btnNew").onclick=dlgNew;$("#btnModels").onclick=dlgModels;$("#btnTools").onclick=dlgTools;$("#btnVer").onclick=dlgUpdate;
+$("#btnNew").onclick=ev=>{ev.stopPropagation();dlgNew()};$("#btnModels").onclick=dlgModels;
+$("#btnCreate").onclick=ev=>{ev.stopPropagation();createMenu(ev.currentTarget)};$("#btnSearch").onclick=dlgSearch;
+document.querySelectorAll("aside [data-ic]").forEach(el=>el.innerHTML=IC[el.dataset.ic]);
+document.querySelectorAll("aside .ssec").forEach(h=>h.onclick=()=>{const f=sideFold();f[h.dataset.sec]=!f[h.dataset.sec];try{localStorage.setItem("__LSP__-sfold",JSON.stringify(f))}catch(e){}renderSide()});
+addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==="k"){e.preventDefault();dlgSearch()}});$("#btnTools").onclick=dlgTools;$("#btnVer").onclick=dlgUpdate;
 $("#btnLang").innerHTML=`<span class="${I18N.lang==="ko"?"on":""}">한</span> / <span class="${I18N.lang==="en"?"on":""}">EN</span>`;
 $("#btnLang").onclick=()=>I18N.set(I18N.lang==="en"?"ko":"en");
 $("#btnTheme").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"":"dark";document.documentElement.dataset.theme=t;try{localStorage.setItem("__LSP__-theme",t)}catch(e){}};
@@ -1458,7 +1551,7 @@ try{document.documentElement.dataset.theme=localStorage.getItem("__LSP__-theme")
     addEventListener("mousemove",mv);addEventListener("mouseup",up)};
   r.ondblclick=()=>{document.documentElement.style.removeProperty("--side");try{localStorage.removeItem("__LSP__-side")}catch(e){}}})();
 (async()=>{try{S.open=JSON.parse(localStorage.getItem("__LSP__-open")||"{}")}catch(e){S.open={}}
-  await loadState();S.cur=(S.projects[0]||{}).id||null;if(S.cur)S.open[S.cur]=true;render();listen();runCheck();loadTools();loadUpdate();
+  await loadState();S.cur=(S.projects[0]||{}).id||null;if(S.cur)S.open[S.cur]=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();
   Object.keys(S.open).filter(id=>S.open[id]&&S.projects.find(p=>p.id===id)).forEach(loadPast)})();
 </script>
 </body>

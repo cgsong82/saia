@@ -82,6 +82,19 @@ window.I18N_EN = {
   "제거": "Remove",
   // 새 채팅
   "새 채팅": "New chat",
+  "새로 만들기": "New",
+  "새 채팅이나 새 과제를 만듭니다": "Start a new chat or a new project",
+  "검색": "Search",
+  "모든 과제의 대화에서 찾습니다 (Ctrl+K)": "Search the chats of all projects (Ctrl+K)",
+  "최근 대화": "Recent chats",
+  "아직 대화가 없습니다": "No chats yet",
+  "대화 검색": "Search chats",
+  "모든 과제의 채팅 제목과 질문, 답에서 찾습니다": "Search chat titles, questions and answers in all projects",
+  "낱말을 여럿 쓰면 모두 들어 있는 대화를 찾습니다.": "With several words, only chats that contain all of them are found.",
+  "찾는 중…": "Searching…",
+  "찾은 대화가 없습니다": "No chats found",
+  "질문:": "Question:",
+  "답:": "Answer:",
   "＋ 채팅": "＋ Chat",
   "제목 (비우면 모델 이름으로 시작합니다)": "Title (leave empty to use the model name)",
   "참고 폴더": "Reference folders",
@@ -377,6 +390,8 @@ const DUR = s => s.replace(/(\d+)일/g, "$1d ").replace(/(\d+)시간/g, "$1h ").
 window.I18N_POST = s => s.replace(/ · (주 모델|내부 작업|검토)/g, (_, r) => " · " + ({"주 모델": "Main", "내부 작업": "Worker", "검토": "Review"}[r]));   // 채팅 이름 안의 역할 이름
 window.I18N_RX = [
   ["(.+)에 저장했습니다", "Saved to $1"],
+  ["새 채팅 \\((.+)\\)", "New chat ($1)"],
+  ["'(.+)' 과제에서는 이 에이전트로 열 수 없습니다", "This agent cannot open chats in a '$1' project"],
   ["화면을 그리지 못했습니다: (.+)", "Could not draw the view: $1"],
   ["화면의 일부를 그리지 못했습니다: (.+)", "Could not draw part of the view: $1"],
   ["결과 폴더에 저장했습니다: (.+)", "Saved to the results folder: $1"],

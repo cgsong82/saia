@@ -1,17 +1,15 @@
 ## What's new in {version}
 
-- Fixed: in the dark theme, 0.4.1 showed a thin white edge around views in answers. Views now follow the app's theme from the first moment they appear.
-- Saved views opened on the right use the same thin gray scrollbars.
+- The left sidebar is reorganized: "New" (a new chat in the current project, or a new project) and "Search" at the top, then "Projects" as before and "Recent chats", each with an icon. Sections fold when you click their heading.
+- "Recent chats" lists the chats of all projects, newest first, by name only. Clicking a closed chat reopens it and continues the conversation.
+- "Search" (Ctrl+K) finds words in the titles, questions and answers of the chats in all projects, shows the matching sentence with the words in bold, and opens the chat with a click or Enter. With several words, it finds chats that contain all of them.
 
-### Since 0.4.1
-
-- A chat that drew views before the update is told once, before its next question, to get the new view guide; "Ask to fix it" also asks the agent to get the guide again.
-- Scrollbars are thin and gray in both themes.
-
-### Since 0.4.0
+### Earlier in 0.4
 
 - Views in answers are drawn in a research-report style: numbered figures and tables, units, notes and sources, key figures, right-aligned numbers, and a chart with bars and a line on two axes.
 - The buttons under a view are "Copy" (picture, tables and chart values, or code) and "Send to artifacts", which saves the view as HTML in the results folder and opens it on the right, where it can also be saved as a picture (PNG).
+- A chat that drew views before the update is told once, before its next question, to get the new view guide.
+- Views follow the app's light or dark theme, and scrollbars are thin and gray.
 
 ## Install
 

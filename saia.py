@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.4.2"
+APP_VERSION = "0.4.3"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -2921,6 +2921,68 @@ def strip_head(text):
     return re.sub(r"^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?", "", str(text or ""))
 
 
+_DIGESTS = {}   # 채팅 기록 파일 → (바뀐 시각, 크기, 요약). 같은 파일을 목록과 검색에서 거듭 읽지 않게 둔다
+_DIGEST_LOCK = threading.Lock()
+
+
+def chat_digest(f):
+    """채팅 기록 파일 하나의 요약: 누가 어떤 이름으로 열었는지, 첫 질문, 질문 수, 마지막 시각, 검색에 쓸 글(질문과 답).
+    파일이 바뀌지 않았으면 전에 읽은 요약을 그대로 쓴다. 대화를 시작하지 않은 기록이면 None."""
+    try:
+        st = f.stat()
+    except OSError:
+        return None
+    with _DIGEST_LOCK:
+        hit = _DIGESTS.get(str(f))
+    if hit and hit[0] == st.st_mtime and hit[1] == st.st_size:
+        return hit[2]
+    evs = read_log(f)
+    users = [e for e in evs if e.get("kind") == "user"]
+    d = None
+    if users and any(e.get("kind") == "ready" for e in evs):
+        opened = next((e for e in evs if e.get("kind") == "opened"), {})
+        agent = opened.get("agent") or (f.stem.split("_")[1] if f.stem.count("_") >= 2 else "")
+        first = strip_head(users[0].get("text", "")).strip().splitlines()
+        ren = next((e for e in reversed(evs) if e.get("kind") == "renamed"), None)
+        texts, buf, size = [], [], 0
+        for e in visible_events(evs):   # 지금 이어지는 대화의 질문과 답(다시 시도로 버린 답은 뺀다)
+            k = e.get("kind")
+            if k == "user" or k == "turn_end":
+                if buf:
+                    texts.append(("a", "".join(buf)))
+                    buf = []
+                if k == "user":
+                    texts.append(("u", strip_head(e.get("text", ""))))
+            elif k == "update":
+                u = e.get("update") or {}
+                if u.get("sessionUpdate") == "agent_message_chunk":
+                    buf.append((u.get("content") or {}).get("text", ""))
+        if buf:
+            texts.append(("a", "".join(buf)))
+        keep = []
+        for w, t in texts:   # 아주 긴 대화도 검색용 글은 2백만 자까지만 둔다
+            if size > 2_000_000:
+                break
+            keep.append((w, t))
+            size += len(t)
+        d = {"id": f.stem.rsplit("_", 1)[-1], "file": f.name, "agent": agent,
+             "title": (ren or {}).get("title") or opened.get("title") or agent,
+             "custom_title": (ren or {}).get("title") or (opened.get("title") if opened.get("custom") else ""),
+             "first": (first[0] if first else "")[:80], "turns": len(users), "t": evs[-1].get("t", st.st_mtime),
+             "role": opened.get("role") or "main", "parent": opened.get("parent") or "", "texts": keep}
+    with _DIGEST_LOCK:
+        _DIGESTS[str(f)] = (st.st_mtime, st.st_size, d)
+    return d
+
+
+def chat_row(p, d, open_ids):
+    """화면 목록에 보낼 채팅 한 줄(검색용 글은 빼고)."""
+    return {"file": d["file"], "id": d["id"], "agent": d["agent"], "title": d["title"], "custom_title": d["custom_title"],
+            "last": time.strftime("%m-%d %H:%M", time.localtime(d["t"])), "first": d["first"], "turns": d["turns"], "t": d["t"],
+            "role": d["role"], "parent": d["parent"], "project": p["id"], "project_name": p["name"], "live": d["id"] in open_ids,
+            "blocked": p["grade"] == "비공개" and bool(CFG["agents"].get(d["agent"], {}).get("external"))}
+
+
 def past_chats(p):
     """닫았거나 화면에 없는 지난 채팅 목록(최근 것부터)."""
     d = Path(p["path"]) / STATE / "chats"
@@ -2929,26 +2991,65 @@ def past_chats(p):
     open_ids = {c.id for c in CHATS.values() if c.status != "closed"}
     out = []
     for f in sorted(d.glob("*.jsonl"), key=lambda x: x.stat().st_mtime, reverse=True):
-        cid = f.stem.rsplit("_", 1)[-1]
-        if cid in open_ids:
+        if f.stem.rsplit("_", 1)[-1] in open_ids:
             continue
-        evs = read_log(f)
-        users = [e for e in evs if e.get("kind") == "user"]
-        if not users or not any(e.get("kind") == "ready" for e in evs):
-            continue
-        opened = next((e for e in evs if e.get("kind") == "opened"), {})
-        agent = (opened.get("agent") or f.stem.split("_")[1])
-        first = strip_head(users[0].get("text", "")).strip().splitlines()
-        ren = next((e for e in reversed(evs) if e.get("kind") == "renamed"), None)
-        custom = (ren or {}).get("title") or (opened.get("title") if opened.get("custom") else "")
-        out.append({"file": f.name, "id": cid, "agent": agent, "title": (ren or {}).get("title") or opened.get("title") or agent, "custom_title": custom,
-                    "last": time.strftime("%m-%d %H:%M", time.localtime(evs[-1].get("t", f.stat().st_mtime))),
-                    "first": (first[0] if first else "")[:80], "turns": len(users), "t": evs[-1].get("t", 0),
-                    "role": opened.get("role") or "main", "parent": opened.get("parent") or "",
-                    "blocked": p["grade"] == "비공개" and bool(CFG["agents"].get(agent, {}).get("external"))})
+        dg = chat_digest(f)
+        if dg:
+            out.append(chat_row(p, dg, open_ids))
         if len(out) >= 40:
             break
     return out
+
+
+def recent_chats(limit=60):
+    """모든 과제의 메인 채팅을 최근 것부터(왼쪽 '최근 대화'). 작업자 채팅은 빼고, 열려 있는 채팅도 넣는다."""
+    open_ids = {c.id for c in CHATS.values() if c.status != "closed"}
+    out = []
+    for p in load_projects():
+        d = Path(p["path"]) / STATE / "chats"
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.jsonl"), key=lambda x: x.stat().st_mtime, reverse=True)[:limit]:
+            dg = chat_digest(f)
+            if dg and dg["role"] not in ("worker", "review"):
+                out.append(chat_row(p, dg, open_ids))
+    out.sort(key=lambda x: x["t"], reverse=True)
+    return out[:limit]
+
+
+def search_chats(q, limit=50):
+    """모든 과제의 채팅에서 낱말을 찾는다. 낱말이 여럿이면 한 채팅 안에 모두 있어야 한다.
+    제목에 있는 것을 먼저, 그다음 최근 것부터 보이고, 찾은 곳의 앞뒤 글을 한 줄로 붙인다."""
+    words = [w.lower() for w in str(q or "").split() if w.strip()][:8]
+    if not words:
+        return []
+    open_ids = {c.id for c in CHATS.values() if c.status != "closed"}
+    hits = []
+    for p in load_projects():
+        d = Path(p["path"]) / STATE / "chats"
+        if not d.is_dir():
+            continue
+        for f in d.glob("*.jsonl"):
+            dg = chat_digest(f)
+            if not dg:
+                continue
+            name = dg["custom_title"] or dg["first"]
+            low = [(w, t, t.lower()) for w, t in dg["texts"]]
+            if not all(word in name.lower() or any(word in tl for _, _, tl in low) for word in words):
+                continue
+            snip, who = "", ""
+            for w, t, tl in low:
+                i = tl.find(words[0])
+                if i >= 0:
+                    a = max(0, i - 40)
+                    part = re.sub(r"\*\*|`|^#+ |\n#+ |\n\s*[-*] |\|", " ", t[a:i + len(words[0]) + 80])   # 마크다운 표시는 빼고 글만
+                    snip = ("…" if a else "") + re.sub(r"\s+", " ", part).strip() + "…"
+                    who = w
+                    break
+            hits.append({**chat_row(p, dg, open_ids), "snippet": snip, "who": who,
+                         "in_title": all(word in name.lower() for word in words)})
+    hits.sort(key=lambda x: (not x["in_title"], -x["t"]))
+    return hits[:limit]
 
 
 def save_upload(project_id, name, data):
@@ -3871,6 +3972,10 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/project/artifacts":
                 p = project_by_id(q.get("id", [""])[0])
                 self._json(project_artifacts(p) if p else {})
+            elif u.path == "/api/chats/recent":
+                self._json(recent_chats())
+            elif u.path == "/api/chats/search":
+                self._json(search_chats(q.get("q", [""])[0]))
             elif u.path == "/api/project/chats":
                 p = project_by_id(q.get("id", [""])[0])
                 self._json(past_chats(p) if p else [])
