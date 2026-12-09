@@ -1,7 +1,12 @@
 ## What's new in {version}
 
-- A chat that drew views before the update could keep writing them with the old components, because the agent remembered the old guide. SAIA now notices this and, once, tells the agent before its next question to get the new guide first. "Ask to fix it" also asks the agent to get the guide again.
-- Scrollbars are thin and gray, so they no longer stand out as a white bar in the dark theme.
+- Fixed: in the dark theme, 0.4.1 showed a thin white edge around views in answers. Views now follow the app's theme from the first moment they appear.
+- Saved views opened on the right use the same thin gray scrollbars.
+
+### Since 0.4.1
+
+- A chat that drew views before the update is told once, before its next question, to get the new view guide; "Ask to fix it" also asks the agent to get the guide again.
+- Scrollbars are thin and gray in both themes.
 
 ### Since 0.4.0
 

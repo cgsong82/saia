@@ -1,5 +1,6 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
+<script>if(new URLSearchParams(location.search).get("t")==="dark")document.documentElement.dataset.theme="dark"</script>   <!-- 처음부터 앱과 같은 밝기로(흰 바탕이 잠깐 비치지 않게) -->
 <link rel="stylesheet" href="/view.css?v=__V__">
 <style>html,body{margin:0;background:transparent;overflow:hidden}body{padding:2px 2px 8px}</style>
 </head>
@@ -12,7 +13,8 @@
 // 이 창은 높이와 단추 동작, 그리지 못한 까닭을 알려 주고, 앱 화면이 부탁하면 그림(PNG)이나 붙여 넣기용 표를 내준다.
 (function(){
   const el=document.getElementById("root"),L=window.SaiaLang;
-  let parser=L.createStreamingParser(L.schema,"Card"),res=null,code="",streaming=false,lang="ko",theme="light",width=0;
+  let parser=L.createStreamingParser(L.schema,"Card"),res=null,code="",streaming=false,lang="ko",width=0;
+  let theme=document.documentElement.dataset.theme==="dark"?"dark":"light";
   const post=m=>parent.postMessage(Object.assign({oui:1},m),"*");
   const draw=()=>{width=el.clientWidth;return SaiaView.render(el,res,{lang,theme,streaming,width,onAction:a=>post({type:"action",action:a})})};
   function problems(r){   // 다 받은 뒤에도 그리지 못한 부분

@@ -414,7 +414,7 @@ function ouiSend(f,force){   // 창에 코드를 보낸다. 받는 중에는 너
 function ouiFrame(key){   // 화면 하나를 그리는 격리된 창
   const rec=OUI.get(key)||{},f=document.createElement("iframe");
   f.setAttribute("sandbox","allow-scripts");f.title="화면";f._key=key;
-  f.style.height=(rec.h||120)+"px";f.src="/view-frame.html?v="+encodeURIComponent(S.version||"");
+  f.style.height=(rec.h||120)+"px";f.src="/view-frame.html?v="+encodeURIComponent(S.version||"")+"&t="+ouiTheme();
   return f;
 }
 function ouiBar(key){   // 화면 아래의 단추: 복사(그림·표·코드), 아티팩트로 보내기(결과 폴더에 HTML로 저장하고 오른쪽 판에 연다)

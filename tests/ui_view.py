@@ -108,6 +108,8 @@ try:
         pg.wait_for_timeout(400)
         theme = frame.locator("html").get_attribute("data-theme")
         assert theme == "dark", theme
+        schemes = [pg.evaluate("()=>getComputedStyle(document.documentElement).colorScheme"), frame.locator("html").evaluate("e=>getComputedStyle(e).colorScheme")]
+        assert schemes == ["dark", "dark"], schemes   # 앱과 창의 밝기 설정이 다르면 창 바탕이 흰색으로 칠해진다
         pg.screenshot(path=str(OUT / "view_chat_dark.png"))
         pg.evaluate("()=>{document.documentElement.dataset.theme=''}")
         pg.wait_for_timeout(600)   # 밝은 화면으로 다시 그릴 때까지
