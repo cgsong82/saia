@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.4.5"
+APP_VERSION = "0.4.6"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -165,6 +165,8 @@ STATE = CFG["state_dir"]            # 과제 폴더 안의 내부 기록 폴더 
 CHAT_TOOL = f"{PREFIX}-chat"
 TEMPLATE = PROFILE_DIR / "templates" / "project" if (PROFILE_DIR / "templates" / "project").is_dir() else RES / "templates" / "project"
 TEMPLATE_EN = PROFILE_DIR / "templates" / "project-en" if (PROFILE_DIR / "templates" / "project-en").is_dir() else RES / "templates" / "project-en"
+TEMPLATE_CHATS = PROFILE_DIR / "templates" / "chats" if (PROFILE_DIR / "templates" / "chats").is_dir() else RES / "templates" / "chats"   # 일반 대화 폴더의 규칙
+TEMPLATE_CHATS_EN = PROFILE_DIR / "templates" / "chats-en" if (PROFILE_DIR / "templates" / "chats-en").is_dir() else RES / "templates" / "chats-en"
 
 
 def reload_config():
@@ -1308,6 +1310,8 @@ def chat_home(lang="ko"):
     일반 대화의 채팅은 왼쪽 '최근 대화'에 보이고, 에이전트가 만든 파일은 이 폴더의 결과 폴더에 쌓인다."""
     for p in load_projects():
         if p.get("kind") == "chats" and Path(p["path"]).is_dir():
+            if p.get("tpl") != CHATS_TPL:
+                p = refresh_chat_home(p)
             return p
     base = "Chats" if lang == "en" else "대화"
     root = Path(CFG["work_root"])
@@ -1318,13 +1322,39 @@ def chat_home(lang="ko"):
     folder.mkdir(parents=True, exist_ok=True)
     purpose = ("General chats started from \"New\" in the sidebar. Files the agents make go to the results folder here."
                if lang == "en" else "왼쪽 '새로 만들기'에서 연 일반 대화가 쓰는 폴더다. 에이전트가 만든 파일은 이 폴더의 결과 폴더에 둔다.")
-    lay_template(folder, base, "공개", purpose, lang=lang)
+    lay_template(folder, base, "공개", purpose, lang=lang, kind="chats")
     p = register_project(base, str(folder), "공개", lang)
     with PROJ_LOCK:
         items = load_projects()
         for x in items:
             if x["id"] == p["id"]:
-                x["kind"] = "chats"
+                x["kind"], x["tpl"] = "chats", CHATS_TPL
+                p = x
+        save_projects(items)
+    return p
+
+
+CHATS_TPL = "chats-1"   # 일반 대화 폴더 규칙의 판. 바꾸면 이미 있는 대화 폴더의 규칙 파일도 새로 깐다
+
+
+def refresh_chat_home(p):
+    """0.4.4~0.4.5는 일반 대화 폴더에 과제 규칙(과제 목적을 먼저 읽고 작업기록을 남긴다)을 깔았다. 일반 대화 규칙으로 바꿔 깔고,
+    그때 만든 과제 목적 파일과 손대지 않은 작업기록 파일은 지운다(사람이 고친 파일은 남긴다)."""
+    folder = Path(p["path"])
+    lay_template(folder, p["name"], p.get("grade", "공개"), "", lang=p.get("lang", "ko"), kind="chats")
+    pf, wf = folder / NAMES["purpose"], folder / NAMES["worklog"]
+    try:
+        if pf.is_file() and ("'새로 만들기'에서 연 일반 대화" in pf.read_text(encoding="utf-8") or "started from \"New\"" in pf.read_text(encoding="utf-8")):
+            pf.unlink()
+        if wf.is_file() and len([l for l in wf.read_text(encoding="utf-8").splitlines() if l.startswith("|")]) <= 3:
+            wf.unlink()
+    except OSError as e:
+        log(f"일반 대화 폴더의 옛 과제 파일을 정리하지 못했습니다: {e}")
+    with PROJ_LOCK:
+        items = load_projects()
+        for x in items:
+            if x["id"] == p["id"]:
+                x["tpl"] = CHATS_TPL
                 p = x
         save_projects(items)
     return p
@@ -1340,10 +1370,11 @@ GRADE_RULES = {
 }
 
 
-def lay_template(folder, name, grade, purpose, only_missing=False, lang="ko"):
-    """과제 규칙 파일을 깐다. only_missing이면 이미 있는 파일은 건드리지 않는다. 영어 화면에서 만들면 영어 틀을 쓴다."""
+def lay_template(folder, name, grade, purpose, only_missing=False, lang="ko", kind="project"):
+    """과제 규칙 파일을 깐다. only_missing이면 이미 있는 파일은 건드리지 않는다. 영어 화면에서 만들면 영어 틀을 쓴다.
+    kind가 chats면 일반 대화 폴더의 규칙(과제 목적과 작업기록 없이 바로 답한다)을 깐다."""
     en = lang == "en" and TEMPLATE_EN.is_dir()
-    tpl = TEMPLATE_EN if en else TEMPLATE
+    tpl = (TEMPLATE_CHATS_EN if en else TEMPLATE_CHATS) if kind == "chats" else (TEMPLATE_EN if en else TEMPLATE)
     rules = {**(GRADE_RULES_EN if en else GRADE_RULES), **(CFG.get("grade_rules_en" if en else "grade_rules") or {})}
     gates = ", ".join(f"{PREFIX}-{g}" for g in CFG["gates"]) if CFG.get("gate_url") else ""
     skip = {".keep"} | ({"GEMINI.md"} if "gemini" not in CFG["agents"] else set())
@@ -1609,7 +1640,7 @@ VIEW_TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=u
 
 
 OFFICE_TYPES = {".pptx", ".ppt", ".hwpx", ".hwp", ".docx", ".doc", ".xlsx", ".xls"}   # 화면에서 미리 볼 수 없어 파일 열기로 보는 형식
-TEMPLATE_NAMES = ({f.name for t in (TEMPLATE, TEMPLATE_EN) if t.is_dir() for f in t.iterdir()} | {"opencode.json", ".mcp.json"}
+TEMPLATE_NAMES = ({f.name for t in (TEMPLATE, TEMPLATE_EN, TEMPLATE_CHATS, TEMPLATE_CHATS_EN) if t.is_dir() for f in t.iterdir()} | {"opencode.json", ".mcp.json"}
                   | {NAMES["purpose"], NAMES["worklog"]})   # 이 앱이 만드는 연결 설정도 뺀다
 
 
@@ -2242,7 +2273,7 @@ class Chat:
                 note = "새로 켰습니다. 이전 대화는 다음 질문과 함께 넘깁니다" if self.context else "새로 켰습니다"
         self.had_session = True
         self._apply_choices(new_chat=not resume)
-        if made:
+        if made and self.project.get("kind") != "chats":   # 일반 대화는 폴더를 함께 쓰므로 가상환경을 만들었다고 따로 알리지 않는다
             note = (note + " · " if note else "") + "이 과제의 파이썬 가상환경을 만들었습니다"
         self.emit("ready", gates=len(gates), chat_tool=True, session=self.session_id, note=note, venv=str(venv or ""), retry=fresh,
                   detail="" if mcp_http else "표준 입출력 다리로 연결")
@@ -2307,6 +2338,8 @@ class Chat:
         for box in list(self.pending.values()):
             box["error"] = {"message": "에이전트 프로세스가 종료되었습니다"}
             box["ev"].set()
+        if SHUTTING_DOWN.is_set():   # 앱을 끄면서 끈 것: 기록에 남기지 않는다
+            return
         if self.status not in ("closed", "starting", "suspended"):   # 시작 중 실패는 시작한 쪽이 알린다
             if self.had_session:
                 self.set_status("suspended", f"종료 코드 {code}")
@@ -2628,7 +2661,8 @@ class Chat:
         if self.status in ("working", "waiting"):
             raise ValueError("에이전트가 아직 일하는 중입니다")
         resume = self.status == "suspended"
-        if not resume and (not self.session_id or self.status in ("starting", "exited", "closed")):
+        booting = self.status in ("starting", "auth") and not self.had_session   # 새 채팅이 켜지는 중: 글은 먼저 보이고 켜진 뒤에 보낸다
+        if not resume and not booting and (not self.session_id or self.status in ("starting", "exited", "closed")):
             raise ValueError("에이전트가 준비되지 않았습니다")
         if self.late_timer:
             self.late_timer.cancel()
@@ -2642,7 +2676,8 @@ class Chat:
         self.emit("user", text=text, meta=meta or {})
         start_at = len(self.events)
         t0 = time.time()
-        self.set_status("starting" if resume else "working")
+        if not booting:
+            self.set_status("starting" if resume else "working")
 
         def turn_text():
             """맡긴 일의 답으로 돌려줄 글: 마지막 도구 사용 뒤에 쓴 글(최종 답). 없으면 이번 차례의 글 전체."""
@@ -2664,6 +2699,13 @@ class Chat:
                 if resume:   # 꺼진 채팅: 에이전트를 다시 켜고 이전 대화를 이어 간다
                     self.proc, self.session_id, self.pending = None, None, {}
                     self.start(resume=True)
+                    self.set_status("working")
+                if booting:   # 켜는 중에 받은 첫 글: 켜지기(로그인 포함)를 기다렸다가 보낸다
+                    end = time.time() + 900
+                    while self.status in ("starting", "auth") and time.time() < end:
+                        time.sleep(0.1)
+                    if self.status != "idle" or not self.session_id:
+                        raise ValueError("에이전트를 켜지 못해 이 글을 보내지 못했습니다. 글 아래의 다시 시도 단추로 다시 보낼 수 있습니다")
                     self.set_status("working")
                 body = text
                 cur = view_guide_version()
@@ -2855,6 +2897,14 @@ class Chat:
 
 
 CHATS = {}
+SHUTTING_DOWN = threading.Event()   # 앱을 끄는 중: 에이전트가 꺼지는 것을 채팅 기록에 '꺼졌습니다'로 남기지 않는다
+
+
+def stop_all():
+    """앱을 끌 때 모든 에이전트를 끈다. 기록에는 아무것도 남기지 않으므로, 다음에 켜면 채팅이 그대로 돌아와 이어서 쓸 수 있다."""
+    SHUTTING_DOWN.set()
+    for c in list(CHATS.values()):
+        c.stop()
 
 
 def retry_note(made, edited, same):
@@ -3698,6 +3748,9 @@ def chat_tools(chat):
 
 def chat_instructions(chat):
     text = CHAT_INSTRUCTIONS
+    if chat.project.get("kind") == "chats":
+        text += (" 이 채팅은 과제 밖의 일반 대화다. 과제 목적 파일 없이 사람의 질문에 바로 답한다. "
+                 "이 폴더는 여러 일반 대화가 함께 쓰므로 다른 대화가 만든 파일은 고치지 않고, 작업기록(add_worklog)은 남기지 않는다.")
     if chat.refs:
         text += (" 참고 폴더: " + ", ".join(chat.refs) + ". 참고 폴더의 파일은 읽기만 하고 고치거나 지우지 않는다. "
                  "만든 결과는 과제 폴더에 저장한다.")
@@ -3897,6 +3950,9 @@ WORKLOG_LOCK = threading.Lock()
 
 def tool_add_worklog(caller, args):
     """작업기록 파일에 한 줄을 덧붙인다. 여러 채팅이 동시에 남겨도 이 앱이 한 줄씩 차례로 쓴다."""
+    if caller.project.get("kind") == "chats":   # 일반 대화는 작업기록을 남기지 않는다(과제로 옮기면 그 과제의 규칙을 따른다)
+        return ("General chats do not keep a work log. It starts once the chat is moved into a project." if caller.project.get("lang") == "en"
+                else "일반 대화에서는 작업기록을 남기지 않습니다. 과제로 옮기면 그때부터 남깁니다.")
     clean = lambda x: " ".join(str(x or "").split()).replace("|", "/")
     did, files = clean(args.get("did")), clean(args.get("files")) or "-"
     if not did:
@@ -4626,8 +4682,7 @@ def run_app():
             mode = "browser"
         else:
             log(f"{APP} 창을 닫아 서버를 끕니다")
-            for c in list(CHATS.values()):
-                c.stop()
+            stop_all()
             srv.shutdown()
             return
     stop_icon = threading.Event()
@@ -4657,8 +4712,7 @@ def run_app():
     finally:
         stop_icon.set()
         log(f"{APP} 앱 창을 닫아 서버를 끕니다")
-        for c in list(CHATS.values()):
-            c.stop()
+        stop_all()
         srv.shutdown()
 
 
@@ -4814,8 +4868,7 @@ def fresh_env():
 def quit_for_update():
     UPDATE_EXIT.set()
     if not APP_LOOP.is_set():   # 앱 창 모드가 아니면 여기서 끈다
-        for c in list(CHATS.values()):
-            c.stop()
+        stop_all()
         os._exit(0)
 
 
@@ -4869,8 +4922,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        for c in list(CHATS.values()):
-            c.stop()
+        stop_all()
 
 
 if __name__ == "__main__":

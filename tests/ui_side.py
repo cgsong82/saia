@@ -27,7 +27,8 @@ shutil.copytree(SRC, app, ignore=shutil.ignore_patterns("tests", "projects.json"
 fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18818, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"), "project_venv": False,
-    "agents": {"claude": {"cmd": [sys.executable, fake]}}}), encoding="utf-8")
+    "agents": {"claude": {"cmd": [sys.executable, fake]},
+               "slow": {"name": "느린 에이전트", "cmd": [sys.executable, fake, "--slowinit"]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18818"
 
 
@@ -49,6 +50,16 @@ try:
             time.sleep(0.1)
     pa = call("/api/project/create", {"name": "인구 과제", "grade": "공개", "purpose": "", "location": ""})
     pb = call("/api/project/create", {"name": "예산 과제", "grade": "공개", "purpose": "", "location": ""})
+    # 0.4.4~0.4.5에서 과제 규칙으로 만든 일반 대화 폴더(업데이트 뒤 일반 대화 규칙으로 고쳐 까는지 본다)
+    old = call("/api/project/create", {"name": "대화", "grade": "공개", "location": "",
+                                       "purpose": "왼쪽 '새로 만들기'에서 연 일반 대화가 쓰는 폴더다. 에이전트가 만든 파일은 이 폴더의 결과 폴더에 둔다."})
+    pj = app / "projects.json"
+    items = json.loads(pj.read_text(encoding="utf-8"))
+    for x in items:
+        if x["id"] == old["id"]:
+            x["kind"] = "chats"
+    pj.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    assert (Path(old["path"]) / "purpose.md").is_file() and "과제 공간" in (Path(old["path"]) / "CLAUDE.md").read_text(encoding="utf-8")
     ca = call("/api/chat/open", {"project": pa["id"], "agent": "claude"})
     cb = call("/api/chat/open", {"project": pb["id"], "agent": "claude"})
     with sync_playwright() as pw:
@@ -59,6 +70,11 @@ try:
         pg.wait_for_function("()=>typeof S!=='undefined'&&Object.keys(S.chats).length>=2", timeout=10000)
         for c in (ca, cb):
             pg.wait_for_function("cid=>S.chats[cid].status==='idle'", arg=c["id"], timeout=15000)
+
+        # 0) 앱을 켜면 새 대화 화면에서 시작한다
+        pg.wait_for_selector("#gq", timeout=8000)
+        assert pg.evaluate("()=>curProject().kind") == "chats" and pg.locator("#main .tabs").count() == 0
+        print("앱을 켜면 새 대화 시작 화면")
 
         # 1) 맨 위 줄과 구역 머리, 판 번호가 붙은 번역 사전(업데이트 뒤 옛 사본을 쓰지 않게)
         assert pg.locator("#btnCreate svg").count() == 1 and pg.locator("#btnSearch svg").count() == 1
@@ -85,9 +101,11 @@ try:
                 c.events.filter(e=>e.kind==='permission'&&!done.has(e.pid)).forEach(e=>api('/api/chat/permission',{id:cid,pid:e.pid,option:'a1'}).catch(()=>{}));
                 return c.events.filter(e=>e.kind==='turn_end').length>n&&c.status==='idle'}""", arg=[cid, n], timeout=30000)
 
-        def start(text):   # 시작 화면에서 첫 글을 보내고, 새 대화의 id를 돌려준다
+        def start(text, agent=None):   # 시작 화면에서 첫 글을 보내고, 새 대화의 id를 돌려준다
             pg.wait_for_selector("#gq", timeout=8000)
             assert pg.locator("#main .tabs").count() == 0 and pg.locator("#gagent").count() == 1
+            if agent:
+                pg.select_option("#gagent", agent)
             pg.fill("#gq", text)
             pg.keyboard.press("Enter")
             pg.wait_for_function("()=>{const p=curProject();const t=p&&S.tab[p.id];return t&&t!=='home'&&S.chats[t]}", timeout=10000)
@@ -102,9 +120,20 @@ try:
         pg.wait_for_function("()=>{const p=curProject();return p&&p.kind==='chats'&&S.tab[p.id]==='home'}", timeout=8000)
         home = pg.evaluate("()=>curProject()")
         assert home["name"] == "대화" and home["name"] not in pg.locator("#plist").inner_text(), home
+        rules = (Path(home["path"]) / "CLAUDE.md").read_text(encoding="utf-8")
+        assert home["path"] == old["path"] and "일반 대화" in rules and "purpose.md" not in rules and "과제 공간" not in rules, rules[:200]
+        assert not (Path(home["path"]) / "purpose.md").exists() and not (Path(home["path"]) / "worklog.md").exists()
+        assert "purpose.md" not in (Path(home["path"]) / "AGENTS.md").read_text(encoding="utf-8")
         pg.screenshot(path=str(OUT / "side_start.png"))
-        cg = start("파일 알려줘")
+        pg.locator("#gq").press("Enter")   # 빈 글은 보내지 않는다
+        cg = start("파일 알려줘", agent="slow")   # 켜는 데 4초 걸리는 에이전트: 첫 글은 켜지기 전에 먼저 보인다
+        order = pg.evaluate("cid=>S.chats[cid].events.filter(e=>['user','ready'].includes(e.kind)).map(e=>e.kind)", cg)
+        assert order[:2] == ["user", "ready"], order
         assert pg.locator(".pbar.gen .title").inner_text() == "파일 알려줘" and pg.locator("#btnMove").count() == 1 and pg.locator("#main .tabs").count() == 0
+        pg.locator("#gArt").click()   # 일반 대화에서도 오른쪽 작업 현황을 연다
+        pg.wait_for_selector("#art .board", timeout=5000)
+        assert "대화 폴더 파일" in pg.locator("#art .ahead").inner_text()
+        pg.locator("#gArt").click()
         pg.wait_for_function("()=>document.querySelectorAll('#rlist .rci').length===1", timeout=8000)
         pg.screenshot(path=str(OUT / "side_general.png"))
         pg.keyboard.press("Control+n")   # 단축키로 새 대화
@@ -112,7 +141,7 @@ try:
         cg2 = start("그림 그려 줘")
         pg.wait_for_function("()=>document.querySelectorAll('#rlist .rci').length===2", timeout=8000)
         assert len([p for p in pg.evaluate("()=>S.projects") if p.get("kind") == "chats"]) == 1
-        print("새 대화(메뉴와 Ctrl+N): 탭 줄 없는 시작 화면에서 첫 글을 보내면 시작, 최근 대화에 쌓임, 대화 공간은 하나")
+        print("새 대화(메뉴와 Ctrl+N): 첫 글이 에이전트가 켜지기 전에 먼저 보임, 작업 현황 열림, 최근 대화에 쌓임, 대화 공간은 하나, 규칙은 일반 대화용(과제 목적·작업기록 없음)")
 
         # 4) 닫은 일반 대화도 최근 대화에 남고, 누르면 이전 대화를 이어서 연다
         pg.evaluate("cid=>closeChat(cid)", cg)

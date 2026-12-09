@@ -288,7 +288,7 @@ try:
         print("이미 있는 폴더 넣기:", sorted(x.name for x in old.iterdir()))
         pg.screenshot(path=str(OUT / "20_oldadded.png"))
         # 채팅 지우기와 되살리기
-        pg.evaluate("S.cur=S.projects[0].id;S.open[S.cur]=true;render();loadPast(S.cur)")
+        pg.evaluate("S.cur=S.projects.find(p=>p.kind!=='chats').id;S.open[S.cur]=true;render();loadPast(S.cur)")
         pg.wait_for_selector(".citem", timeout=5000)
         before = pg.locator(".citem").count()
         pg.hover(".citem >> nth=0")

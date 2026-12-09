@@ -4,6 +4,7 @@ DeepSeek 자리에는 세션 불러오기를 지원하는 가짜 에이전트를
 """
 import json
 import os
+import signal
 import shutil
 import subprocess
 import sys
@@ -85,8 +86,11 @@ try:
     for c in (a, b):
         wait_for(lambda e, c=c: e["chat"] == c["id"] and e["kind"] == "status" and e["status"] == "idle")
         ask(c["id"], "첫 질문")
-    srv.terminate()
-    srv.wait(5)
+    srv.send_signal(signal.SIGINT)   # 앱을 끄는 것처럼(에이전트를 모두 끄고 닫는다)
+    srv.wait(10)
+    for c in (a, b):   # 앱을 끄면서 끈 에이전트는 기록에 '꺼졌습니다(종료 코드 …)'로 남기지 않는다
+        lg = next((Path(p["path"]) / ".saia" / "chats").glob(f"*_{c['id']}.jsonl")).read_text(encoding="utf-8")
+        assert "종료 코드" not in lg, lg[-400:]
 
     log_a = next((Path(p["path"]) / ".saia" / "chats").glob(f"*_{a['id']}.jsonl"))
     with open(log_a, "a", encoding="utf-8") as f:

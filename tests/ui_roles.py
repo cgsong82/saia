@@ -146,7 +146,7 @@ try:
         pg.screenshot(path=str(OUT / "5_newchat_again.png"))
         pg.click("#ncOpen")
         pg.wait_for_timeout(1500)
-        ro = pg.evaluate("S.projects[0].role_opts")
+        ro = pg.evaluate("S.projects.find(p=>p.kind!=='chats').role_opts")
         assert ro["review"]["values"]["effort"] == "high", ro
         names = lambda: [t.strip() for t in pg.locator(".tab[data-main] .tn").all_inner_texts()]
         assert names() == ["1인가구 발표자료 2쪽", "Claude"], names()
@@ -156,7 +156,9 @@ try:
         pg.wait_for_timeout(400)
         assert names()[0] == "Claude", names()
         pg.reload()
-        pg.wait_for_timeout(1500)
+        pg.wait_for_function("()=>typeof S!=='undefined'&&S.booting===false", timeout=10000)   # 켜면 새 대화 화면에서 시작하므로 과제를 다시 고른다
+        pg.evaluate("()=>{S.cur=S.projects.find(p=>p.kind!=='chats').id;render()}")
+        pg.wait_for_timeout(800)
         assert names() == ["Claude", "1인가구 발표자료 2쪽"], names()
         print("끌어 옮긴 뒤(새로 고침 후):", names())
         pg.screenshot(path=str(OUT / "6_dragged.png"))

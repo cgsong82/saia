@@ -198,7 +198,7 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .gbar{display:flex;align-items:center;gap:6px;margin-top:6px}.gbar select{width:auto;max-width:200px;font-size:12.5px;padding:3px 6px}.gbar .sp{flex:1}
 .gbar .gsend{width:34px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .ghint{font-size:12px;color:var(--muted);text-align:center;margin-top:10px}
-.pbar.gen{padding:8px 16px 6px;border-bottom:1px solid var(--line)}.pbar.gen .sp{flex:1}
+.pbar.gen{padding:8px 16px 6px;border-bottom:1px solid var(--line)}.pbar.gen .sp{flex:1}.pbar.gen button.on{background:var(--accent-soft);color:var(--text)}
 .optmenu .oi kbd{margin-left:auto;font:11px var(--font);color:var(--muted)}
 .newchat h3{font-size:15px;font-weight:600;margin:0 0 14px}
 .newchat .ntitle{width:100%;font-size:14px;padding:8px 10px}
@@ -867,8 +867,10 @@ async function parkGeneral(keep){   // 일반 대화는 쉬고 있는 것을 둘
     .sort((a,b)=>((b.events[b.events.length-1]||{}).t||0)-((a.events[a.events.length-1]||{}).t||0));
   for(const c of idle.slice(1)){await api("/api/chat/close",{id:c.id}).catch(()=>{});c.status="closed"}
 }
-async function newChat(){   // 과제 밖의 일반 대화: 대화 공간(처음이면 만든다)의 시작 화면을 연다
-  try{const p=await chatHome();parkGeneral(S.tab[p.id]);S.cur=p.id;S.tab[p.id]="home";closeOptMenu();render();setTimeout(()=>{const q=$("#gq");if(q)q.focus()},0)}catch(e){toast(e.message)}
+async function newChat(startup){   // 과제 밖의 일반 대화: 대화 공간(처음이면 만든다)의 시작 화면을 연다
+  try{const p=await chatHome();
+    if(startup){S.booting=false;if(S.cur){render();return}}   // 앱을 켜는 동안 사람이 다른 곳을 골랐으면 그대로 둔다
+    parkGeneral(S.tab[p.id]);S.cur=p.id;S.tab[p.id]="home";closeOptMenu();render();setTimeout(()=>{const q=$("#gq");if(q)q.focus()},0)}catch(e){toast(e.message);if(startup){S.booting=false;render()}}
 }
 function dlgSearch(){
   if(document.querySelector(".dlg .sres"))return;
@@ -952,11 +954,13 @@ function renderGeneral(p){   // 일반 대화(대화 공간): 탭 줄과 작업 
   const title=tab==="home"?"새 대화":((c.custom_title&&c.title)||chatName(c)||"새 대화"),canMove=tab!=="home"&&!isKid(c)&&(c.events||[]).some(e=>e.kind==="user");
   m.innerHTML=`<div class="pbar gen"><span class="title" ${tab!=="home"&&!isKid(c)?'id="gTitle" title="두 번 누르면 제목을 바꿉니다"':""}>${esc(title)}</span>
       <span class="path" id="ppath" title="이 대화가 쓰는 폴더를 엽니다">${esc(p.path)}</span><span class="sp"></span>
-      ${canMove?'<button class="ghost" id="btnMove" title="이 대화와 대화에서 만든 파일을 과제로 옮깁니다">과제로 옮기기</button>':""}</div>
+      ${canMove?'<button class="ghost" id="btnMove" title="이 대화와 대화에서 만든 파일을 과제로 옮깁니다">과제로 옮기기</button>':""}
+      <button class="ghost ${S.art[p.id]?"on":""}" data-arttoggle="1" id="gArt" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</button></div>
     <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
   $("#ppath").onclick=()=>api("/api/open-folder",{id:p.id}).catch(()=>{});
   if($("#gTitle"))$("#gTitle").ondblclick=()=>dlgRename(tab);
   if($("#btnMove"))$("#btnMove").onclick=()=>dlgMoveChat(c);
+  $("#gArt").onclick=()=>toggleArt(p);
   if(tab==="home")renderStart(p);else renderChat(c);
   renderArt(p);
 }
@@ -981,11 +985,8 @@ function renderStart(p){   // 일반 대화의 시작 화면: 입력 칸과 모�
     $("#gsend").disabled=true;
     if(!await openChat(p.id,d.roles.main,{title:"",roles:d.roles,role_opts,refs:[]})){$("#gsend").disabled=false;return}
     S.gdraft="";const id=S.tab[p.id];p.roles=Object.assign({},d.roles);
-    for(let i=0;i<1200;i++){const c=S.chats[id];if(!c)return;   // 에이전트가 켜지면 첫 글을 보낸다. 로그인이 필요하거나 켜지 못하면 입력 칸에 남겨 둔다
-      if(c.status==="idle")break;
-      if(["exited","closed","auth","suspended"].includes(c.status)||i===1199){c._draft=text;if(S.tab[p.id]===id)renderMain();return}
-      await new Promise(r=>setTimeout(r,100))}
-    try{await api("/api/chat/prompt",{id,text})}catch(e){const c=S.chats[id];if(c)c._draft=text;toast(e.message)}
+    try{await api("/api/chat/prompt",{id,text})}   // 글은 바로 대화에 보이고, 에이전트는 켜진 뒤(로그인이 필요하면 로그인 뒤) 이 글을 받는다
+    catch(e){const c=S.chats[id];if(c)c._draft=text;toast(e.message);if(S.tab[p.id]===id)renderMain()}
   };
 }
 function dlgMoveChat(c){
@@ -1004,6 +1005,7 @@ function dlgMoveChat(c){
 function renderMain(){
   const p=curProject(),m=$("#main");
   if(p&&p.kind==="chats"){renderGeneral(p);return}
+  if(!p&&S.booting){m.innerHTML="";return}   // 켜는 중: 새 대화 화면이 곧 열린다
   if(!p){m.innerHTML=`<div class="view"><div class="empty"><div style="font-size:15px;color:var(--text);margin-bottom:6px">과제를 고르거나 새로 만드세요</div>
     과제 하나가 작업 공간 하나입니다. 과제 폴더 안에서 여러 에이전트와 채팅하고, 채팅 사이에 글을 넘길 수 있습니다.
     <div style="margin-top:16px"><button class="primary" onclick="dlgNew()">새 과제</button></div></div></div>`;return}
@@ -1416,7 +1418,7 @@ function renderBoard(p){
     ${last.length?`<div class="bsteps">${D.steps.length>last.length?`<div class="muted" style="font-size:11.5px">단계 ${D.steps.length}개 중 최근 ${last.length}개</div>`:""}${last.map(s=>`<div class="bstep">${stepIco(s.status)}<span>${esc(shortTitle(s.title)||"도구 사용")}</span></div>`).join("")}</div>`:(D.start?'<div class="bempty">아직 도구를 쓰지 않았습니다.</div>':"")}`;
   const sec=(key,name,n,inner)=>{const shut=!!S.fold[key];return `<section class="bsec ${shut?"shut":""}"><div class="bh" data-fold="${key}" title="${shut?"펴기":"접기"}"><span class="car">${shut?"▸":"▾"}</span>${name}${n!=null?`<span class="bc">${n}</span>`:""}</div>${shut?"":`<div class="bbody">${inner}</div>`}</section>`};
   const html=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><span class="an">작업 현황${c?` · ${esc(c.title)}`:""}</span>
-      <button class="ghost apick" id="aPick" title="과제의 모든 결과물과 기록 보기">과제 파일 ▾</button><button class="ghost" id="aClose" title="닫기">✕</button></div>
+      <button class="ghost apick" id="aPick" title="${p.kind==="chats"?"대화 폴더의 모든 파일 보기":"과제의 모든 결과물과 기록 보기"}">${p.kind==="chats"?"대화 폴더 파일":"과제 파일"} ▾</button><button class="ghost" id="aClose" title="닫기">✕</button></div>
     <div class="abody board">
       ${sec("prog","진행 상황",null,prog)}
       ${sec("in","입력",D.ins.length,D.ins.length?D.ins.map(x=>fileRow(x,x.how)).join(""):'<div class="bempty">붙인 파일이나 에이전트가 읽은 과제 파일이 여기에 보입니다.</div>')}
@@ -1586,7 +1588,7 @@ async function resync(){   // 연결이 돌아오면 채팅 기록을 새로 받
   const keep={};for(const [id,c] of Object.entries(S.chats))keep[id]={_draft:c._draft,_atts:c._atts,_open:c._open};
   S.chats={};
   try{await loadState();for(const id in keep)if(S.chats[id])for(const k in keep[id])if(keep[id][k]!==undefined)S.chats[id][k]=keep[id][k];
-    if(!S.projects.find(p=>p.id===S.cur))S.cur=firstProject();render()}catch(e){}
+    if(S.cur&&!S.projects.find(p=>p.id===S.cur))S.cur=firstProject();render()}catch(e){}
 }
 function listen(){
   const es=new EventSource("/api/events");let lost=false;
@@ -1629,7 +1631,8 @@ try{document.documentElement.dataset.theme=localStorage.getItem("__LSP__-theme")
     addEventListener("mousemove",mv);addEventListener("mouseup",up)};
   r.ondblclick=()=>{document.documentElement.style.removeProperty("--side");try{localStorage.removeItem("__LSP__-side")}catch(e){}}})();
 (async()=>{try{S.open=JSON.parse(localStorage.getItem("__LSP__-open")||"{}")}catch(e){S.open={}}
-  await loadState();S.cur=firstProject();if(S.cur&&(curProject()||{}).kind!=="chats")S.open[S.cur]=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();
+  await loadState();S.cur=null;S.booting=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();
+  newChat(true);   // 앱을 켜면 새 대화 화면에서 시작한다(과제는 왼쪽에서 고른다)
   Object.keys(S.open).filter(id=>S.open[id]&&S.projects.find(p=>p.id===id)).forEach(loadPast)})();
 </script>
 </body>
