@@ -209,6 +209,9 @@ main{grid-area:main;display:flex;flex-direction:column;min-width:0;min-height:0}
 .gfold{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12.5px;padding:4px 7px;border-radius:6px;max-width:320px;cursor:pointer}
 .gfold:hover{color:var(--text);background:var(--soft)}.gfold svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
 .gfold span:not(.car){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gfold .car{font-size:10px}
+.gopt{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12.5px;padding:4px 7px;border-radius:6px;cursor:pointer;max-width:340px;white-space:nowrap}
+.gopt:hover{color:var(--text);background:var(--soft)}.gopt .om{border-left:1px solid var(--line2);padding-left:6px}.gopt .car{font-size:10px}
+.gnoopt{font-size:12.5px;color:var(--muted);padding:4px 7px;cursor:help}
 .optmenu .oi .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gbox:focus-within{border-color:var(--accent)}
 .gbox textarea{border:0;padding:4px 2px;resize:none;min-height:64px;max-height:40vh;font-size:14px;background:transparent;overflow-y:hidden}.gbox textarea:focus{outline:none}
@@ -1007,9 +1010,9 @@ function renderStart(p){   // 새 대화의 시작 화면: 첫 글과 붙일 파
   const v=$("#view"),tp=(S.gtarget&&S.projects.find(x=>x.id===S.gtarget&&x.kind!=="chats"))||null;if(!tp)S.gtarget=null;
   const t=tp||p,d=setupOf(t),secret=t.grade==="비공개";
   const agents=Object.entries(S.agents).filter(([k,a])=>!(secret&&a.external)&&(availOf(k)||d.roles.main===k));
-  const modelSel=()=>{const o=optList(d.roles.main).find(x=>x.category==="model");if(!o)return "";
-    const cur=d.opts.main[o.id]!=null?d.opts.main[o.id]:o.value;
-    return `<select id="gmodel" data-oid="${esc(o.id)}" title="모델">${(o.options||[]).map(x=>`<option value="${esc(x.value)}" ${String(cur)===String(x.value)?"selected":""}>${esc(x.name)}</option>`).join("")}</select>`};
+  const glist=()=>optList(d.roles.main,true).map(o=>Object.assign({},o,{value:d.opts.main[o.id]!=null?d.opts.main[o.id]:o.value}));   // 고른 값을 겹친 설정 목록
+  const optBtn=()=>{const l=glist();if(!l.length)return `<span class="gnoopt" title="이 에이전트로 대화를 한 번 열면 모델과 추론 수준을 고를 수 있습니다. 그전에는 에이전트의 기본 설정으로 켭니다">기본 설정</span>`;
+    const h=optHead(l);return `<button class="gopt" id="gopt" title="모델·추론 수준·모드 고르기">${esc(h.head)}${h.mode?`<span class="om">${esc(h.mode)}</span>`:""}<span class="car">▾</span></button>`};
   const keep=S.gdraft||"",lt=($(".brand .logo.lt")||{}).src||"",dk=($(".brand .logo.dk")||{}).src||"";
   v.innerHTML=`<div class="gstart"><div class="ghello">${lt?`<img class="logo lt" src="${lt}" alt=""><img class="logo dk" src="${dk}" alt="">`:""}<span>${greet()}</span></div>
     <div class="gbox" id="gbox"><textarea id="gq" rows="2" placeholder="무엇이든 물어보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
@@ -1018,7 +1021,7 @@ function renderStart(p){   // 새 대화의 시작 화면: 첫 글과 붙일 파
     <input type="file" id="gfile" multiple hidden></div>
     <div class="gunder"><button class="gfold" id="gtarget" title="대화를 시작할 과제나 폴더를 고릅니다">${IC.folder}<span>${esc(tp?tp.name:"과제 없이")}</span><span class="car">▾</span></button><span class="sp"></span>
       <select id="gagent" title="에이전트">${agents.map(([k,a])=>{const row=S.check&&rowOf(k),need=row&&row.need;
-      return `<option value="${k}" ${d.roles.main===k?"selected":""}>${esc(a.name)}${need?` (${need})`:""}</option>`}).join("")}</select>${modelSel()}</div>
+      return `<option value="${k}" ${d.roles.main===k?"selected":""}>${esc(a.name)}${need?` (${need})`:""}</option>`}).join("")}</select><span id="goptBox">${optBtn()}</span></div>
     <div class="ghint">${tp?`「${esc(tp.name)}」 과제의 대화로 시작합니다. 과제 규칙과 역할 설정을 따르고, 왼쪽 과제 아래에 남습니다.`:"과제 없이 바로 묻는 대화입니다. 왼쪽 '최근 대화'에 남고, 필요하면 과제로 옮길 수 있습니다."}</div></div>`;
   const q=$("#gq"),box=$("#gbox"),again=()=>{renderStart(p);$("#gq").focus()};q.value=keep;
   q.oninput=()=>{S.gdraft=q.value;fitTa(q,Math.round(innerHeight*.4))};if(keep)requestAnimationFrame(()=>fitTa(q,Math.round(innerHeight*.4)));
@@ -1041,10 +1044,10 @@ function renderStart(p){   // 새 대화의 시작 화면: 첫 글과 붙일 파
   box.ondrop=e=>{e.preventDefault();box.classList.remove("drop");addG(e.dataTransfer.files)};
   $("#gtarget").onclick=e=>{e.stopPropagation();gTargetMenu(e.currentTarget,again)};
   $("#gagent").onchange=e=>{d.roles.main=e.target.value;d.opts.main={};again()};
-  if($("#gmodel"))$("#gmodel").onchange=e=>{d.opts.main[e.target.dataset.oid]=e.target.value};
+  const bindOpt=()=>{const b=$("#gopt");if(b)b.onclick=e=>{e.stopPropagation();optMenuBox(b,glist(),(cfg,val)=>{d.opts.main[cfg]=val;$("#goptBox").innerHTML=optBtn();bindOpt()},true)}};bindOpt();
   $("#gsend").onclick=async()=>{
     const text=q.value.trim(),atts=S.gatts||[];if(!text&&!atts.length){q.focus();return}
-    const role_opts={};for(const r of ROLES){role_opts[r]={};for(const o of optList(d.roles[r]))role_opts[r][o.id]=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value}
+    const role_opts={};for(const r of ROLES){role_opts[r]={};for(const o of optList(d.roles[r],r==="main"))role_opts[r][o.id]=d.opts[r][o.id]!=null?d.opts[r][o.id]:o.value}
     const btn=$("#gsend");btn.disabled=true;const files=[];
     try{for(const a of atts){const data=await new Promise((ok,no)=>{const rd=new FileReader();rd.onload=()=>ok(rd.result);rd.onerror=()=>no(new Error(a.name+": 파일을 읽지 못했습니다"));rd.readAsDataURL(a.file)});
       files.push((await api("/api/project/upload",{id:t.id,name:a.name,data})).path)}}
@@ -1138,7 +1141,7 @@ function setupOf(p){   // 새 대화 창의 초안. 처음에는 이 과제에�
   for(const r of ROLES){const ro=(p.role_opts||{})[r];opts[r]=ro&&ro.agent===roles[r]?Object.assign({},ro.values||{}):{}}
   return S.setup[p.id]={title:"",roles,opts,refs:[...(p.last_refs||[])]};
 }
-function optList(agent){const order={model:0,thought_level:1,mode:3};   // 새 대화 창에서 고를 설정(모델·추론 수준·모드)
+function optList(agent,all){const order=all?{model:0,thought_level:1,model_config:2,mode:3}:{model:0,thought_level:1,mode:3};   // 새 대화 창에서 고를 설정(모델·추론 수준·모드, all이면 울트라코드 같은 설정도)
   return ((S.agentOpts||{})[agent]||[]).filter(o=>o.category in order).sort((x,y)=>order[x.category]-order[y.category])}
 function optCell(p,d,r,cat){
   const o=optList(d.roles[r]).find(x=>x.category===cat);
@@ -1353,7 +1356,31 @@ function renderChat(c){
   const box=v.querySelector(".msgs");if(atBottom)box.scrollTop=box.scrollHeight;
 }
 const OPTLABEL={model:"모델",thought_level:"추론 수준",mode:"모드"};
-function optName(o){if(!o)return "";const v=o.options.find(x=>String(x.value)===String(o.value));return v?v.name:String(o.value??"")}
+const ULTRA_TIP="켜면 Claude가 큰 작업마다 하위 에이전트 여러 개로 나누어 처리하는 워크플로를 스스로 짭니다. 사용량이 크게 늘 수 있습니다";
+function optTitle(o){return OPTLABEL[o.category]||(/ultracode/i.test(String(o.id)+String(o.name))?"울트라코드":o.name)}   // 에이전트가 영어로만 알려 주는 설정 이름
+function valName(n){return {On:"켬",Off:"끔",on:"켬",off:"끔"}[n]||n}
+function optName(o){if(!o)return "";const v=o.options.find(x=>String(x.value)===String(o.value));return v?valName(v.name):String(o.value??"")}
+function optHead(list){   // 설정 단추의 글: 모델 · 추론 수준 · 켠 다른 설정, 그리고 모드
+  const m=list.find(o=>o.category==="model"),e=list.find(o=>o.category==="thought_level"),md=list.find(o=>o.category==="mode");
+  const extra=list.filter(o=>o!==m&&o!==e&&o!==md&&!/^(off|false|default|none)$/i.test(String(o.value))).map(optTitle);
+  return {head:[m&&optName(m),e&&optName(e)].concat(extra).filter(Boolean).join(" · ")||"설정",mode:md?optName(md):""}}
+function optMenuBox(btn,list,pick,below){   // 모델·추론 수준·울트라코드·모드를 고르는 메뉴. below면 단추 아래로 연다
+  if($("#optMenu")){closeOptMenu();return}
+  const r=btn.getBoundingClientRect(),order={model:0,thought_level:1,model_config:2,mode:3};
+  const m=document.createElement("div");m.className="optmenu";m.id="optMenu";
+  m.innerHTML=[...list].sort((a,b)=>(order[a.category]??9)-(order[b.category]??9)).map(o=>{const seg=o.category!=="model"&&o.options.length<=6,ultra=/ultracode/i.test(String(o.id)+String(o.name));
+    const items=o.options.map(v=>{const on=String(v.value)===String(o.value);
+      return `<div class="oi ${on?"on":""}" data-cfg="${esc(o.id)}" data-val="${esc(v.value)}">${seg?"":`<span class="ck">${on?"✓":""}</span>`}${esc(valName(v.name))}</div>`}).join("");
+    return `<div class="og"><div class="oh"${ultra?` title="${esc(ULTRA_TIP)}"`:""}>${esc(optTitle(o))}${ultra?" ⓘ":""}</div>${seg?`<div class="seg">${items}</div>`:items}</div>`}).join("");
+  document.body.appendChild(m);
+  m.style.right=Math.max(8,innerWidth-r.right)+"px";
+  const h=m.offsetHeight,down=innerHeight-r.bottom-20,up=r.top-70;
+  if(below&&(h<=down||down>=up)){m.style.top=(r.bottom+6)+"px";m.style.maxHeight=Math.max(200,down)+"px"}   // 아래 자리가 모자라고 위가 더 넓으면 위로 연다
+  else{m.style.bottom=(innerHeight-r.top+6)+"px";m.style.maxHeight=Math.max(200,up)+"px"}
+  m.onclick=ev=>ev.stopPropagation();
+  m.querySelectorAll(".oi").forEach(x=>x.onclick=()=>{closeOptMenu();pick(x.dataset.cfg,x.dataset.val)});
+  setTimeout(()=>{document.addEventListener("click",closeOptMenu,{once:true});document.addEventListener("keydown",ev=>{if(ev.key==="Escape")closeOptMenu()},{once:true})},0);
+}
 function renderOpts(c){
   const el=$("#opts");if(!el)return;
   const ev=[...c.events].reverse().find(e=>e.kind==="options"),list=ev?ev.options:[];
@@ -1361,28 +1388,12 @@ function renderOpts(c){
   const st=STATUS[c.status]||["",""],tip=c.status==="suspended"?"꺼짐: 글을 보내면 이전 대화를 이어서 다시 켭니다":c.status==="idle"?"켜짐":st[1];
   const dot=`<span class="dot ${st[0]}" title="${esc(tip)}"></span>`;
   if(!list.length){el.innerHTML=`<span class="optname" title="${esc(tip)}">${dot}${esc((S.agents[c.agent]||{}).name||c.title||"")}</span>`;return}
-  const m=list.find(o=>o.category==="model"),e=list.find(o=>o.category==="thought_level"),md=list.find(o=>o.category==="mode");
-  const extra=list.filter(o=>o!==m&&o!==e&&o!==md&&!/^(off|false|default|none)$/i.test(String(o.value))).map(o=>o.name);
-  const head=[m&&optName(m),e&&optName(e)].concat(extra).filter(Boolean).join(" · ")||"설정";
-  el.innerHTML=`<button class="ghost optbtn" id="optBtn" ${c.status==="starting"?"disabled":""} title="${esc(tip)} · 모델·추론 수준·모드 바꾸기">${dot}${esc(head)}${md?`<span class="om">${esc(optName(md))}</span>`:""} ▾</button>`;
+  const h=optHead(list);
+  el.innerHTML=`<button class="ghost optbtn" id="optBtn" ${c.status==="starting"?"disabled":""} title="${esc(tip)} · 모델·추론 수준·모드 바꾸기">${dot}${esc(h.head)}${h.mode?`<span class="om">${esc(h.mode)}</span>`:""} ▾</button>`;
   el.querySelector("#optBtn").onclick=ev=>{ev.stopPropagation();optMenu(c,list)};
 }
 function closeOptMenu(){const m=$("#optMenu");if(m)m.remove()}
-function optMenu(c,list){
-  if($("#optMenu")){closeOptMenu();return}
-  const btn=$("#optBtn"),r=btn.getBoundingClientRect(),order={model:0,thought_level:1,model_config:2,mode:3};
-  const m=document.createElement("div");m.className="optmenu";m.id="optMenu";
-  m.innerHTML=[...list].sort((a,b)=>(order[a.category]??9)-(order[b.category]??9)).map(o=>{const seg=o.category!=="model"&&o.options.length<=6;
-    const items=o.options.map(v=>{const on=String(v.value)===String(o.value);
-      return `<div class="oi ${on?"on":""}" data-cfg="${esc(o.id)}" data-val="${esc(v.value)}">${seg?"":`<span class="ck">${on?"✓":""}</span>`}${esc(v.name)}</div>`}).join("");
-    return `<div class="og"><div class="oh">${esc(OPTLABEL[o.category]||o.name)}</div>${seg?`<div class="seg">${items}</div>`:items}</div>`}).join("");
-  document.body.appendChild(m);
-  m.style.bottom=(innerHeight-r.top+6)+"px";m.style.right=Math.max(8,innerWidth-r.right)+"px";m.style.maxHeight=Math.max(200,r.top-70)+"px";
-  m.onclick=ev=>ev.stopPropagation();
-  m.querySelectorAll(".oi").forEach(x=>x.onclick=async()=>{closeOptMenu();
-    try{await api("/api/chat/option",{id:c.id,config:x.dataset.cfg,value:x.dataset.val})}catch(e){toast(e.message)}});
-  setTimeout(()=>{document.addEventListener("click",closeOptMenu,{once:true});document.addEventListener("keydown",ev=>{if(ev.key==="Escape")closeOptMenu()},{once:true})},0);
-}
+function optMenu(c,list){optMenuBox($("#optBtn"),list,async(cfg,val)=>{try{await api("/api/chat/option",{id:c.id,config:cfg,value:val})}catch(e){toast(e.message)}})}
 function extOf(path){return (String(path).split(".").pop()||"").toLowerCase()}
 function projRel(p,href){   // 에이전트가 적은 파일 경로를 과제 폴더 기준 경로로 바꾼다
   let h=String(href);try{h=decodeURIComponent(h)}catch(e){}

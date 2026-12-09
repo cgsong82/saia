@@ -28,7 +28,8 @@ fake = str(SRC / "tests" / "fake_agent.py")
 (app / "saia.json").write_text(json.dumps({
     "port": 18818, "work_root": str(work / "projects"), "api_key_file": str(work / "nokey.txt"), "project_venv": False,
     "agents": {"claude": {"cmd": [sys.executable, fake]},
-               "slow": {"name": "느린 에이전트", "cmd": [sys.executable, fake, "--slowinit"]}}}), encoding="utf-8")
+               "slow": {"name": "느린 에이전트", "cmd": [sys.executable, fake, "--slowinit"]},
+               "many": {"name": "설정 많은 에이전트", "external": True, "cmd": [sys.executable, fake, "--config", "--manyopts"]}}}), encoding="utf-8")
 base = "http://127.0.0.1:18818"
 
 
@@ -248,17 +249,43 @@ try:
         cp = pg.evaluate("id=>S.tab[id]", pb["id"])
         settle(cp, 0)
         fl = pg.evaluate("cid=>(S.chats[cid].events.find(e=>e.kind==='user').meta||{}).files", cp)
-        assert fl and (Path(pb["path"]) / fl[0]).read_text(encoding="utf-8") == "가구 수 메모", fl
+        assert fl and (Path(pb["path"]) / fl[0]).read_text(encoding="utf-8") == "가구 수 메모", pg.evaluate("cid=>S.chats[cid].events.map(e=>[e.kind,e.text&&e.text.slice(0,30),e.meta])", cp)
         assert pg.locator("#main .tabs").count() == 1 and "예산 과제" in pg.locator(".pbar .title, .pbar b").first.inner_text()
         print("시작 화면에서 파일을 붙이고 예산 과제를 골라 시작: 과제 대화로 열리고 파일은 과제 폴더에", fl)
+        # 5e) 시작 화면의 설정 단추: 에이전트를 고르면 대화 안에서처럼 모델·추론 수준·울트라코드·모드를 고른다
+        pg.keyboard.press("Control+n")
+        pg.wait_for_selector("#gq", timeout=8000)
+        pg.select_option("#gagent", "many")
+        assert pg.locator(".gnoopt").count() == 1   # 설정 목록을 아직 모르면 기본 설정으로 켠다
+        cm = start("설정 목록 받아 줘", agent="many")
+        pg.keyboard.press("Control+n")
+        pg.wait_for_selector("#gopt", timeout=8000)
+        assert pg.input_value("#gagent") == "many"
+        pg.locator("#gopt").click()
+        heads = pg.locator("#optMenu .oh").all_inner_texts()
+        assert heads == ["모델", "추론 수준", "울트라코드 ⓘ", "모드"], heads
+        pg.screenshot(path=str(OUT / "side_start_opts.png"))
+        for cfg, val in (("ultracode", "off"), ("effort", "high"), ("mode", "plan")):
+            if not pg.locator("#optMenu").count():
+                pg.locator("#gopt").click()
+            pg.locator(f"#optMenu [data-cfg='{cfg}'][data-val='{val}']").click()
+        head = pg.locator("#gopt").inner_text()
+        assert "High" in head and "Plan" in head and "울트라코드" not in head, head
+        cm2 = start("고른 설정으로 시작", agent=None)
+        got = pg.evaluate("cid=>{const ev=[...S.chats[cid].events].reverse().find(e=>e.kind==='options');return Object.fromEntries(ev.options.map(o=>[o.id,o.value]))}", cm2)
+        assert got["effort"] == "high" and got["ultracode"] == "off" and got["mode"] == "plan", got
+        assert "울트라코드" not in pg.locator("#optBtn").inner_text() and "High" in pg.locator("#optBtn").inner_text()
+        print("시작 화면 설정 단추: 모델·추론 수준·울트라코드·모드를 고르면 새 대화가 그 값으로 켜짐", got)
+
         pg.locator("#rlist .rci").first.click()   # 다음 시험을 위해 일반 대화로 돌아간다
         pg.wait_for_selector("#gTitle", timeout=8000)
 
         # 6) 구역 접기
+        nr = pg.locator("#rlist .rci").count()
         pg.locator("aside .ssec[data-sec=recent]").click()
         assert pg.locator("#rlist .rci").count() == 0
         pg.locator("aside .ssec[data-sec=recent]").click()
-        assert pg.locator("#rlist .rci").count() == 1
+        assert pg.locator("#rlist .rci").count() == nr >= 1
         print("최근 대화 구역을 접고 폄")
 
         # 7) 영어 화면: 한/EN을 바꾸어도 보던 대화와 입력 중인 글이 그대로 남는다

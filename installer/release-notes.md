@@ -1,12 +1,15 @@
 ## What's new in {version}
 
+- On the new chat screen, after choosing an agent you can choose its model, reasoning, Ultracode and mode, the same way as inside a chat. The chat starts with these settings.
+- Ultracode, which Claude Code offers as its own setting, now has a Korean name on the Korean screen (울트라코드), with On and Off shown as 켬 and 끔. Hover over the ⓘ to see what it does.
+- Menus for these settings open above or below the button, wherever there is more room.
+
+### Earlier in 0.4
+
 - The new chat screen shows the SAIA logo and a greeting, with a larger input box.
 - A ＋ in the input box attaches files to the first message. Files can also be dropped on the box or pasted.
 - A folder button under the box chooses where the chat starts: no project (a general chat), one of your projects, a new project, or an existing folder. A chat started in a project opens under that project and follows its rules and role settings.
 - The model choice sits at the right under the box.
-
-### Earlier in 0.4
-
 - "Deleted chats" has an ✕ next to "Restore" that deletes a chat permanently, after a confirmation. Files made or attached in the chat stay in the folder.
 - Switching between 한 and EN keeps you in the chat you were in, with the Activity panel and the text you were typing, instead of going back to a new chat.
 - The input box shows a scrollbar only when the text is taller than the box, and the scrollbar is thin and light.
