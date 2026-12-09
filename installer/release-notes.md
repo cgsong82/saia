@@ -1,7 +1,12 @@
 ## What's new in {version}
 
+- The settings of a chat have the same names everywhere: on the new chat screen, in the menu of an open chat, and in the new chat window of a project. On the Korean screen they are 모델 (model), 추론 수준 (reasoning), 울트라코드 (Ultracode) and 모드 (mode). The values keep the names the agent gives them, such as High, On or Auto.
+- The new chat window of a project has an Ultracode column when the chosen agent offers it, so a project chat can start with Ultracode on or off.
+
+### Earlier in 0.5
+
 - On the new chat screen, after choosing an agent you can choose its model, reasoning, Ultracode and mode, the same way as inside a chat. The chat starts with these settings.
-- Ultracode, which Claude Code offers as its own setting, now has a Korean name on the Korean screen (울트라코드), with On and Off shown as 켬 and 끔. Hover over the ⓘ to see what it does.
+- Hover over the ⓘ next to Ultracode to see what it does.
 - Menus for these settings open above or below the button, wherever there is more room.
 
 ### Earlier in 0.4
