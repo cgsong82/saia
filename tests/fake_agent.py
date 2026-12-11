@@ -165,6 +165,24 @@ def evidence_prompt(rid, sid):
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 
 
+def kosis_prompt(rid, sid):
+    """실제 KOSIS MCP 응답(표 구조 조회, 자료 조회)을 받아 답을 쓴다. 안내문, 분류 코드, 나이 구간, 계산한 값이 섞인 답."""
+    data = Path(__file__).resolve().parent / "data"
+    for cid, tool, raw, f in (("kq1", "kosis_table_info", {"orgId": "101", "tblId": "DT_1BPA401", "type": "ITM"}, "kosis_table_info.md"),
+                              ("kq2", "kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA002", "itmId": "T10", "objL1": "1", "objL2": "33+32+31+42+60",
+                                                         "prdSe": "Y", "startPrdDe": "2025", "endPrdDe": "2030"}, "kosis_get_data.md")):
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": cid, "name": f"mcp__kosis__{tool}", "title": f"kosis: {tool}", "kind": "other",
+                     "status": "in_progress", "rawInput": raw})
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": cid, "status": "completed",
+                     "content": [{"type": "content", "content": {"type": "text", "text": (data / f).read_text(encoding="utf-8")}}]})
+    for part in ("> ⚠️ **시범서비스 안내**\n> 본 서비스는 국가통계포털(KOSIS) 기반 시범서비스입니다.\n\n",
+                 "이번 추계는 31개 시나리오로 공표했고, 시나리오는 모두 28개입니다.\n\n",
+                 "| 연도 | 65세 이상 구성비(%) | 노년부양비 | 중위연령(세) |\n| --- | --- | --- | --- |\n| 2025 | 20.3 | 29.3 | 46.7 |\n| 2030 | 25.1 | 38.0 | 49.5 |\n\n",
+                 "65세 이상 인구 비중은 2025년 20.3%에서 2030년 25.1%로 높아집니다. 노년부양비는 2030년에 38.0으로, 생산연령인구 100명이 노인 약 38명을 부양합니다."):
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}})
+    send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+
+
 def memory_prompt(rid, sid, line):
     text, err = mcp_tool("remember", {"text": line})
     update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ("거절: " if err else "기억했습니다. ") + text}})
@@ -248,6 +266,8 @@ def run_prompt(rid, params):
         return log_prompt(rid, sid)
     if text.split("\n")[-1].startswith("근거 시험"):   # 게이트(수요 DB) 결과를 받아 숫자를 쓴다(일치 둘, 찾지 못함 하나)
         return evidence_prompt(rid, sid)
+    if text.split("\n")[-1].startswith("KOSIS 시험"):   # 실제 KOSIS 응답 두 개로 쓴 답
+        return kosis_prompt(rid, sid)
     if text.split("\n")[-1].startswith("숫자만 써"):   # 자료 조회 없이 숫자를 쓴다
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "우리나라 인구는 약 5,168만 명이고 고령인구 비율은 19.2%입니다."}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})

@@ -540,6 +540,7 @@ window.I18N_RX = [
   [String.raw`\s*(.+) ← 호출 (\d+)의 (.+)`, " $1 ← call $2: $3"],
   [String.raw`호출 (\d+)의 (.+)`, "Call $1: $2"],
   [String.raw`호출 (\d+) · (.+) · (.+)`, "Call $1 · $2 · $3"],
+  [String.raw`호출 (\d+) · (.+)`, "Call $1 · $2"],
   [String.raw`조회 (\d{4}-\d\d-\d\d \d\d:\d\d)`, "retrieved $1"],
   [String.raw`표 (\d+)행(.*)`, "Table, $1 rows$2"],
   [String.raw`([\d,]+)자 · ([\d,]+)자가 넘으면 모든 대화에서 읽는 양이 많아집니다\. 필요할 때만 쓰는 지침은 내 도구의 스킬로 넣는 편이 낫습니다`, "$1 characters · above $2 characters, every chat has more to read. Instructions needed only sometimes are better as a skill in My tools"],   // 지침 글자 수

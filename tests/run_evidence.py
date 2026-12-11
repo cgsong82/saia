@@ -10,6 +10,8 @@ import saia  # noqa: E402
 DATA = Path(__file__).resolve().parent / "data"
 SYN = (DATA / "gate_synthpop.json").read_text(encoding="utf-8")
 FIS = (DATA / "gate_fiscalkr.json").read_text(encoding="utf-8")
+KOS_DATA = (DATA / "kosis_get_data.md").read_text(encoding="utf-8")   # 실제 KOSIS MCP 응답(2026-12-11)
+KOS_INFO = (DATA / "kosis_table_info.md").read_text(encoding="utf-8")
 KNOWN = {"saia-synthpop", "saia-fiscalkr", "kosis"}
 
 
@@ -80,5 +82,32 @@ ev = saia.evidence_for(call("x1", "mcp__saia-synthpop__count", "saia-synthpop: c
                        + say("조회에 실패했습니다."), KNOWN)
 assert ev["calls"][0]["status"] == "completed" and ev["calls"][0]["gate"] is False and ev["nums"] == []
 json.dumps(ev, ensure_ascii=False)   # 사건으로 남길 수 있다
-print("근거: 게이트 출처·판·조건·유의사항, 단위와 자릿수를 맞춘 숫자 대조, 연도·번호·조건 숫자 제외, MCP 도구, 대화 도구 제외, 조회 없는 숫자")
+
+# 7. 실제 KOSIS 응답(마크다운): 안내문은 결과 요약에서 빼고, 분류 코드(`31` 등)와 표 구조 호출보다 자료 호출의 값과 먼저 맞춘다
+ans = ("> ⚠️ **시범서비스 안내**\n> 본 서비스는 국가통계포털(KOSIS) 기반 시범서비스입니다.\n\n"
+       "이번 추계는 31개 시나리오로 공표했고, 시나리오는 모두 28개입니다.\n\n"
+       "| 연도 | 65세 이상 구성비(%) | 노년부양비 | 중위연령(세) |\n| --- | --- | --- | --- |\n| 2025 | 20.3 | 29.3 | 46.7 |\n| 2030 | 25.1 | 38.0 | 49.5 |\n\n"
+       "65세 이상 인구 비중은 2025년 20.3%에서 2030년 25.1%로 높아집니다. 노년부양비는 2030년에 38.0으로, 생산연령인구 100명이 노인 약 38명을 부양합니다. "
+       "2026년 노년부양비는 31입니다.")
+ev = saia.evidence_for(call("q1", "mcp__kosis__kosis_table_info", "kosis: kosis_table_info", {"orgId": "101", "tblId": "DT_1BPA401", "type": "ITM"}, KOS_INFO)
+                       + call("q2", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data",
+                              {"orgId": "101", "tblId": "DT_1BPA002", "itmId": "T10", "objL1": "1", "objL2": "33+32+31+42+60", "prdSe": "Y",
+                               "startPrdDe": "2025", "endPrdDe": "2030"}, KOS_DATA)
+                       + say(ans), KNOWN)
+info, data = ev["calls"]
+assert "🚨" not in info["result"] and "🚨" not in data["result"], (info["result"], data["result"])
+assert info["result"].startswith("분류항목 [DT_1BPA401]"), info["result"]
+assert data["result"].startswith("주요 인구지표") and data["result"].endswith("표 30행"), data["result"]
+assert data["source"] == "국가통계포털(KOSIS), 「장래인구추계」" and info["source"] == "kosis", (data["source"], info["source"])
+assert ev["sources"] == ["국가통계포털(KOSIS), 「장래인구추계」"], ev["sources"]   # 출처를 밝힌 호출이 있으면 같은 서버의 이름만 있는 호출은 출처 줄에 따로 넣지 않는다
+k = {m["text"]: m for m in ev["nums"]}
+assert "65" not in k, list(k)                                         # 「65세 이상」은 나이 구간이지 값이 아니다
+for t in ("20.3", "25.1", "29.3", "46.7", "49.5", "38.0"):
+    assert k[t]["ok"] and k[t]["call"] == 1, (t, k[t])                   # 자료 호출(get_data)의 값
+assert k["38.0"]["from"] == "38" and k["38"]["ok"], (k["38.0"], k.get("38"))   # 「약 38명」은 반올림해 쓴 값으로 본다
+assert k["20.3%"]["ok"] and k["20.3%"]["call"] == 1
+assert k["28"]["ok"] and k["28"]["call"] == 0, k["28"]               # 「28건」(시나리오 수)은 표 구조 호출에만 있다
+assert not k["31"]["ok"], k["31"]                                      # 분류 코드 `31`이나 31.3(반올림)과 맞추지 않는다: 정수는 그대로 같아야 한다
+assert not k["100"]["ok"]
+print("근거: 게이트 출처·판·조건·유의사항, 단위와 자릿수를 맞춘 숫자 대조, 연도·번호·조건 숫자 제외, MCP 도구, 대화 도구 제외, 조회 없는 숫자, 실제 KOSIS 응답")
 print("모든 시험 통과")

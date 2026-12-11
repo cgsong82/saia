@@ -70,7 +70,7 @@ try:
         pg.locator("#col .evid .evl").click()
         pg.wait_for_selector("#col .ebox", timeout=5000)
         box = pg.inner_text("#col .ebox")
-        for w in ("count", "65세 이상 여부 = 65세 이상", "표 3행", "g3-0.5", "인구·가구 v3", "일반가구 밖 가구", "숫자 대조", "174만 ← 호출 1의 1,737,745"):
+        for w in ("count", "65세 이상 여부 = 65세 이상", "표 3행", "g3-0.5", "인구·가구 v3", "일반가구 밖 가구", "숫자 대조", "호출 1 · count", "174만 (1,737,745)"):
             assert w in box, (w, box)
         pg.screenshot(path="/tmp/ui_evidence_open.png")
         pg.locator("#col [data-evcopy]").click()
@@ -111,10 +111,29 @@ try:
         pg.locator("#col .evid .evl").first.click()
         pg.wait_for_selector("#col .ebox", timeout=5000)
         box = pg.inner_text("#col .ebox")
-        assert "Call and conditions" in box and "Number check" in box and "View raw record" in box, box
+        assert "Call and conditions" in box and "Number check" in box and "View raw record" in box and "Call 1 · count" in box, box
         pg.screenshot(path="/tmp/ui_evidence_en.png")
-        assert not errors, errors
         print("영어 화면: 근거 줄과 펼친 근거가 영어")
+
+        # 6) 실제 KOSIS 응답: 출처 줄의 이름, 안내문 없는 결과 요약, 찾지 못한 숫자 먼저, 일치는 호출별로
+        pg.evaluate("I18N.set('ko')")
+        pg.wait_for_load_state()
+        pg.wait_for_selector("#col .evid", timeout=10000)
+        ask("KOSIS 시험", 3)
+        pg.wait_for_function("()=>document.querySelectorAll('#col .evid').length===3", timeout=8000)
+        last = pg.locator("#col .evid").last
+        line = last.locator(".evl").inner_text()
+        assert "근거: 국가통계포털(KOSIS), 「장래인구추계」 · 조회" in line and "호출 2건" in line and "자료에서 찾지 못함 2" in line, line
+        last.locator(".evl").click()
+        pg.wait_for_function("()=>document.querySelectorAll('#col .ebox').length>=1&&[...document.querySelectorAll('#col .evid')].pop().querySelector('.ebox')", timeout=5000)
+        box = last.locator(".ebox").inner_text()
+        assert "🚨" not in box and "주요 인구지표" in box and "표 30행" in box and "분류항목 [DT_1BPA401]" in box, box
+        assert box.index("찾지 못함") < box.index("호출 2 · kosis_get_data"), box
+        assert pg.locator("#col .a.md").last.locator(".enum.no").all_inner_texts() == ["31", "100"]
+        last.scroll_into_view_if_needed()
+        pg.screenshot(path="/tmp/ui_evidence_kosis.png")
+        assert not errors, errors
+        print("KOSIS 응답: 출처 이름, 안내문 없는 결과 요약, 찾지 못한 숫자 먼저, 호출별 일치")
         print("모든 시험 통과")
 finally:
     srv.terminate()

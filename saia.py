@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.1"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -3514,6 +3514,10 @@ NUM_STRIP = [re.compile(p, re.M | re.S) for p in (
     r"\d{4}[-./]\d{1,2}[-./]\d{1,2}", r"\d{1,2}:\d{2}(?::\d{2})?",  # 날짜, 시각
     r"https?://\S+")]
 GATE_SKIP_KEYS = {"판", "시점", "적용된_조건", "질의", "딱지", "받은_인자", "인자", "_n", "법령"}
+ID_KEY_RX = re.compile(r"(?i)(?:^|_)(?:id|ids|cd|code|codes|seq|no|key|de|date|prd_de)$|^c\d+$")   # 코드·번호·시점이 든 열쇠(게이트가 아닌 JSON)
+META_TOOL_RX = re.compile(r"(?i)search|list|info|meta|valid|code|catalog|recipe|release|schema|describe|help|find")   # 표 구조·목록·설명을 주는 도구
+APPROX_RX = re.compile(r"(?:약|대략|거의|가량|정도|어림)\s*$")
+AGE_LABEL_RX = re.compile(r"\s*(?:세|살)\s*(?:이상|이하|미만|초과)")
 
 
 def _num_value(m):
@@ -3543,16 +3547,64 @@ def answer_numbers(text, skip_values=()):
             continue
         if plain and n in skip_values:   # 조회 조건에 쓴 숫자(나이, 연도, 가구원 수 등)
             continue
+        if plain and AGE_LABEL_RX.match(t, m.end()):   # 「65세 이상」 같은 나이 구간
+            continue
         key = re.sub(r"\s+", "", m.group(0))
         if key in seen:
             continue
         seen.add(key)
         v, step, is_pct = _num_value(m)
-        out.append({"text": m.group(0).strip(), "key": key, "v": v, "step": step, "pct": is_pct})
+        # 단위도 소수점도 없는 정수는 결과의 값과 그대로 같아야 한다. 「약 99명」처럼 어림을 밝힌 것만 반올림으로 본다
+        exact = plain and not APPROX_RX.search(t[max(0, m.start() - 6):m.start()]) and t[m.end():m.end() + 1] != "여"
+        out.append({"text": m.group(0).strip(), "key": key, "v": v, "step": step, "pct": is_pct, "exact": exact})
     return out
 
 
-def _nums_in(obj, skip=GATE_SKIP_KEYS):
+def _clean_tool_text(body):
+    """게이트가 아닌 도구의 글 결과에서 안내문(인용 블록, 🚨 지시)을 뺀다."""
+    keep = []
+    for ln in str(body or "").splitlines():
+        s = ln.strip()
+        if s.startswith(">") or "🚨" in s:
+            continue
+        keep.append(ln)
+    return "\n".join(keep)
+
+
+def _md_plain(s):
+    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", str(s))
+    return re.sub(r"`[^`]*`|\*\*|__", "", s).strip()
+
+
+def _text_nums(clean):
+    """글 결과의 숫자. 코드 칸(`31`), 주소, 날짜·시각, 목록 번호는 값이 아니므로 뺀다."""
+    t = clean
+    for rx in NUM_STRIP:
+        t = rx.sub(" ", t)
+    return [float(m.group(1).replace(",", "") + ("." + m.group(2) if m.group(2) else "")) for m in NUM_RX.finditer(t)]
+
+
+def _text_summary(clean):
+    """결과를 한 줄로: 첫 제목(없으면 첫 줄)과 마크다운 표의 행 수."""
+    lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+    rows = [ln for ln in lines if ln.startswith("|") and not re.fullmatch(r"\|[\s:|-]+\|?", ln)]
+    head = next((ln for ln in lines if ln.startswith("#")), "") or next(
+        (ln for ln in lines if not set(ln) <= set("-—=_*|: ") and not ln.startswith("|")), "")
+    head = _md_plain(re.sub(r"^#+\s*", "", head))
+    n = max(0, len(rows) - 1)
+    return (head[:130] + (f" · 표 {n}행" if n else "")).strip(" ·")
+
+
+def _text_source(clean):
+    """결과 글에 「출처: …」 줄이 있으면 그 이름(링크·코드 표시를 뺀 앞부분)을 낸다."""
+    m = re.search(r"출처\W{0,4}[:：]\**\s*(.+)", clean)
+    if not m:
+        return ""
+    src = re.split(r"\s+[—–|]\s+", _md_plain(m.group(1)))[0].strip(" ,·")
+    return src[:80]
+
+
+def _nums_in(obj, skip=GATE_SKIP_KEYS, key_rx=None):
     """JSON 값 안의 숫자(문자열로 적힌 '1,737,745'와 '21.82' 포함)를 모두 꺼낸다."""
     out = []
     if isinstance(obj, bool):
@@ -3563,23 +3615,25 @@ def _nums_in(obj, skip=GATE_SKIP_KEYS):
         return [float(m.group(1).replace(",", "") + ("." + m.group(2) if m.group(2) else "")) for m in NUM_RX.finditer(obj)]
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if k not in skip:
-                out += _nums_in(v, skip)
+            if k not in skip and not (key_rx and key_rx.search(str(k))):
+                out += _nums_in(v, skip, key_rx)
     elif isinstance(obj, list):
         for v in obj:
-            out += _nums_in(v, skip)
+            out += _nums_in(v, skip, key_rx)
     return out
 
 
 def _match(num, values):
-    """답의 숫자가 조회 결과의 어떤 값을 적힌 자릿수로 반올림한 것과 같으면 그 값을 낸다(단위 차이는 맞춰 본다)."""
+    """답의 숫자가 조회 결과의 어떤 값을 적힌 자릿수로 반올림한 것과 같으면 ((단위를 바꿨나, 차이), 값)을 낸다. 가장 가까운 값을 고른다."""
     mults = (1.0, 100.0) if num["pct"] else (1.0, 1e3, 1e4, 1e6, 1e8, 1e12)
-    tol = num["step"] / 2 * (1 + 1e-9)
+    tol = 1e-9 * max(1.0, abs(num["v"])) if num.get("exact") else num["step"] / 2 * (1 + 1e-9)
+    best = None
     for t in values:
         for m in mults:
-            if t and abs(t * m - num["v"]) <= tol:
-                return t
-    return None
+            d = abs(t * m - num["v"]) if t else None
+            if d is not None and d <= tol and (best is None or (m != 1.0, d) < best[0]):
+                best = ((m != 1.0, d), t)
+    return best
 
 
 def _fmt_num(t):
@@ -3690,12 +3744,16 @@ def evidence_for(events, known=None):
                 info["time"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(c["t"]))
         else:
             ri = c.get("rawInput") if isinstance(c.get("rawInput"), dict) else {}
-            info = {"gate": False, "source": server, "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(c.get("t") or time.time())),
+            clean = body if data is not None else _clean_tool_text(body)
+            named = "" if data is not None else _text_source(clean)
+            info = {"gate": False, "source": named or server, "named": bool(named),
+                    "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(c.get("t") or time.time())),
                     "version": "", "cond": ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in ri.items())[:200],
-                    "result": " ".join(body.split())[:160], "notes": [], "values": _nums_in(body)}
+                    "result": (" ".join(body.split()) if data is not None else _text_summary(clean))[:160], "notes": [],
+                    "values": _nums_in(data, set(), ID_KEY_RX) if data is not None else _text_nums(clean)}
         if isinstance(c.get("rawInput"), dict):
             skip |= set(_nums_in(c["rawInput"], set()))
-        info.update(id=cid, server=server, tool=tool, status=c.get("status") or "")
+        info.update(id=cid, server=server, tool=tool, status=c.get("status") or "", meta=bool(META_TOOL_RX.search(tool or "")))
         out.append(info)
     answer = "".join(text)
     nums = answer_numbers(answer, skip)
@@ -3703,16 +3761,17 @@ def evidence_for(events, known=None):
         return None
     marks = []
     for n in nums:
+        # 값을 주는 호출을 표 구조·목록·설명을 주는 호출보다 먼저 보고, 그 안에서는 단위를 바꾸지 않고 가장 가까운 값을 고른다
+        cands = [(c["meta"], r[0], i, r[1]) for i, c in enumerate(out) for r in [_match(n, c["values"])] if r]
         hit = None
-        for i, c in enumerate(out):
-            t = _match(n, c["values"])
-            if t is not None:
-                hit = {"call": i, "from": _fmt_num(t)}
-                break
+        if cands:
+            _, _, i, t = min(cands)
+            hit = {"call": i, "from": _fmt_num(t)}
         marks.append({"text": n["text"], "key": n["key"], "ok": bool(hit), **(hit or {})})
     for c in out:
         c.pop("values", None)
-    srcs = list(dict.fromkeys(c["source"] for c in out if c["source"]))
+    named = {c["server"] for c in out if c.get("gate") or c.get("named")}
+    srcs = list(dict.fromkeys(c["source"] for c in out if c["source"] and (c.get("gate") or c.get("named") or c["server"] not in named)))
     times = sorted(c["time"] for c in out if c["time"])
     return {"calls": out, "nums": marks, "sources": srcs, "time": times[-1] if times else "",
             "matched": sum(1 for m in marks if m["ok"]), "unmatched": sum(1 for m in marks if not m["ok"])}

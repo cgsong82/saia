@@ -1,11 +1,17 @@
 ## What's new in {version}
 
+- The source line works better with MCP servers that are not data gates, such as KOSIS. It names the source the result gives (for KOSIS, "국가통계포털(KOSIS), 「장래인구추계」") instead of only the server name, and the result column shows the table title and row count instead of the notice text the server puts at the top.
+- Numbers are matched more strictly. Codes in the result (such as classification code `31`) are not treated as values, calls that return data are checked before calls that describe tables or search, and an age range such as "65세 이상" is not checked. A whole number written without "약" must equal a value in the result; 31 no longer matches 31.3.
+- In the details, numbers not found come first, and matched numbers are grouped by call. When the answer writes a value in another form, the value from the result is shown in brackets, as in 174만 (1,737,745).
+
+### Earlier in 0.6
+
 - Source line under answers. When an agent answers with numbers from a data gate (demand DB, supply DB and others) or from an MCP server you added in My tools (KOSIS, for example), a line under the answer shows the source, when it was retrieved and how many calls were made, with two counts: numbers that match the data and numbers not found in it.
 - In the answer, numbers that match a lookup result are underlined in green; hover to see which call and value they match. Numbers not found are shaded in amber. They are not values in this lookup's results as written; the agent may have calculated them or written them in. Years, dates, list and note numbers, and numbers used in the lookup conditions are not checked.
 - Unit and percent forms are matched: 174만 matches 1,737,745 and 12.5% matches 0.125, within half of the last digit written.
 - Click the line to open the details: each call with its conditions, result, data release and retrieval time, the number check, and the notes the gate attached. "View raw record" shows the full record the gate returned, and "Copy source" copies a line such as "출처: 수요 DB(인구·가구 v3), 2026-12-11 조회" for a report.
 - An answer that has numbers but made no data lookup gets a faint line, "N numbers written without a data lookup", listing them.
-- For an MCP server that is not a gate, the source is the server name, and the release and notes are empty unless the result carries them.
+- For an MCP server that is not a gate, the release and notes are empty unless the result carries them.
 
 ### Earlier in 0.5
 
