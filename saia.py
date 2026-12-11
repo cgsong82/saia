@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.3"
+APP_VERSION = "0.6.4"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -3640,7 +3640,7 @@ def _match(num, values):
     best = None
     for t in values:
         for m in mults:
-            d = abs(t * m - num["v"]) if t else None
+            d = abs(t * m - num["v"]) if (t or m == 1.0) else None   # 0은 단위를 바꾸지 않고만 맞춘다(인구성장률 0.00 등)
             if d is not None and d <= tol and (best is None or (m != 1.0, d) < best[0]):
                 best = ((m != 1.0, d), t)
     return best

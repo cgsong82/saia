@@ -1,27 +1,17 @@
 ## What's new in {version}
 
-- The number check skips more numbers that are not values from the data: age ranges written with a tilde ("0~14세", "15~64세"), the base of a rate ("100명당"), and thresholds ("40%를 넘습니다", "20% 이상"). In a KOSIS test these had been reported as not found, or matched to an unrelated value.
-
-### Earlier in 0.6.2
-
-- In an answer, only numbers not found in the lookup results are marked (amber). Numbers that match are underlined only while the source details are open, or show their match when you hover. A match means the same number appears in the results, not that it was put in the right row or column, so it is no longer shown on every number.
-- A table in an answer gets one line under it instead of marks on every cell, for example "All 6 numbers in this table match the results of call 2", or how many were not found.
-- The line under the answer now reads like a source note in a report: "출처: 국가통계포털(KOSIS), 「장래인구추계」(DT_1BPA002) · retrieved … · 2 calls". The table numbers come from the lookups that returned data; tables only looked up for their structure are left out.
-
-### Earlier in 0.6.1
-
-- The source line works better with MCP servers that are not data gates, such as KOSIS. It names the source the result gives (for KOSIS, "국가통계포털(KOSIS), 「장래인구추계」") instead of only the server name, and the result column shows the table title and row count instead of the notice text the server puts at the top.
-- Numbers are matched more strictly. Codes in the result (such as classification code `31`) are not treated as values, calls that return data are checked before calls that describe tables or search, and an age range such as "65세 이상" is not checked. A whole number written without "약" must equal a value in the result; 31 no longer matches 31.3.
-- In the details, numbers not found come first, and matched numbers are grouped by call. When the answer writes a value in another form, the value from the result is shown in brackets, as in 174만 (1,737,745).
+- A zero in the answer, such as a growth rate of 0.00, now matches a zero in the lookup results. Before, zeros were never matched and showed as not found.
 
 ### Earlier in 0.6
 
-- Source line under answers. When an agent answers with numbers from a data gate (demand DB, supply DB and others) or from an MCP server you added in My tools (KOSIS, for example), a line under the answer shows the source, when it was retrieved and how many calls were made, with two counts: numbers that match the data and numbers not found in it.
-- In the answer, numbers that match a lookup result are underlined in green; hover to see which call and value they match. Numbers not found are shaded in amber. They are not values in this lookup's results as written; the agent may have calculated them or written them in. Years, dates, list and note numbers, and numbers used in the lookup conditions are not checked.
-- Unit and percent forms are matched: 174만 matches 1,737,745 and 12.5% matches 0.125, within half of the last digit written.
-- Click the line to open the details: each call with its conditions, result, data release and retrieval time, the number check, and the notes the gate attached. "View raw record" shows the full record the gate returned, and "Copy source" copies a line such as "출처: 수요 DB(인구·가구 v3), 2026-12-11 조회" for a report.
-- An answer that has numbers but made no data lookup gets a faint line, "N numbers written without a data lookup", listing them.
-- For an MCP server that is not a gate, the release and notes are empty unless the result carries them.
+- Source line under answers. When an agent answers with numbers from a data gate or from an MCP server added in My tools (KOSIS, for example), a line under the answer gives the source in the form of a source note in a report, with the statistical table numbers used, the retrieval time and the number of calls. Two counts follow: numbers found in the lookup results and numbers not found.
+- In the answer, only numbers not found are marked (amber). Matched numbers are underlined only while the details are open, and hovering a number shows which call it matches. A match means the same number appears in the results, not that it sits in the right row or column.
+- A table in an answer gets one summary line under it, such as "All 6 numbers in this table match the results of call 2", or how many were not found.
+- Numbers are matched within half of the last digit written, across units and percentages: a value written in units of ten thousand matches the full value, and a percentage matches a share. A whole number written without a word for "about" must match exactly.
+- Numbers that are not data values are not checked: years, dates, list and note numbers, numbers used in the lookup conditions, codes in the results, age ranges, the base of a rate (such as per 100 people) and thresholds (such as more than 40%).
+- Click the line to open the details: each call with its conditions, result summary, data release and retrieval time; the number check, with numbers not found first and matched numbers grouped by call; and the notes the gate attached. "View raw record" shows what each tool returned, and "Copy source" copies the source line for a report.
+- For an MCP server that is not a gate, the source name comes from the source line in its result, and notices the server puts at the top are left out of the result summary.
+- An answer with numbers but no data lookup gets a faint line that counts them.
 
 ### Earlier in 0.5
 
@@ -38,7 +28,7 @@
 
 - You choose which agents get your instructions (Claude, Codex, the local model). SAIA writes them into each agent's instruction file in the SAIA folder, in a marked section, and leaves anything else in that file as it is.
 - A bookmark button under your message, and under an answer, adds a line to your instructions. Under an answer, select the sentence first. You can edit the line before adding it.
-- The settings of a chat have the same names everywhere: on the new chat screen, in the menu of an open chat, and in the new chat window of a project. On the Korean screen they are 모델 (model), 추론 수준 (reasoning), 울트라코드 (Ultracode) and 모드 (mode). The values keep the names the agent gives them, such as High, On or Auto.
+- The settings of a chat have the same names everywhere: on the new chat screen, in the menu of an open chat, and in the new chat window of a project. The Korean screen uses matching Korean names. The values keep the names the agent gives them, such as High, On or Auto.
 - The new chat window of a project has an Ultracode column when the chosen agent offers it, so a project chat can start with Ultracode on or off.
 - On the new chat screen, after choosing an agent you can choose its model, reasoning, Ultracode and mode, the same way as inside a chat. The chat starts with these settings.
 - Hover over the ⓘ next to Ultracode to see what it does.
@@ -51,9 +41,9 @@
 - A folder button under the box chooses where the chat starts: no project (a general chat), one of your projects, a new project, or an existing folder. A chat started in a project opens under that project and follows its rules and role settings.
 - The model choice sits at the right under the box.
 - "Deleted chats" has an ✕ next to "Restore" that deletes a chat permanently, after a confirmation. Files made or attached in the chat stay in the folder.
-- Switching between 한 and EN keeps you in the chat you were in, with the Activity panel and the text you were typing, instead of going back to a new chat.
+- Switching between Korean and English keeps you in the chat you were in, with the Activity panel and the text you were typing, instead of going back to a new chat.
 - The input box shows a scrollbar only when the text is taller than the box, and the scrollbar is thin and light.
-- The Korean screen now says 대화 for every chat, in projects as well as in Recent chats (it used to say 채팅 in projects). The English screen is unchanged.
+- The Korean screen now uses the same word for chats in projects and in Recent chats. The English screen is unchanged.
 - Each chat under "Recent chats" has an ✕ that deletes it. A deleted chat is kept, and "Deleted chats" under the list brings it back.
 - In a project, the "+N" next to a chat tab shows the chats it delegated as tabs, the same as "+N" in the sidebar. Click it again (−) to hide them.
 - A folder icon next to the chat title opens the chat's folder, instead of showing the full path. Hover over it to see the path.
@@ -67,7 +57,7 @@
 - General chats are simpler: "New chat" (or Ctrl+N) opens a start screen with one input box and a model choice, and the chat begins when you send the first message. A general chat shows one conversation without the tab bar; its title is at the top.
 - "Move to project" at the top of a general chat moves the chat, the files made or attached in it, and the chats it delegated to, into a project of your choice. The chat then continues under that project; if the agent cannot reload its session in the new folder, SAIA passes the earlier conversation along as text.
 - SAIA keeps at most two idle general chats running and closes older ones; clicking one under "Recent chats" reopens it.
-- "New" has "New chat" for a general chat outside any project, and "New project"; general chats use a `Chats` folder (`대화` in Korean) and appear under "Recent chats", while project chats stay under their project.
+- "New" has "New chat" for a general chat outside any project, and "New project"; general chats use a `Chats` folder (with its Korean name on the Korean screen) and appear under "Recent chats", while project chats stay under their project.
 - The sidebar has "New" and "Search" (Ctrl+K) at the top, then "Projects" and "Recent chats", each with an icon. Search finds words in titles, questions and answers and opens the chat.
 - Views in answers are drawn in a research-report style: numbered figures and tables, units, notes and sources, key figures, right-aligned numbers, and a chart with bars and a line on two axes.
 - The buttons under a view are "Copy" (picture, tables and chart values, or code) and "Send to artifacts", which saves the view as HTML in the results folder and opens it on the right, where it can also be saved as a picture (PNG).

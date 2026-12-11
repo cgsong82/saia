@@ -116,6 +116,12 @@ ns = [n["text"] for n in saia.answer_numbers("총부양비는 15~64세 100명당
                                               "고령인구 비율이 20%를 넘어서고, 인구 1,000명당 3.5명입니다. 2075년 총인구는 14,909,308명(28.8%) 적습니다. 15-64세 인구는 46.9%입니다.")]
 assert ns == ["3.5", "14,909,308", "28.8%", "46.9%"], ns
 
+# 7-2. 값이 0인 결과(인구성장률 0.00)도 맞춘다
+ev = saia.evidence_for(call("z1", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"tblId": "DT_1BPA002"},
+                            "## 주요 인구지표 [DT_1BPA002]\n| 시점 | 값 |\n| --- | --- |\n| 2040 | 0 |\n| 2041 | 0.02 |")
+                       + say("인구성장률은 2040년 0.00, 2041년 0.02입니다."), KNOWN)
+assert {m["text"]: m["ok"] for m in ev["nums"]} == {"0.00": True, "0.02": True}, ev["nums"]
+
 # 8. 같은 출처의 자료 표 둘: 출처 하나에 표 번호를 모아 붙인다
 ev = saia.evidence_for(call("w1", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA002"}, KOS_DATA)
                        + call("w2", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA101"}, KOS_DATA)
