@@ -1678,7 +1678,9 @@ async function send(c){
   const ta=$("#view textarea"),t=ta.value.trim(),atts=(c._atts||[]);
   if(atts.some(a=>a.up)){toast("파일을 올리는 중입니다. 잠시 뒤에 보내세요");return}
   if(!t&&!atts.length)return;
-  try{await api("/api/chat/prompt",{id:c.id,text:t,files:atts.map(a=>a.path)});ta.value="";c._draft="";fitTa(ta,200);c._atts=[];renderAtts(c)}catch(e){toast(e.message)}
+  ta.value="";c._draft="";fitTa(ta,200);c._atts=[];renderAtts(c);   // 보내기 전에 비운다. 기다리는 사이 화면이 다시 그려지면(일반 대화의 첫 글 등) 새 입력 칸에 보낸 글이 되살아나지 않게
+  try{await api("/api/chat/prompt",{id:c.id,text:t,files:atts.map(a=>a.path)})}
+  catch(e){toast(e.message);c._draft=t;c._atts=atts;const now=$("#view textarea");if(now&&!now.value){now.value=t;fitTa(now,200)}renderAtts(c)}   // 보내지 못하면 글과 붙인 파일을 되돌린다
 }
 function addFiles(c,files){
   const p=curProject();if(!p||!files.length)return;c._atts=c._atts||[];
@@ -1840,7 +1842,7 @@ function listen(){
     if(e.kind==="user"||e.kind==="status")scheduleSide();
     if(e.kind==="memory")loadRules().then(()=>{const p=curProject();if(p&&S.tab[p.id]===e.chat)schedule()});   // 기억 알림의 단추(되돌리기 등)를 살린다
     if(e.kind==="turn_end"||(e.kind==="status"&&e.status==="closed"))scheduleRecent();
-    if(e.kind==="user"){const p=curProject();if(p&&p.kind==="chats"&&S.tab[p.id]===e.chat)renderMain()}};   // 일반 대화: 첫 글이 오면 머리의 제목과 '과제로 옮기기'를 새로 그린다
+    if(e.kind==="user"&&c.events.filter(x=>x.kind==="user").length===1){const p=curProject();if(p&&p.kind==="chats"&&S.tab[p.id]===e.chat)renderMain()}};   // 일반 대화: 첫 글이 오면 머리의 제목과 '과제로 옮기기'를 새로 그린다
 }
 async function runCheck(){S.check=null;renderChips();try{S.check=await api("/api/check")}catch(e){S.check=null}renderChips();if(curProject()&&S.tab[S.cur]==="home")renderMain()}
 $("#btnModels").onclick=dlgModels;

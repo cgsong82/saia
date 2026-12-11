@@ -1,13 +1,16 @@
 ## What's new in {version}
 
+- A message you send is cleared from the input box right away. In general chats it could reappear in the box after sending, because the screen was redrawn while the message was on its way.
+- Claude inside SAIA no longer keeps its own memory files, which other agents could not use and the screen did not show. When you ask an agent to remember something, it saves it with the memory tool, so it appears in "My instructions and memory" with a notice in the chat. Your personal Claude Code outside SAIA is not affected.
+
+### Earlier in 0.5
+
 - "My rules" from 0.5.2 is now "My instructions and memory" at the bottom left. Instructions are one free text box, like the instructions in Claude's settings; what you wrote in 0.5.2 is kept as it is.
 - "Add md file" attaches files such as a style guide. They go into every chat with your instructions. Above 8,000 characters in total SAIA warns you, because every chat reads them; instructions needed only sometimes are better as a skill in My tools.
 - "Instructions" next to "Activity" at the top of a chat opens your instructions on the right, where you can read and edit them. "Open in default app" opens them in Notepad, VS Code or another app; changes made there are picked up when the next chat opens.
 - Memory: when you tell an agent to keep doing something from now on, it saves one sentence to your memory and the chat shows a notice with Undo and Move to instructions. Memory goes into every new chat, after your instructions. Agents can also update or merge saved items.
 - Memory is limited to 4,000 characters in total and 200 per item. When it is full, the agent is asked to merge or remove items instead of adding more. You can see, add, edit and delete items in the window, and turn memory off (saved items are kept but not used).
 - Instructions and memory stay on your PC and are not part of an installer you share. Worker and review chats do not change your memory.
-
-### Earlier in 0.5
 
 - You choose which agents get your instructions (Claude, Codex, the local model). SAIA writes them into each agent's instruction file in the SAIA folder, in a marked section, and leaves anything else in that file as it is.
 - A bookmark button under your message, and under an answer, adds a line to your instructions. Under an answer, select the sentence first. You can edit the line before adding it.

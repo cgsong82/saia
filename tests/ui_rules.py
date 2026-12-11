@@ -96,6 +96,7 @@ try:
             pg.fill(".composer textarea", text)
             pg.keyboard.press("Enter")
             pg.wait_for_function("n=>{const c=S.chats[S.tab[curProject().id]];return c.events.filter(e=>e.kind==='turn_end').length>=n&&c.status==='idle'}", arg=n, timeout=30000)
+            assert pg.input_value(".composer textarea") == "", "보낸 글이 입력 칸에 남으면 안 된다: " + pg.input_value(".composer textarea")
         ask("기억해: 그림은 Pretendard 글꼴로 만든다.", 2)
         pg.wait_for_selector("#col [data-mtorule]", timeout=8000)
         pg.locator("#col [data-mtorule]").click()

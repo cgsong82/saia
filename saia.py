@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.5.3"
+APP_VERSION = "0.5.4"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -75,7 +75,8 @@ KNOWN_AGENTS = {
               "skills_dir": "runtime/opencode-home/skills", "rules_file": "runtime/opencode-home/AGENTS.md",
               "install": "OpenCode가 설치되어 있지 않습니다. 모델 상태 창에서 '설치'를 누른 뒤 다시 여세요."},
     "claude": {"name": "Claude", "note": "Anthropic", "mark": "C", "cmd": ["claude-agent-acp"], "external": True,
-               "env": {"CLAUDE_CONFIG_DIR": "runtime/claude-home"},   # 이 앱의 Claude 로그인·설정·기록을 개인 Claude Code와 나눈다
+               "env": {"CLAUDE_CONFIG_DIR": "runtime/claude-home",   # 이 앱의 Claude 로그인·설정·기록을 개인 Claude Code와 나눈다
+                       "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},   # Claude Code 자체의 자동 기억은 끈다. 기억은 모든 에이전트가 함께 쓰는 '내 지침과 기억'에만 남긴다
                "skills_dir": "runtime/claude-home/skills", "rules_file": "runtime/claude-home/CLAUDE.md",
                "login": "terminal", "login_file": ".credentials.json",   # 로그인은 새 창에서 Claude 명령으로 한다
                "login_args": ["--cli", "auth", "login", "--claudeai"], "logout_args": ["--cli", "auth", "logout"],
@@ -4106,8 +4107,16 @@ def chat_tools(chat):
     return tools
 
 
+def memory_note(chat):
+    """기억 쓰기가 켜져 있으면, 기억해 달라는 요청을 에이전트 자체의 기억 파일이 아니라 remember 도구로 남기게 한다."""
+    if chat is None or chat.role != "main" or not load_memory()["enabled"]:
+        return ""
+    return (" 사용자가 앞으로도 지켜 달라고 하거나 기억해 달라고 하면 remember 도구로 사용자의 기억에 남긴다. "
+            "에이전트 자체의 기억 파일이나 다른 파일에 따로 적지 않는다. 기억을 고치거나 지워 달라고 하면 update_memory, forget 도구를 쓴다.")
+
+
 def chat_instructions(chat):
-    text = CHAT_INSTRUCTIONS
+    text = CHAT_INSTRUCTIONS + memory_note(chat)
     if chat.project.get("kind") == "chats":
         text += (" 이 대화는 과제 밖의 일반 대화다. 과제 목적 파일 없이 사람의 질문에 바로 답한다. "
                  "이 폴더는 여러 일반 대화가 함께 쓰므로 다른 대화가 만든 파일은 고치지 않고, 작업기록(add_worklog)은 남기지 않는다.")

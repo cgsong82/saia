@@ -107,9 +107,15 @@ assert "update_memory" in msg and "forget" in msg and "[m2]" in msg, msg
 assert len(saia.memory_info()["items"]) == 2
 saia.CFG["memory"] = {"max_chars": 4000, "item_chars": 200}
 
+# 6b. 기억해 달라는 요청은 remember 도구로 남기라고 안내하고(작업자 대화와 기억을 끈 때는 안내하지 않음), SAIA 안의 Claude는 자체 자동 기억을 끈다
+assert "remember 도구" in saia.memory_note(ch) and "자체의 기억 파일" in saia.memory_note(ch)
+assert saia.KNOWN_AGENTS["claude"]["env"].get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"
+assert saia.agent_home("claude") is not None and str(saia.agent_home("claude")).endswith("claude-home"), "전용 폴더는 그대로"
+
 # 7. 작업자 대화는 기억을 바꾸지 못한다
 ch.role = "worker"
 expect_error(saia.tool_memory, ch, "remember", {"text": "작업자가 남기려는 것"}, has="작업자")
+assert saia.memory_note(ch) == ""
 ch.role = "main"
 
 # 8. 기억을 규칙으로 옮기면 기억에서 빠지고 규칙 칸에 들어간다. 사람이 직접 더하고 지울 수도 있다
@@ -122,6 +128,7 @@ expect_error(saia.mem_delete, "m9", has="없습니다")
 
 # 9. 기억 쓰기를 끄면 도구 목록에서 빠지고, 남은 기억도 싣지 않으며(지우지는 않음), 도구를 불러도 거절한다
 saia.mem_settings(False)
+assert saia.memory_note(ch) == ""
 assert "## 내 기억" not in cl.read_text(encoding="utf-8") and len(saia.memory_info()["items"]) == 1
 expect_error(saia.tool_memory, ch, "remember", {"text": "새 기억"}, has="꺼져")
 saia.mem_settings(True)
