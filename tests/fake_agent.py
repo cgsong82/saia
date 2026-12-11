@@ -152,6 +152,12 @@ def role_prompt(rid, sid, last):
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 
 
+def memory_prompt(rid, sid, line):
+    text, err = mcp_tool("remember", {"text": line})
+    update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ("거절: " if err else "기억했습니다. ") + text}})
+    send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+
+
 def log_prompt(rid, sid):
     text, err = mcp_tool("add_worklog", {"did": f"시험 작업 {os.getpid()}", "files": "results/test.md"})
     update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ("거절: " if err else "") + text}})
@@ -227,6 +233,8 @@ def run_prompt(rid, params):
         return role_prompt(rid, sid, text.split("\n")[-1])
     if "기록 남겨" in text.split("\n")[-1] and SERVERS:
         return log_prompt(rid, sid)
+    if text.split("\n")[-1].startswith("기억해: ") and SERVERS:   # 사용자의 기억에 남긴다(remember 도구)
+        return memory_prompt(rid, sid, text.split("\n")[-1][len("기억해: "):].strip())
     if "맡겨" in text.split("\n")[-1] and SERVERS:
         return relay_prompt(rid, sid, text.split("\n")[-1])
     if text.split("\n")[-1] == "화면 안내 받아" and SERVERS:   # 화면 문법 안내 도구를 부른다

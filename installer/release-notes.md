@@ -1,11 +1,16 @@
 ## What's new in {version}
 
-- "My rules" at the bottom left holds your own instructions for every chat and project, such as how to answer and how to write terms. It starts with three headings to write under. A project's own rules win where they differ. Rules apply to chats you open after saving.
-- Choose which agents get your rules (Claude, Codex, the local model). SAIA writes them into each agent's instruction file in the SAIA folder, in a marked section, and leaves anything else in that file as it is. The rules stay on your PC and are not part of an installer you share.
-- A bookmark button under your message, and under an answer, adds a line to My rules. Under an answer, select the sentence first. You can edit the line before adding it.
+- "My rules" from 0.5.2 is now "My instructions and memory" at the bottom left. Instructions are one free text box, like the instructions in Claude's settings; what you wrote in 0.5.2 is kept as it is.
+- "Add md file" attaches files such as a style guide. They go into every chat with your instructions. Above 8,000 characters in total SAIA warns you, because every chat reads them; instructions needed only sometimes are better as a skill in My tools.
+- "Instructions" next to "Activity" at the top of a chat opens your instructions on the right, where you can read and edit them. "Open in default app" opens them in Notepad, VS Code or another app; changes made there are picked up when the next chat opens.
+- Memory: when you tell an agent to keep doing something from now on, it saves one sentence to your memory and the chat shows a notice with Undo and Move to instructions. Memory goes into every new chat, after your instructions. Agents can also update or merge saved items.
+- Memory is limited to 4,000 characters in total and 200 per item. When it is full, the agent is asked to merge or remove items instead of adding more. You can see, add, edit and delete items in the window, and turn memory off (saved items are kept but not used).
+- Instructions and memory stay on your PC and are not part of an installer you share. Worker and review chats do not change your memory.
 
 ### Earlier in 0.5
 
+- You choose which agents get your instructions (Claude, Codex, the local model). SAIA writes them into each agent's instruction file in the SAIA folder, in a marked section, and leaves anything else in that file as it is.
+- A bookmark button under your message, and under an answer, adds a line to your instructions. Under an answer, select the sentence first. You can edit the line before adding it.
 - The settings of a chat have the same names everywhere: on the new chat screen, in the menu of an open chat, and in the new chat window of a project. On the Korean screen they are 모델 (model), 추론 수준 (reasoning), 울트라코드 (Ultracode) and 모드 (mode). The values keep the names the agent gives them, such as High, On or Auto.
 - The new chat window of a project has an Ultracode column when the chosen agent offers it, so a project chat can start with Ultracode on or off.
 - On the new chat screen, after choosing an agent you can choose its model, reasoning, Ultracode and mode, the same way as inside a chat. The chat starts with these settings.

@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.5.2"
+APP_VERSION = "0.5.3"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -102,6 +102,7 @@ DEFAULT_CONFIG = {
     "tool_prefix": "saia",   # 에이전트에게 보이는 도구 이름 앞부분(saia-chat, saia-게이트이름)
     "state_dir": ".saia",    # 과제 폴더 안에 두는 이 앱의 내부 기록 폴더
     "local_model": {"name": "로컬 모델", "note": "", "base_url": "", "model": "", "internal": True},
+    "memory": {"max_chars": 4000, "item_chars": 200},   # 내 기억의 전체 글자 수와 항목 하나의 글자 수 한도
     "api_key_env": "SAIA_API_KEY",   # 로컬 모델 서버와 게이트에 보내는 키의 환경 변수 이름
     "api_key_file": "",              # 키를 담은 파일(비우면 runtime\api_key.txt)
     "gate_url": "",
@@ -515,20 +516,29 @@ def tools_state():
             "mcp_agents": [{"id": aid, "name": spec["name"], "mark": spec.get("mark", "?")} for aid, spec in CFG["agents"].items()]}
 
 
-# ------------------------------------------------------------------------------------------ 내 규칙(모든 대화에 적용하는 개인 지시)
+# ------------------------------------------------------------------------------------------ 지침과 기억(모든 대화에 적용하는 개인 지시)
 # 원본은 runtime 폴더에 두어 배포 묶음에 들어가지 않게 한다. 저장하면 고른 에이전트의 사용자 지시 파일
 # (그 에이전트가 모든 작업에서 읽는 파일: Claude는 CLAUDE.md, Codex와 OpenCode는 AGENTS.md)의 표시한 구간에 옮겨 적는다.
+# 지침(글과 붙인 md 파일)은 사람이 쓰고, 기억은 에이전트가 대화 중에 도구(remember 등)로 남긴다. 모두 같은 구간에 실린다.
 RULES_FILE = ROOT / "runtime" / "my-rules.md"
+RULES_DIR = ROOT / "runtime" / "instructions"   # 지침에 붙인 md 파일
 RULES_STATE = ROOT / "runtime" / "my-rules.json"   # 적용할 에이전트와 머리말 언어
+MEMORY_FILE = ROOT / "runtime" / "my-memory.json"   # 기억 쓰기 여부와 항목
 RULES_WARN = 8000   # 이 글자 수를 넘으면 화면에서 경고만 한다(내가 쓰는 것이라 막지 않는다)
 RULES_BEGIN, RULES_END = "<!-- saia-my-rules:begin -->", "<!-- saia-my-rules:end -->"
 RULES_LOCK = threading.Lock()
-RULES_HEADINGS = {"ko": ["내 소개", "답하는 방식", "용어와 표기"], "en": ["About me", "How to answer", "Terms and spelling"]}
+RULES_EXT = (".md", ".txt")
 RULES_HEAD = {
-    "ko": ("# 내 규칙\n아래는 사용자가 {app}에 적어 둔 개인 지시이며 모든 대화에 적용한다. "
+    "ko": ("# 내 지침\n아래는 사용자가 {app}에 적어 둔 개인 지시이며 모든 대화에 적용한다. "
            "과제 폴더의 규칙 파일과 다르면 과제 규칙을 따른다. 이 구간은 {app}가 고치므로 직접 고치지 않는다."),
-    "en": ("# My rules\nThese are the user's personal instructions, saved in {app}, and they apply to every conversation. "
+    "en": ("# My instructions\nThese are the user's personal instructions, saved in {app}, and they apply to every conversation. "
            "Where they differ from the project folder's rule file, follow the project rules. {app} maintains this section; do not edit it."),
+}
+MEMORY_HEAD = {
+    "ko": ("## 내 기억\n에이전트가 대화에서 남긴 사용자의 선호와 교정이다. 지침처럼 따르되 지침과 다르면 지침을 따른다. "
+           "고치거나 지울 때는 {tool}의 update_memory, forget 도구를 쓴다."),
+    "en": ("## My memory\nPreferences and corrections that agents saved from the user's conversations. Follow them like the instructions above; "
+           "where they differ from the instructions, follow the instructions. Use the {tool} tools update_memory and forget to change or remove them."),
 }
 
 
@@ -555,12 +565,55 @@ def _rules_state():
             "lang": st.get("lang") if st.get("lang") in RULES_HEAD else "ko"}
 
 
-def rules_template(lang="ko"):
-    return "".join(f"## {h}\n\n" for h in RULES_HEADINGS["en" if lang == "en" else "ko"])
+def rule_files():
+    """지침에 붙인 md 파일(이름 순)."""
+    if not RULES_DIR.is_dir():
+        return []
+    return sorted((f for f in RULES_DIR.iterdir() if f.is_file() and f.suffix.lower() in RULES_EXT), key=lambda f: f.name.lower())
+
+
+def _read(f):
+    try:
+        return f.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return f.read_text(encoding="cp949", errors="replace")
+    except OSError:
+        return ""
+
+
+def add_rule_file(file_name="", data="", path=""):
+    """md 파일을 지침에 붙인다. 화면에서 고른 파일(data: base64)이나 이 PC의 경로를 받는다."""
+    if path:
+        src = Path(os.path.expanduser(str(path).strip().strip('"')))
+        if not src.is_file():
+            raise ValueError(f"파일이 없습니다: {path}")
+        name, raw = src.name, src.read_bytes()
+    else:
+        name = Path(str(file_name or "")).name
+        raw = base64.b64decode(str(data or "").split(",", 1)[-1] or b"")
+    if not name or Path(name).suffix.lower() not in RULES_EXT:
+        raise ValueError("지침 파일은 .md나 .txt만 붙일 수 있습니다")
+    if len(raw) > 200_000:
+        raise ValueError("지침 파일이 너무 큽니다(200KB까지). 필요할 때만 쓰는 지침이면 내 도구의 스킬로 넣는 편이 낫습니다")
+    RULES_DIR.mkdir(parents=True, exist_ok=True)
+    (RULES_DIR / name).write_bytes(raw)
+    with RULES_LOCK:
+        sync_rules()
+    return rules_info()
+
+
+def remove_rule_file(name):
+    f = RULES_DIR / Path(str(name or "")).name
+    if not f.is_file():
+        raise ValueError(f"그런 지침 파일이 없습니다: {name}")
+    f.unlink()
+    with RULES_LOCK:
+        sync_rules()
+    return rules_info()
 
 
 def _rules_body(text):
-    """제목만 있고 내용이 없으면 빈 규칙으로 본다(시작 틀을 그대로 저장한 경우)."""
+    """제목만 있고 내용이 없으면 빈 규칙으로 본다."""
     lines = [x for x in str(text or "").splitlines() if x.strip()]
     return "\n".join(lines) if any(not x.lstrip().startswith("#") for x in lines) else ""
 
@@ -593,14 +646,22 @@ def _write_rules_to(path, body, lang):
     path.write_text(new, encoding="utf-8")
 
 
+def _memory_text(lang):
+    mem = load_memory()
+    if not mem["enabled"] or not mem["items"]:
+        return ""
+    return MEMORY_HEAD[lang].format(tool=CHAT_TOOL) + "\n" + "\n".join(f"- [{x['id']}] {x['text']}" for x in mem["items"])
+
+
 def sync_rules():
-    """내 규칙 원본과 적용할 에이전트에 맞춰 각 에이전트의 지시 파일을 고친다. 켤 때와 저장할 때 부른다."""
+    """내 규칙·기억과 적용할 에이전트에 맞춰 각 에이전트의 지시 파일을 고친다. 켤 때와 바꿀 때마다 부른다."""
     try:
         text = RULES_FILE.read_text(encoding="utf-8")
     except OSError:
         text = ""
     st = _rules_state()
-    body = _rules_body(text)
+    files = [f"## {'Instruction file' if st['lang'] == 'en' else '지침 파일'}: {f.name}\n{_read(f).strip()}" for f in rule_files() if _read(f).strip()]
+    body = "\n\n".join(x for x in [_rules_body(text)] + files + [_memory_text(st["lang"])] if x)
     for aid in rules_agents():
         try:
             _write_rules_to(rules_path(aid), body if aid in st["agents"] else "", st["lang"])
@@ -608,42 +669,187 @@ def sync_rules():
             log(f"내 규칙을 {aid} 지시 파일에 적지 못했습니다: {e}")
 
 
+def _rules_chars(text):
+    return len("\n".join(x for x in str(text or "").splitlines() if x.strip() and not x.lstrip().startswith("#")))
+
+
 def rules_info(lang="ko"):
     st = _rules_state()
     exists = RULES_FILE.exists()
-    text = RULES_FILE.read_text(encoding="utf-8") if exists else rules_template(lang)
+    text = _read(RULES_FILE) if exists else ""
+    files = [{"name": f.name, "chars": _rules_chars(_read(f)), "path": str(f)} for f in rule_files()]
     agents = [{"id": aid, "name": CFG["agents"][aid]["name"], "mark": CFG["agents"][aid].get("mark", "?"),
                "on": aid in st["agents"], "file": str(rules_path(aid))} for aid in rules_agents()]
-    chars = len("\n".join(x for x in text.splitlines() if x.strip() and not x.lstrip().startswith("#")))   # 화면의 글자 수와 같게 제목은 세지 않는다
-    return {"text": text, "saved": exists, "chars": chars, "warn": RULES_WARN, "agents": agents}
+    return {"text": text, "saved": exists, "chars": _rules_chars(text) + sum(f["chars"] for f in files), "warn": RULES_WARN,
+            "files": files, "path": str(RULES_FILE), "agents": agents, "memory": memory_info()}
 
 
-def save_rules(text, agents=None, lang="ko"):
+def save_rules(text="", agents=None, lang="ko"):
+    lang = "en" if lang == "en" else "ko"
     text = str(text or "").replace("\r\n", "\n")
     with RULES_LOCK:
         RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        RULES_FILE.write_text(text.rstrip() + "\n" if text.strip() else "", encoding="utf-8")
+        RULES_FILE.write_text(text.rstrip() + "\n" if _rules_body(text) else "", encoding="utf-8")
         st = _rules_state()
         if isinstance(agents, list):
             st["agents"] = [a for a in agents if a in rules_agents()]
-        st["lang"] = "en" if lang == "en" else "ko"
+        st["lang"] = lang
         RULES_STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
         sync_rules()
     return rules_info(lang)
 
 
 def add_rule(line, lang="ko"):
-    """대화에서 고른 문장을 내 규칙 끝에 한 줄로 더한다."""
+    """대화에서 고른 문장이나 기억 한 항목을 지침 끝에 한 줄로 더한다."""
     line = " ".join(str(line or "").split())
     if not line:
         raise ValueError("더할 문장이 비어 있습니다")
     with RULES_LOCK:
-        try:
-            text = RULES_FILE.read_text(encoding="utf-8")
-        except OSError:
-            text = rules_template(lang)
-    text = (text.rstrip() + "\n" if text.strip() else "") + f"- {line}\n"
-    return save_rules(text, None, lang)
+        text = _read(RULES_FILE) if RULES_FILE.exists() else ""
+    return save_rules((text.rstrip() + "\n" if text.strip() else "") + f"- {line}\n", None, lang)
+
+
+# 내 기억: 에이전트가 대화 중에 남기는 선호와 교정. 한도를 넘으면 더하지 않고 합치거나 지우라고 돌려보낸다.
+def memory_limits():
+    m = CFG.get("memory") or {}
+    return int(m.get("max_chars") or 4000), int(m.get("item_chars") or 200)
+
+
+def load_memory():
+    try:
+        st = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {}
+    items = [x for x in (st.get("items") or []) if isinstance(x, dict) and x.get("id") and x.get("text")]
+    return {"enabled": st.get("enabled", True) is not False, "items": items, "next": int(st.get("next") or len(items) + 1)}
+
+
+def _save_memory(st):
+    MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    MEMORY_FILE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+    sync_rules()
+
+
+def memory_info():
+    st = load_memory()
+    mx, it = memory_limits()
+    return {"enabled": st["enabled"], "items": st["items"], "chars": sum(len(x["text"]) for x in st["items"]), "max": mx, "item_max": it}
+
+
+def _mem_text(text):
+    t = " ".join(str(text or "").split())
+    if not t:
+        raise ValueError("기억할 문장이 비어 있습니다")
+    _, it = memory_limits()
+    if len(t) > it:
+        raise ValueError(f"한 항목은 {it}자까지입니다(지금 {len(t)}자). 한 문장으로 줄여 주세요")
+    return t
+
+
+def _mem_full_msg(st, need):
+    mx, _ = memory_limits()
+    used = sum(len(x["text"]) for x in st["items"])
+    lst = " ".join(f"[{x['id']}] {x['text']}" for x in st["items"])
+    return (f"기억이 가득 찼습니다(지금 {used:,}/{mx:,}자, 더하려는 항목 {need}자). 비슷한 항목을 update_memory로 합치거나 "
+            f"덜 중요한 항목을 forget으로 지운 뒤 다시 저장하세요. 지금 항목: {lst}")
+
+
+def mem_add(text, chat=None):
+    t = _mem_text(text)
+    mx, _ = memory_limits()
+    with RULES_LOCK:
+        st = load_memory()
+        if not st["enabled"]:
+            raise ValueError("기억 쓰기가 꺼져 있습니다. 사용자가 '지침과 기억' 창에서 켤 수 있습니다")
+        if any(x["text"] == t for x in st["items"]):
+            raise ValueError("같은 내용이 이미 기억에 있습니다")
+        if sum(len(x["text"]) for x in st["items"]) + len(t) > mx:
+            raise ValueError(_mem_full_msg(st, len(t)))
+        item = {"id": f"m{st['next']}", "text": t, "time": time.time(),
+                "agent": CFG["agents"][chat.agent_id]["name"] if chat is not None and chat.agent_id in CFG["agents"] else "",
+                "chat": getattr(chat, "id", "") if chat is not None else "", "title": _chat_subject(chat)}
+        st["items"].append(item)
+        st["next"] += 1
+        _save_memory(st)
+    return item
+
+
+def _chat_subject(chat):
+    """기억을 남긴 대화를 알아보게 첫 질문의 앞부분을 적는다."""
+    first = next((e.get("text") for e in (getattr(chat, "events", None) or []) if e.get("kind") == "user"), "") if chat is not None else ""
+    t = " ".join(str(first or "").split())
+    return t[:30] + ("…" if len(t) > 30 else "")
+
+
+def mem_edit(mid, text):
+    t = _mem_text(text)
+    mx, _ = memory_limits()
+    with RULES_LOCK:
+        st = load_memory()
+        x = next((x for x in st["items"] if x["id"] == str(mid).strip()), None)
+        if not x:
+            raise ValueError(f"그런 기억이 없습니다: {mid}")
+        if sum(len(y["text"]) for y in st["items"] if y is not x) + len(t) > mx:
+            raise ValueError(_mem_full_msg(st, len(t)))
+        x["text"], x["time"] = t, time.time()
+        _save_memory(st)
+    return x
+
+
+def mem_delete(mid):
+    with RULES_LOCK:
+        st = load_memory()
+        x = next((x for x in st["items"] if x["id"] == str(mid).strip()), None)
+        if not x:
+            raise ValueError(f"그런 기억이 없습니다: {mid}")
+        st["items"].remove(x)
+        _save_memory(st)
+    return x
+
+
+def mem_settings(enabled):
+    with RULES_LOCK:
+        st = load_memory()
+        st["enabled"] = bool(enabled)
+        _save_memory(st)
+    return memory_info()
+
+
+def mem_to_rule(mid, lang="ko"):
+    x = mem_delete(mid)
+    return add_rule(x["text"], lang)
+
+
+MEMORY_TOOLS = [
+    {"name": "remember", "description": (
+        "사용자가 앞으로도 지켜 달라고 한 선호나, 답을 고쳐 달라고 한 교정 가운데 다른 대화에서도 쓸 것을 사용자의 기억에 한 문장으로 남긴다. "
+        "남긴 기억은 사용자의 모든 새 대화에 실리고, 사용자 화면에 저장 알림이 뜬다. 이번 일에만 쓸 지시, 과제 내용, 자료의 값, "
+        "건강·재정 같은 민감한 개인 정보는 남기지 않는다. 이미 비슷한 기억이 있으면 update_memory로 고친다. 한 항목은 200자 안으로 쓴다."),
+     "inputSchema": {"type": "object", "properties": {
+         "text": {"type": "string", "description": "남길 한 문장. 예: 표 제목에는 <표 1>처럼 번호를 붙인다."}}, "required": ["text"]}},
+    {"name": "update_memory", "description": "사용자의 기억 한 항목을 고친다. 비슷한 항목을 합칠 때도 쓴다. id는 지시 파일의 '내 기억'에 [m3]처럼 적혀 있다.",
+     "inputSchema": {"type": "object", "properties": {
+         "id": {"type": "string", "description": "고칠 항목(예: m3)"}, "text": {"type": "string", "description": "새 문장"}}, "required": ["id", "text"]}},
+    {"name": "forget", "description": "사용자의 기억 한 항목을 지운다. 사용자가 지워 달라고 했거나, 더 이상 맞지 않거나, 다른 항목과 합친 뒤에 쓴다.",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "string", "description": "지울 항목(예: m3)"}}, "required": ["id"]}},
+]
+
+
+def tool_memory(chat, name, args):
+    if chat is not None and chat.role != "main":
+        raise ValueError("작업자 대화에서는 사용자의 기억을 바꾸지 않습니다")
+    if name == "remember":
+        x = mem_add(args.get("text"), chat)
+        act, msg = "add", f"기억에 남겼습니다: [{x['id']}] {x['text']}"
+    elif name == "update_memory":
+        x = mem_edit(args.get("id", ""), args.get("text"))
+        act, msg = "edit", f"기억을 고쳤습니다: [{x['id']}] {x['text']}"
+    else:
+        x = mem_delete(args.get("id", ""))
+        act, msg = "delete", f"기억에서 지웠습니다: [{x['id']}] {x['text']}"
+    if chat is not None:
+        chat.emit("memory", act=act, id=x["id"], text=x["text"])
+    return msg + " (새로 여는 대화부터 실립니다)"
 
 
 # ------------------------------------------------------------------------------------------ 내 도구: MCP 서버
@@ -2339,6 +2545,8 @@ class Chat:
         return text
 
     def start(self, resume=False):
+        with RULES_LOCK:
+            sync_rules()   # 기본 프로그램으로 고친 지침도 이 대화부터 실리게 한다
         cmd = agent_command(self.agent_id)
         if not cmd:
             raise AcpError(f"{self.title} 실행 파일을 찾지 못했습니다 ({CFG['agents'][self.agent_id]['cmd'][0]})")
@@ -3878,6 +4086,8 @@ def agent_label(agent_id):
 def chat_tools(chat):
     """대화마다 줄 도구 목록. 메인에게는 과제 역할에 맞춘 ask_role을 더한다."""
     tools = list(CHAT_TOOLS)
+    if chat.role == "main" and load_memory()["enabled"]:
+        tools += MEMORY_TOOLS
     if chat.role == "main":
         r = chat.team_roles()
         tools.insert(2, {"name": "ask_role", "description": (
@@ -4169,6 +4379,8 @@ def mcp_handle(chat, m):
                 text = tool_ask_role(chat, args)
             elif name == "add_worklog":
                 text = tool_add_worklog(chat, args)
+            elif name in ("remember", "update_memory", "forget"):
+                text = tool_memory(chat, name, args)
             elif name == "chat_view_guide":
                 text = view_guide()
                 if chat is not None:
@@ -4247,7 +4459,11 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == "/api/tools":
                 self._json(tools_state())
             elif u.path == "/api/rules":
-                self._json(rules_info((q.get("lang") or ["ko"])[0]))
+                with RULES_LOCK:
+                    sync_rules()   # 밖에서(기본 프로그램으로) 고친 지침도 반영한다
+                info = rules_info((q.get("lang") or ["ko"])[0])
+                info["file_texts"] = {f.name: _read(f) for f in rule_files()}
+                self._json(info)
             elif u.path == "/api/local":
                 self._json(local_settings())
             elif u.path == "/brand-icon":   # 설정 묶음의 앱 아이콘(없으면 기본 아이콘)
@@ -4420,6 +4636,32 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(save_rules(b.get("text", ""), b.get("agents"), b.get("lang", "ko")))
             elif u.path == "/api/rules/add":
                 self._json(add_rule(b.get("text", ""), b.get("lang", "ko")))
+            elif u.path == "/api/rules/file/add":
+                self._json(add_rule_file(b.get("file_name", ""), b.get("data", ""), b.get("path", "")))
+            elif u.path == "/api/rules/file/remove":
+                self._json(remove_rule_file(b.get("name", "")))
+            elif u.path == "/api/rules/open":   # 지침(또는 붙인 파일)을 이 PC의 기본 프로그램으로 연다. 고친 내용은 새 대화를 열 때 반영한다
+                f = (RULES_DIR / Path(str(b["name"])).name) if b.get("name") else RULES_FILE
+                if not f.exists():
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_text("", encoding="utf-8")
+                if IS_WIN:
+                    os.startfile(str(f))  # noqa: S606
+                self._json({"ok": True, "opened": str(f)})
+            elif u.path == "/api/memory/settings":
+                mem_settings(b.get("enabled", True))
+                self._json(rules_info(b.get("lang", "ko")))
+            elif u.path == "/api/memory/add":
+                mem_add(b.get("text", ""))
+                self._json(rules_info(b.get("lang", "ko")))
+            elif u.path == "/api/memory/edit":
+                mem_edit(b.get("id", ""), b.get("text", ""))
+                self._json(rules_info(b.get("lang", "ko")))
+            elif u.path == "/api/memory/delete":
+                mem_delete(b.get("id", ""))
+                self._json(rules_info(b.get("lang", "ko")))
+            elif u.path == "/api/memory/to_rule":
+                self._json(mem_to_rule(b.get("id", ""), b.get("lang", "ko")))
             elif u.path == "/api/tools/remove":
                 remove_tool(b.get("name", ""))
                 self._json({"ok": True})

@@ -84,7 +84,7 @@ body.resizing{cursor:col-resize;user-select:none}
 .grade.secret{border-color:var(--wait);color:var(--wait)}
 .side-foot{padding:8px 10px;border-top:1px solid var(--line)}
 .mstat{width:100%;display:flex;align-items:center;gap:8px;text-align:left}
-.mstat .sum{margin-left:auto;font-size:11.5px;color:var(--muted)}
+.mstat .sum{margin-left:auto;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-left:6px}.mstat{white-space:nowrap}
 .mstat .tico{width:7px;display:inline-flex;justify-content:center;font-size:11px;color:var(--muted)}
 .mstat .sum.new{color:var(--accent);font-weight:600}
 .upd .row{display:flex;gap:8px;font-size:13px;margin:4px 0}.upd .row b{min-width:84px;font-weight:600}
@@ -108,8 +108,23 @@ body.resizing{cursor:col-resize;user-select:none}
 .trow .tbtns{display:flex;flex-direction:column;gap:4px}
 .chips2{display:flex;flex-wrap:wrap;gap:6px}.chips2 span{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:1px 9px;color:var(--muted)}
 .dlg.wide{width:560px}
-#rtext{font:12.5px/1.6 var(--mono,ui-monospace,Consolas,monospace);min-height:220px}
-.rcount{font-size:11.5px;color:var(--muted);text-align:right;margin-top:3px}.rcount.over{color:var(--wait)}
+#rdlg .dlg{width:640px}
+#rtext,#rpane{font:12.5px/1.6 var(--mono,ui-monospace,Consolas,monospace);min-height:150px}
+.rcount{font-size:11.5px;color:var(--muted);text-align:right}.rcount.over{color:var(--wait)}
+.rsh{display:flex;align-items:center;justify-content:space-between;margin-top:10px}.rsh b{font-size:13px}
+.rsw{display:inline-flex!important;align-items:center;gap:6px;margin:0!important;font-size:12px!important;color:var(--text)!important;cursor:pointer}.rsw input{width:auto!important;margin:0!important;flex:none}.rsw{white-space:nowrap}
+.rrow{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}.rrow .sp{flex:1}
+.rfi{display:flex;align-items:center;gap:8px;padding:5px 2px;border-bottom:1px solid var(--line);font-size:12.5px}.rfi .fb{font-size:10px;padding:1px 4px;border:1px solid var(--line);border-radius:4px;color:var(--muted)}.rfi .sp{flex:1}
+.rsep{border-top:1px solid var(--line);margin:16px 0 4px}
+.mbar{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11.5px;color:var(--muted)}.mtrack{flex:1;height:5px;border-radius:3px;background:var(--line)}.mfill{height:5px;border-radius:3px;background:var(--accent);width:0}
+#mlist{max-height:220px;overflow:auto;margin-top:4px}
+.mi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 2px;border-bottom:1px solid var(--line)}.mi .mtx{font-size:12.5px}.mi .mm{font-size:11px;color:var(--muted)}
+.mi .ma{display:flex;gap:4px;align-items:center}.mi .medin{width:100%}
+.madd{display:flex;gap:8px;margin-top:8px}.madd input{flex:1}
+button.sm{font-size:11.5px;padding:2px 8px;height:auto}
+.memn{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:12.5px}
+.memn .mic svg{width:15px;height:15px;stroke:var(--accent)}.memn .mtx{flex:1;min-width:180px}
+.rview{padding:4px 2px}.redit{display:flex;flex-direction:column;height:100%}.redit textarea{flex:1;min-height:320px;width:100%}
 .mrows{display:flex;flex-direction:column;gap:2px;margin-top:4px}
 .mrow{display:grid;grid-template-columns:18px 104px 1fr auto;gap:8px;align-items:center;padding:7px 4px;border-top:1px solid var(--line);font-size:12.5px}
 .mrow:first-child{border-top:none}
@@ -386,7 +401,7 @@ html[lang=en] .dlg .hint{word-break:normal;overflow-wrap:anywhere}
     <div class="rcl" id="rlist"></div>
   </div>
   <div class="side-foot"><button class="ghost mstat" id="btnTools" title="공용 도구와 내가 설치한 도구(스킬) 보기·설치"><span class="tico">⚒</span>내 도구<span class="sum" id="toolSum"></span></button>
-    <button class="ghost mstat" id="btnRules" title="모든 대화에 적용할 내 지시(문체, 표기 등) 보기·고치기"><span class="tico">✎</span>내 규칙<span class="sum" id="ruleSum"></span></button>
+    <button class="ghost mstat" id="btnRules" title="모든 대화에 적용할 내 지침과, 에이전트가 대화에서 남긴 기억 보기·고치기"><span class="tico">✎</span>내 지침과 기억<span class="sum" id="ruleSum"></span></button>
     <button class="ghost mstat" id="btnModels" title="모델 연결과 로그인 상태 보기"></button>
     <button class="ghost mstat" id="btnVer" title="버전과 새 버전 확인"><span class="tico">ⓘ</span>버전<span class="sum" id="verSum"></span></button></div>
 </aside>
@@ -627,6 +642,7 @@ function chatModel(c){
     else if(e.kind==="conflict") push({k:"sys",warn:true,t:`같은 파일을 ${e.other} 대화도 고쳤습니다${e.by?` (이 대화가 맡긴 ${e.by} 대화와 겹침)`:""}: ${e.path}. 서로 덮어쓰지 않았는지 확인하세요`,go:e.other_id});
     else if(e.kind==="opened"&&e.parent){const m=S.chats[e.parent];push({k:"sys",t:`${m?m.title:"메인"} 대화가 연 ${S.roleNames[e.role]||"작업자"} 대화입니다. 메인이 맡긴 일만 처리합니다`,go:e.parent})}
     else if(e.kind==="relay_reply") push({k:"sys",t:`답을 ${e.to} 대화에 보냈습니다`});
+    else if(e.kind==="memory") push({k:"mem",act:e.act,id:e.id,t:e.text});
     else if(e.kind==="ref_block") push({k:"sys",warn:true,t:`참고 폴더의 파일을 고치려는 요청을 거절했습니다: ${e.path}`});
     else if(e.kind==="ref_touch") push({k:"sys",warn:true,t:`${e.by} 대화가 참고 폴더의 파일을 고쳤습니다: ${e.path}. 원본이 바뀌지 않았는지 확인하세요`});
     else if(e.kind==="update"){
@@ -792,37 +808,99 @@ function dlgTools(){
   const d=dialog(`<h4>내 도구</h4><div id="tbody"></div><div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
   d.id="tdlg";d.querySelector(".dlg").classList.add("wide");fillTools(d);loadTools();
 }
-/* ---------- 내 규칙(모든 대화에 적용하는 개인 지시) ---------- */
+/* ---------- 지침과 기억(모든 대화에 적용하는 개인 지시와, 에이전트가 대화에서 남긴 기억) ---------- */
 async function loadRules(){try{S.rules=await api("/api/rules?lang="+(I18N.lang||"ko"))}catch(e){S.rules=null}renderRuleSum()}
-function renderRuleSum(){const el=$("#ruleSum");if(!el)return;const r=S.rules;el.textContent=r?(r.saved&&r.chars?r.chars.toLocaleString()+"자":"비어 있음"):""}
-function ruleCount(n,warn){return n>warn?`${n.toLocaleString()}자 · ${warn.toLocaleString()}자가 넘으면 모든 대화에서 읽는 양이 많아집니다`:`${n.toLocaleString()}자`}
+function renderRuleSum(){const el=$("#ruleSum");if(!el)return;const r=S.rules;if(!r){el.textContent="";return}
+  const n=r.memory&&r.memory.enabled?r.memory.items.length:0,has=r.chars>0;
+  el.textContent=has&&n?`지침 · 기억 ${n}`:has?"지침 있음":n?`기억 ${n}`:"비어 있음"}
+function ruleCount(n,warn){return n>warn?`${n.toLocaleString()}자 · ${warn.toLocaleString()}자가 넘으면 모든 대화에서 읽는 양이 많아집니다. 필요할 때만 쓰는 지침은 내 도구의 스킬로 넣는 편이 낫습니다`:`${n.toLocaleString()}자`}
+function textChars(t){return String(t||"").split("\n").filter(x=>x.trim()&&!/^\s*#/.test(x)).join("\n").length}
+function mday(t){const d=new Date((t||0)*1000);return String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function memLive(id){return !!(S.rules&&S.rules.memory&&S.rules.memory.items.some(x=>x.id===id))}
+async function memAct(path,body){try{S.rules=await api(path,Object.assign({lang:I18N.lang||"ko"},body||{}));renderRuleSum();return true}catch(e){toast(e.message);return false}}
+function memItemsHtml(m){
+  if(!m.items.length)return `<div class="hint mnone">아직 기억이 없습니다. 대화에서 "앞으로도 이렇게 해 줘"라고 하면 에이전트가 남깁니다.</div>`;
+  return m.items.slice().reverse().map(x=>`<div class="mi" data-mi="${esc(x.id)}"><div class="mt"><div class="mtx">${esc(x.text)}</div>
+    <div class="mm"><span>${mday(x.time)}</span> · <span>${x.agent?esc(x.agent):"직접 더함"}</span>${x.title?` · <span>「${esc(x.title)}」 대화</span>`:""}</div></div>
+    <div class="ma"><button class="ghost sm" data-mrule="${esc(x.id)}" title="이 기억을 지침 끝에 한 줄로 옮깁니다">지침으로 옮기기</button><button class="ib" data-medit="${esc(x.id)}" title="고치기">${IC.edit}</button><button class="ib" data-mdel="${esc(x.id)}" title="지우기">✕</button></div></div>`).join("")}
 async function dlgRules(){
-  await loadRules();const r=S.rules;if(!r){toast("내 규칙을 읽지 못했습니다");return}
-  const d=dialog(`<h4>내 규칙</h4>
-    <div class="hint">모든 대화와 과제에 적용됩니다. 과제 규칙과 다르면 과제 규칙을 따릅니다. 저장한 뒤 새로 여는 대화부터 적용됩니다.</div>
-    <div class="hint">제목 아래에 적으세요. 예: 대답은 한국어로 한다. 통계청은 「국가데이터처」로 쓴다.</div>
-    <textarea id="rtext" rows="14" spellcheck="false"></textarea><div class="rcount" id="rcount"></div>
+  await loadRules();const r=S.rules;if(!r){toast("지침을 읽지 못했습니다");return}
+  const d=dialog(`<h4>지침과 기억</h4>
+    <div class="rsh"><b>지침</b></div>
+    <div class="hint">내가 직접 적는 지시입니다. 모든 대화와 과제에 적용되고, 과제 규칙과 다르면 과제 규칙을 따릅니다. 저장한 뒤 새로 여는 대화부터 적용됩니다.</div>
+    <textarea id="rtext" rows="8" spellcheck="false" placeholder="예: 대답은 한국어로 한다. 요점부터 짧게 쓰고, 수치 비교는 표로 정리한다."></textarea>
+    <div id="rfiles"></div>
+    <div class="rrow"><button id="rfile" title="문체 지침 같은 md 파일을 붙입니다. 지침과 함께 모든 대화에 실립니다">md 파일 추가</button><input type="file" id="rfileIn" accept=".md,.txt" hidden>
+      <button id="ropen" title="지침을 저장하고 이 PC의 기본 프로그램(메모장, VS Code 등)으로 엽니다">기본 프로그램으로 열기</button><span class="sp"></span><span class="rcount" id="rcount"></span></div>
     ${r.agents.length?`<div class="ags" id="ragents"><span class="lb">적용할 에이전트</span>${r.agents.map(a=>`<label title="${esc(a.file)}"><input type="checkbox" data-rag="${esc(a.id)}" ${a.on?"checked":""}>${esc(a.name)}</label>`).join("")}</div>`:""}
+    <div class="rsep"></div>
+    <div class="rsh"><b>기억</b><label class="rsw"><input type="checkbox" id="memon" ${r.memory.enabled?"checked":""}>기억 쓰기</label></div>
+    <div class="hint">에이전트가 대화 중에 앞으로도 지킬 선호와 교정을 남깁니다. 남길 때마다 대화에 알림이 뜨고, 모든 새 대화에 함께 실립니다. 끄면 새로 남기지 않고 남은 기억도 싣지 않습니다(지우지는 않습니다).</div>
+    <div class="mbar"><div class="mtrack"><div class="mfill" id="mfill"></div></div><span id="musage"></span></div>
+    <div id="mlist"></div>
+    <div class="madd"><input id="mnew" placeholder="기억할 한 문장(200자까지)"><button id="maddb">더하기</button></div>
     <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>저장</button></div>`,
-    async d=>{const agents=[...d.querySelectorAll("[data-rag]")].filter(x=>x.checked).map(x=>x.dataset.rag);
-      S.rules=await api("/api/rules/save",{text:d.querySelector("#rtext").value,agents,lang:I18N.lang||"ko"});renderRuleSum();toast("내 규칙을 저장했습니다")});
+    async d=>{S.rules=await api("/api/rules/save",{text:d.querySelector("#rtext").value,agents:agentsPicked(),lang:I18N.lang||"ko"});renderRuleSum();toast("지침을 저장했습니다")});
   d.id="rdlg";d.querySelector(".dlg").classList.add("wide");
   const ta=d.querySelector("#rtext"),cnt=d.querySelector("#rcount");ta.value=r.text;   // 사용자가 쓴 글은 번역하지 않게 값으로 넣는다
-  const upd=()=>{const n=ta.value.split("\n").filter(x=>x.trim()&&!/^\s*#/.test(x)).join("\n").length;cnt.textContent=ruleCount(n,r.warn);cnt.classList.toggle("over",n>r.warn)};
-  ta.oninput=upd;upd();
+  const agentsPicked=()=>[...d.querySelectorAll("[data-rag]")].filter(x=>x.checked).map(x=>x.dataset.rag);
+  const upd=()=>{const n=textChars(ta.value)+S.rules.files.reduce((a,f)=>a+f.chars,0);cnt.textContent=ruleCount(n,r.warn);cnt.classList.toggle("over",n>r.warn)};
+  const fillFiles=()=>{const box=d.querySelector("#rfiles");box.innerHTML=S.rules.files.map(f=>`<div class="rfi"><span class="fb">MD</span><span class="fn">${esc(f.name)}</span><span class="muted">${f.chars.toLocaleString()}자</span><span class="sp"></span><button class="ghost sm" data-rfopen="${esc(f.name)}">열기</button><button class="ib" data-rfdel="${esc(f.name)}" title="떼기">✕</button></div>`).join("");
+    box.querySelectorAll("[data-rfopen]").forEach(b=>b.onclick=()=>api("/api/rules/open",{name:b.dataset.rfopen}).then(()=>toast("이 PC의 기본 프로그램으로 엽니다")).catch(e=>toast(e.message)));
+    box.querySelectorAll("[data-rfdel]").forEach(b=>b.onclick=async()=>{if(await memAct("/api/rules/file/remove",{name:b.dataset.rfdel})){toast("지침 파일을 뗐습니다");fillFiles();upd()}});};
+  const fillMem=()=>{const m=S.rules.memory;d.querySelector("#musage").textContent=`${m.chars.toLocaleString()} / ${m.max.toLocaleString()}자`;
+    d.querySelector("#mfill").style.width=Math.min(100,Math.round(m.chars/m.max*100))+"%";const box=d.querySelector("#mlist");box.innerHTML=memItemsHtml(m);
+    box.querySelectorAll("[data-mdel]").forEach(b=>b.onclick=async()=>{if(await memAct("/api/memory/delete",{id:b.dataset.mdel})){fillMem();toast("기억에서 지웠습니다")}});
+    box.querySelectorAll("[data-mrule]").forEach(b=>b.onclick=async()=>{const x=m.items.find(y=>y.id===b.dataset.mrule);
+      if(await memAct("/api/memory/to_rule",{id:b.dataset.mrule})){ta.value=(ta.value.trim()?ta.value.replace(/\s+$/,"")+"\n":"")+"- "+x.text+"\n";upd();fillMem();toast("지침으로 옮겼습니다")}});
+    box.querySelectorAll("[data-medit]").forEach(b=>b.onclick=()=>{const row=b.closest(".mi"),x=m.items.find(y=>y.id===b.dataset.medit);
+      row.innerHTML=`<input class="medin"><div class="ma"><button class="ghost sm" data-mcancel="1">취소</button><button class="primary sm" data-msave="1">저장</button></div>`;
+      const inp=row.querySelector(".medin");inp.value=x.text;inp.focus();row.querySelector("[data-mcancel]").onclick=fillMem;
+      row.querySelector("[data-msave]").onclick=async()=>{if(await memAct("/api/memory/edit",{id:x.id,text:inp.value})){fillMem();toast("기억을 고쳤습니다")}}});};
+  ta.oninput=upd;upd();fillFiles();fillMem();
+  d.querySelector("#rfile").onclick=()=>d.querySelector("#rfileIn").click();
+  d.querySelector("#rfileIn").onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();
+    rd.onload=async()=>{if(await memAct("/api/rules/file/add",{file_name:f.name,data:rd.result})){toast(f.name+"을(를) 지침에 붙였습니다");fillFiles();upd()}e.target.value=""};rd.readAsDataURL(f)};
+  d.querySelector("#ropen").onclick=async()=>{try{S.rules=await api("/api/rules/save",{text:ta.value,agents:agentsPicked(),lang:I18N.lang||"ko"});await api("/api/rules/open",{});
+    renderRuleSum();d.remove();toast("지침을 저장하고 기본 프로그램으로 엽니다. 고친 뒤 저장하면 새로 여는 대화부터 반영됩니다")}catch(e){toast(e.message)}};
+  d.querySelector("#memon").onchange=async e=>{if(await memAct("/api/memory/settings",{enabled:e.target.checked})){fillMem();toast(e.target.checked?"기억 쓰기를 켰습니다":"기억 쓰기를 껐습니다")}};
+  const addMem=async()=>{const inp=d.querySelector("#mnew");if(!inp.value.trim())return;if(await memAct("/api/memory/add",{text:inp.value})){inp.value="";fillMem();toast("기억에 더했습니다")}};
+  d.querySelector("#maddb").onclick=addMem;d.querySelector("#mnew").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();addMem()}};
 }
 function selIn(el){const s=window.getSelection();if(!s||s.isCollapsed||!el)return "";const t=s.toString().trim();
   return t&&el.contains(s.anchorNode)&&el.contains(s.focusNode)?t:""}
 function dlgAddRule(text){
-  const d=dialog(`<h4>내 규칙에 더하기</h4>
-    <div class="hint">아래 문장을 내 규칙 끝에 한 줄로 더합니다. 새로 여는 대화부터 모든 대화에 적용됩니다. 규칙으로 남길 문장만 남기고 고쳐 쓰세요.</div>
+  const d=dialog(`<h4>지침에 더하기</h4>
+    <div class="hint">아래 문장을 지침 끝에 한 줄로 더합니다. 새로 여는 대화부터 모든 대화에 적용됩니다. 지침으로 남길 문장만 남기고 고쳐 쓰세요.</div>
     <textarea id="artext" rows="4"></textarea>
-    <div class="foot"><button data-cancel>취소</button><button id="aropen">내 규칙 열기</button><button class="primary" data-ok>더하기</button></div>`,
+    <div class="foot"><button data-cancel>취소</button><button id="aropen">지침 열기</button><button class="primary" data-ok>더하기</button></div>`,
     async d=>{const t=d.querySelector("#artext").value;if(!t.trim())throw new Error("더할 문장을 적으세요");
-      S.rules=await api("/api/rules/add",{text:t,lang:I18N.lang||"ko"});renderRuleSum();toast("내 규칙에 더했습니다")});
+      S.rules=await api("/api/rules/add",{text:t,lang:I18N.lang||"ko"});renderRuleSum();toast("지침에 더했습니다")});
   d.querySelector("#artext").value=text||"";
   d.querySelector("#aropen").onclick=()=>{d.remove();dlgRules()};
 }
+async function renderRulesArt(p){   // 대화 중에 오른쪽 판에서 지침을 md로 보고 고친다
+  const el=$("#art");el.hidden=false;el._board=null;await loadRules();const r=S.rules||{text:"",files:[],memory:{items:[]}};
+  el.innerHTML=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><span class="an">지침</span><span class="sp" style="flex:1"></span>
+    <button class="ghost" id="rEdit">고치기</button><button class="ghost" id="rOpen" title="이 PC의 기본 프로그램(메모장, VS Code 등)으로 엽니다. 고친 내용은 새로 여는 대화부터 반영됩니다">기본 프로그램으로 열기</button>
+    <button class="ghost" id="rDlg" title="지침과 기억 창을 엽니다">지침과 기억</button><button class="ghost" id="aClose" title="닫기">✕</button></div><div class="abody" id="abody"></div>`;
+  const body=$("#abody");
+  const view=()=>{body.innerHTML=`<div class="md rview">${r.text.trim()?md(r.text):`<p class="hint">아직 지침이 없습니다. '고치기'를 눌러 적으세요.</p>`}
+    ${r.files.map(f=>`<hr><p class="hint">지침 파일: ${esc(f.name)}</p>${md((r.file_texts||{})[f.name]||"")}`).join("")}
+    ${r.memory.enabled&&r.memory.items.length?`<hr><p class="hint">기억 ${r.memory.items.length}개(에이전트가 남긴 것, '지침과 기억' 창에서 고칩니다)</p><ul>${r.memory.items.map(x=>`<li>${esc(x.text)}</li>`).join("")}</ul>`:""}</div>`;
+    $("#rEdit").hidden=false};
+  const edit=()=>{body.innerHTML=`<div class="redit"><textarea id="rpane" spellcheck="false"></textarea><div class="rrow"><span class="hint">저장하면 새로 여는 대화부터 적용됩니다</span><span class="sp"></span><button id="rCancel">취소</button><button class="primary" id="rSave">저장</button></div></div>`;
+    const t=$("#rpane");t.value=r.text;t.focus();$("#rEdit").hidden=true;$("#rCancel").onclick=view;
+    $("#rSave").onclick=async()=>{try{S.rules=await api("/api/rules/save",{text:t.value,lang:I18N.lang||"ko"});r.text=S.rules.text;renderRuleSum();toast("지침을 저장했습니다");view()}catch(e){toast(e.message)}}};
+  view();
+  $("#rEdit").onclick=edit;
+  $("#rOpen").onclick=()=>api("/api/rules/open",{}).then(()=>toast("이 PC의 기본 프로그램으로 엽니다. 고친 뒤 저장하면 새로 여는 대화부터 반영됩니다")).catch(e=>toast(e.message));
+  $("#rDlg").onclick=()=>dlgRules();
+  $("#aClose").onclick=()=>{S.art[p.id]=null;renderArt(p);artToggleMark(p);rulesToggleMark(p)};
+  artResize(el);
+}
+function rulesToggleMark(p){document.querySelectorAll("[data-rulesart]").forEach(b=>b.classList.toggle("on",S.art[p.id]==="__rules__"))}
+function toggleRulesArt(p){S.art[p.id]=S.art[p.id]==="__rules__"?null:"__rules__";renderArt(p);artToggleMark(p);rulesToggleMark(p)}
 /* ---------- 버전과 업데이트 ---------- */
 async function loadUpdate(){try{S.upd=await api("/api/update")}catch(e){S.upd=null}renderVer()}
 function renderVer(){const el=$("#verSum");if(!el)return;const u=S.upd||{};
@@ -1031,12 +1109,12 @@ function renderGeneral(p){   // 일반 대화(대화 공간): 탭 줄과 작업 
   m.innerHTML=`<div class="pbar gen"><span class="title" ${tab!=="home"&&!isKid(c)?'id="gTitle" title="두 번 누르면 제목을 바꿉니다"':""}>${esc(title)}</span>
       <span class="fold" id="ppath" title="대화 폴더 열기: ${esc(p.path)}">${IC.folder}</span><span class="sp"></span>
       ${canMove?'<button class="ghost" id="btnMove" title="이 대화와 대화에서 만든 파일을 과제로 옮깁니다">과제로 옮기기</button>':""}
-      <button class="ghost ${S.art[p.id]?"on":""}" data-arttoggle="1" id="gArt" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</button></div>
+      <button class="ghost ${S.art[p.id]==="__rules__"?"on":""}" data-rulesart="1" title="지침을 오른쪽에 열어 보고 고칩니다">지침</button><button class="ghost ${S.art[p.id]&&S.art[p.id]!=="__rules__"?"on":""}" data-arttoggle="1" id="gArt" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</button></div>
     <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
   $("#ppath").onclick=()=>api("/api/open-folder",{id:p.id}).catch(()=>{});
   if($("#gTitle"))$("#gTitle").ondblclick=()=>dlgRename(tab);
   if($("#btnMove"))$("#btnMove").onclick=()=>dlgMoveChat(c);
-  $("#gArt").onclick=()=>toggleArt(p);
+  $("#gArt").onclick=()=>toggleArt(p);m.querySelector("[data-rulesart]").onclick=()=>toggleRulesArt(p);
   if(tab==="home")renderStart(p);else renderChat(c);
   renderArt(p);
 }
@@ -1139,7 +1217,7 @@ function renderMain(){
       return `<div class="tab ${tab===c.id?"on":""} ${x.fam?"fam":""}" data-tab="${c.id}" data-main="${c.id}" draggable="true" title="끌어서 순서를 바꿀 수 있습니다">
         <span class="dot ${st[0]}" title="${st[1]}"></span><span class="tn" title="두 번 누르면 제목을 바꿉니다">${esc(c.title)}</span>${x.nk?`<span class="kc" data-kc="${c.id}" title="맡긴 대화 ${x.nk}개 ${x.hidden?"펴기":"접기"}">${x.hidden?"+"+x.hidden:"−"}</span>`:""}<span class="x" data-close="${c.id}" title="대화 닫기(왼쪽 목록에서 다시 열 수 있습니다. 맡긴 대화도 함께 닫힙니다)">✕</span></div>`}).join("")}
       <div class="tab ${tab==="home"?"on":""}" data-tab="home" title="새 대화">＋ 대화</div>
-      <div class="sp"></div><div class="tab ${S.art[p.id]?"on":""}" data-arttoggle="1" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</div></div>
+      <div class="sp"></div><div class="tab ${S.art[p.id]==="__rules__"?"on":""}" data-rulesart="1" title="지침을 오른쪽에 열어 보고 고칩니다">지침</div><div class="tab ${S.art[p.id]&&S.art[p.id]!=="__rules__"?"on":""}" data-arttoggle="1" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</div></div>
     <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
   $("#ppath").onclick=()=>api("/api/open-folder",{id:p.id}).catch(()=>{});
   document.querySelectorAll(".tab").forEach(t=>t.onclick=ev=>{
@@ -1150,6 +1228,7 @@ function renderMain(){
       renderMain();renderSide();return}
     if(ev.target.dataset.hide){const id=ev.target.dataset.hide;delete S.shown[id];if(S.tab[p.id]===id)S.tab[p.id]=(S.chats[id]||{}).parent||null;renderMain();return}
     if(t.dataset.arttoggle){toggleArt(p);return}
+    if(t.dataset.rulesart){toggleRulesArt(p);return}
     S.tab[p.id]=t.dataset.tab;renderMain();renderSide()});
   m.querySelectorAll(".tab[data-main] .tn").forEach(n=>n.ondblclick=()=>dlgRename(n.closest(".tab").dataset.main));
   const tabsEl=m.querySelector(".tabs"),side=(t,e)=>{const r=t.getBoundingClientRect();return e.clientX>r.left+r.width/2};
@@ -1312,7 +1391,7 @@ function renderChat(c){
     const h=itemHtml(it,i);if(h)parts.push({k:String(i),h});
   });
   function itemHtml(it,i){
-    if(it.k==="user")return it.from?`<div class="u fw"><div class="from">${esc(it.from)}에서 ${it.byAgent?"맡긴 일":"넘어온 글"}${it.note?" · 요청: "+esc(it.note):""}</div><div class="md">${md(it.t.replace(/^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?/,"").replace(/\n\n\[(내부 작업|검토) 안내\][\s\S]*$/,""))}</div></div>`:`<div class="uw ${i===lastUser?"last":""}">${c._editing===it.at&&!it.old?`<div class="uedit"><textarea data-etext="1" rows="3">${esc(c._editInit??it.t)}</textarea><div class="ueb"><button data-ecancel="1">취소</button><button class="primary" data-esend="${it.at}">보내기</button></div></div>`:`<div class="u">${esc(it.t)}</div>`}${it.files&&it.files.length?`<div class="ufiles">${it.files.map(f=>`<button class="file" data-art="${esc(f)}" title="${esc(f)}"><span class="ext">${esc(extOf(f).toUpperCase()||"파일")}</span><span class="fn">${esc(String(f).split("/").pop())}</span></button>`).join("")}</div>`:""}${c._editing===it.at&&!it.old?"":`<div class="uacts"><span class="ago" title="${esc(new Date((it.time||0)*1000).toLocaleString())}">${ago(it.time)}</span>${it.nver>1?`<span class="ver"><button class="ib" data-ver="${it.at}:-1" ${it.cur<=1?"disabled":""} title="앞의 시도">‹</button>${it.cur}/${it.nver}<button class="ib" data-ver="${it.at}:1" ${it.cur>=it.nver?"disabled":""} title="다음 시도">›</button></span>`:""}${it.old?"":`<button class="ib" data-retry="${it.at}" title="다시 시도: 이 글부터 새로 답하게 합니다">${IC.retry}</button><button class="ib" data-edit="${i}" title="고쳐 보내기">${IC.edit}</button>`}<button class="ib" data-ucopy="${i}" title="복사">${IC.copy}</button><button class="ib" data-urule="${i}" title="내 규칙에 더하기: 이 글(고른 부분이 있으면 그 부분)을 모든 대화에 적용할 규칙으로 남깁니다">${IC.rule}</button></div>`}</div>`;
+    if(it.k==="user")return it.from?`<div class="u fw"><div class="from">${esc(it.from)}에서 ${it.byAgent?"맡긴 일":"넘어온 글"}${it.note?" · 요청: "+esc(it.note):""}</div><div class="md">${md(it.t.replace(/^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?/,"").replace(/\n\n\[(내부 작업|검토) 안내\][\s\S]*$/,""))}</div></div>`:`<div class="uw ${i===lastUser?"last":""}">${c._editing===it.at&&!it.old?`<div class="uedit"><textarea data-etext="1" rows="3">${esc(c._editInit??it.t)}</textarea><div class="ueb"><button data-ecancel="1">취소</button><button class="primary" data-esend="${it.at}">보내기</button></div></div>`:`<div class="u">${esc(it.t)}</div>`}${it.files&&it.files.length?`<div class="ufiles">${it.files.map(f=>`<button class="file" data-art="${esc(f)}" title="${esc(f)}"><span class="ext">${esc(extOf(f).toUpperCase()||"파일")}</span><span class="fn">${esc(String(f).split("/").pop())}</span></button>`).join("")}</div>`:""}${c._editing===it.at&&!it.old?"":`<div class="uacts"><span class="ago" title="${esc(new Date((it.time||0)*1000).toLocaleString())}">${ago(it.time)}</span>${it.nver>1?`<span class="ver"><button class="ib" data-ver="${it.at}:-1" ${it.cur<=1?"disabled":""} title="앞의 시도">‹</button>${it.cur}/${it.nver}<button class="ib" data-ver="${it.at}:1" ${it.cur>=it.nver?"disabled":""} title="다음 시도">›</button></span>`:""}${it.old?"":`<button class="ib" data-retry="${it.at}" title="다시 시도: 이 글부터 새로 답하게 합니다">${IC.retry}</button><button class="ib" data-edit="${i}" title="고쳐 보내기">${IC.edit}</button>`}<button class="ib" data-ucopy="${i}" title="복사">${IC.copy}</button><button class="ib" data-urule="${i}" title="지침에 더하기: 이 글(고른 부분이 있으면 그 부분)을 모든 대화에 적용할 지침으로 남깁니다">${IC.rule}</button></div>`}</div>`;
     if(it.k==="text")return `<div class="a md">${md(it.t)}</div>`;
     if(it.k==="think")return `<div class="think ${open["th"+i]?"open":""}" data-open="th${i}">생각 ${open["th"+i]?"▾":"▸"}<div class="body">${esc(it.t)}</div></div>`;
     if(it.k==="tool")return `<div class="tool"><div class="h" data-open="tl${i}"><span class="tt">${open["tl"+i]?"▾":"▸"} ${esc(shortTitle(it.title))}</span><span class="st">${TOOLST[it.status]||esc(it.status)}</span></div>${open["tl"+i]?`<pre>${esc(toolText(it))}</pre>`:""}</div>`;
@@ -1327,11 +1406,13 @@ function renderChat(c){
     if(it.k==="auth")return `<div class="perm ${it.done||c.status!=="auth"?"done":""}"><div class="t">${esc(c.title)} 로그인이 필요합니다</div>
       <div class="muted" style="font-size:12px">__APP__는 ${esc(c.title)} 기록을 개인 앱과 따로 둡니다. 처음 한 번만 로그인하면 됩니다.</div>
       ${c.status==="auth"?`<div class="acts">${it.methods.map(m=>`<button class="primary" data-auth="${esc(m.id)}" title="${esc(m.description||"")}">${esc(m.name)}</button>`).join("")}</div>`:""}</div>`;
-    if(it.k==="end")return (it.t.trim()||it.uat>=0)?`<div class="end">${it.t.trim()?`<button class="ib" data-copy="${i}" title="복사">${IC.copy}</button>`:""}${it.uat>=0&&!it.old?`<button class="ib" data-retry="${it.uat}" title="다시 시도: 이 답을 지우고 새로 답하게 합니다">${IC.retry}</button>`:""}${it.t.trim()?`<button class="ib" data-fwd="${i}" title="다른 대화에 넘기기">${IC.fwd}</button><button class="ib" data-arule="${i}" title="내 규칙에 더하기: 답에서 고른 문장을 모든 대화에 적용할 규칙으로 남깁니다">${IC.rule}</button>`:""}</div>`:"";
+    if(it.k==="end")return (it.t.trim()||it.uat>=0)?`<div class="end">${it.t.trim()?`<button class="ib" data-copy="${i}" title="복사">${IC.copy}</button>`:""}${it.uat>=0&&!it.old?`<button class="ib" data-retry="${it.uat}" title="다시 시도: 이 답을 지우고 새로 답하게 합니다">${IC.retry}</button>`:""}${it.t.trim()?`<button class="ib" data-fwd="${i}" title="다른 대화에 넘기기">${IC.fwd}</button><button class="ib" data-arule="${i}" title="지침에 더하기: 답에서 고른 문장을 모든 대화에 적용할 지침으로 남깁니다">${IC.rule}</button>`:""}</div>`:"";
     if(it.k==="gates"){const own=Object.keys(it.own),fail=Object.entries(it.fail);let h="";
       if(own.length)h+=`<div class="sys">게이트 ${own.length}곳은 ${esc(c.title)}에 이미 설정된 연결을 씁니다</div>`;
       if(fail.length)h+=`<div class="err" title="${esc(fail.map(([k,v])=>k+": "+v).join("\n"))}">연결 실패: ${fail.map(([k])=>esc(k)).join(", ")}</div>`;
       return h}
+    if(it.k==="mem"){const live=it.act!=="delete"&&memLive(it.id),verb={add:"기억에 남겼습니다",edit:"기억을 고쳤습니다",delete:"기억에서 지웠습니다"}[it.act]||"기억";
+      return `<div class="memn"><span class="mic">${IC.rule}</span><span class="mtx">${esc(verb)}: 「${esc(it.t)}」</span>${live?`<button class="ghost sm" data-mundo="${esc(it.id)}">${it.act==="add"?"되돌리기":"지우기"}</button><button class="ghost sm" data-mtorule="${esc(it.id)}">지침으로 옮기기</button>`:""}<button class="ghost sm" data-mopen="1">기억 보기</button></div>`}
     if(it.k==="sys")return `<div class="sys ${it.warn?"warn":""}">${esc(it.t)}${it.go&&S.chats[it.go]&&S.chats[it.go].status!=="closed"?`<a href="#" data-go="${esc(it.go)}">열어 보기</a>`:""}</div>`;
     if(it.k==="err")return `<div class="err">${esc(it.t)}</div>`;
     return "";
@@ -1384,8 +1465,11 @@ function renderChat(c){
   $("#col").querySelectorAll("[data-ucopy]").forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(items[+b.dataset.ucopy].t);toast("복사했습니다")});
   $("#col").querySelectorAll("[data-urule],[data-arule]").forEach(b=>{let pick="";b.onmousedown=()=>{pick=selIn(b.dataset.arule!==undefined?$("#col"):b.closest(".itm"))};   // 단추를 누르는 순간 선택이 풀리기 전에 고른 글을 잡아 둔다
     b.onclick=()=>{const it=items[+(b.dataset.urule??b.dataset.arule)];
-      if(b.dataset.arule!==undefined&&!pick){toast("답에서 규칙으로 남길 문장을 끌어서 고른 뒤 누르세요");return}
+      if(b.dataset.arule!==undefined&&!pick){toast("답에서 지침으로 남길 문장을 끌어서 고른 뒤 누르세요");return}
       dlgAddRule(pick||it.t)}});
+  $("#col").querySelectorAll("[data-mundo]").forEach(b=>b.onclick=async()=>{if(await memAct("/api/memory/delete",{id:b.dataset.mundo})){toast("기억에서 지웠습니다");schedule()}});
+  $("#col").querySelectorAll("[data-mtorule]").forEach(b=>b.onclick=async()=>{if(await memAct("/api/memory/to_rule",{id:b.dataset.mtorule})){toast("지침으로 옮겼습니다");schedule()}});
+  $("#col").querySelectorAll("[data-mopen]").forEach(b=>b.onclick=()=>dlgRules());
   const et=$("#col").querySelector("[data-etext]");if(et){et.oninput=()=>{c._editText=et.value};if(document.activeElement!==et){et.focus();et.setSelectionRange(et.value.length,et.value.length)}
     et.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("#col").querySelector("[data-esend]").click()}if(e.key==="Escape"){c._editing=null;c._editText=null;renderChat(c)}}}
   $("#col").querySelectorAll("[data-ecancel]").forEach(b=>b.onclick=()=>{c._editing=null;c._editText=null;renderChat(c)});
@@ -1443,11 +1527,11 @@ function projRel(p,href){   // 에이전트가 적은 파일 경로를 과제 �
   const root=String(p.path).replace(/\\/g,"/").replace(/\/+$/,"");
   if(/^[A-Za-z]:\//.test(h)){if(!h.toLowerCase().startsWith(root.toLowerCase()+"/"))return null;h=h.slice(root.length+1)}
   return h.includes("..")?null:h}
-function artToggleMark(p){const tg=document.querySelector("[data-arttoggle]");if(tg)tg.classList.toggle("on",!!S.art[p.id])}
+function artToggleMark(p){const tg=document.querySelector("[data-arttoggle]");if(tg)tg.classList.toggle("on",!!S.art[p.id]&&S.art[p.id]!=="__rules__");rulesToggleMark(p)}
 function openArt(p,path){S.art[p.id]=path;renderArt(p);artToggleMark(p)}   // 대화 화면은 그대로 두고 오른쪽 판만 바꾼다
 function artLabel(path){return {"worklog.md":"작업기록","purpose.md":"목적",[talkPath()]:"대화기록"}[path]||String(path).split("/").pop()}
 async function toggleArt(p){
-  if(S.art[p.id]){S.art[p.id]=null;renderArt(p);artToggleMark(p);return}
+  if(S.art[p.id]&&S.art[p.id]!=="__rules__"){S.art[p.id]=null;renderArt(p);artToggleMark(p);return}
   openArt(p,"__board__");
 }
 async function artMenu(p){
@@ -1471,6 +1555,7 @@ async function renderArt(p){
   const el=$("#art");if(!el)return;const path=S.art[p.id];
   if(!path){el.hidden=true;el.innerHTML="";el._board=null;return}
   if(path==="__board__"){renderBoard(p);return}
+  if(path==="__rules__"){renderRulesArt(p);return}
   if(String(path).startsWith("__view__:")){openArt(p,"__board__");return}
   el.hidden=false;el._board=null;const ext=extOf(path),url=`/api/project/raw?id=${p.id}&path=${encodeURIComponent(path)}&v=${Date.now()}`;
   el.innerHTML=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><button class="ghost" id="aBack" title="작업 현황으로 돌아가기">←</button><button class="ghost apick" id="aPick" title="${esc(path)}">${esc(artLabel(path))} ▾</button><span class="sp" style="flex:1"></span>
@@ -1753,6 +1838,7 @@ function listen(){
     if(e.kind==="opened"||(e.kind==="status"&&e.status==="closed")){renderMain();renderSide()}
     else{const p=curProject();if((p&&S.tab[p.id]===e.chat)||e.kind==="status"||e.kind==="artifacts")schedule()}   // 보고 있지 않은 대화의 글은 화면을 다시 그리지 않는다
     if(e.kind==="user"||e.kind==="status")scheduleSide();
+    if(e.kind==="memory")loadRules().then(()=>{const p=curProject();if(p&&S.tab[p.id]===e.chat)schedule()});   // 기억 알림의 단추(되돌리기 등)를 살린다
     if(e.kind==="turn_end"||(e.kind==="status"&&e.status==="closed"))scheduleRecent();
     if(e.kind==="user"){const p=curProject();if(p&&p.kind==="chats"&&S.tab[p.id]===e.chat)renderMain()}};   // 일반 대화: 첫 글이 오면 머리의 제목과 '과제로 옮기기'를 새로 그린다
 }
