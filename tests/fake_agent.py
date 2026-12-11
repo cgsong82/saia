@@ -268,6 +268,12 @@ def run_prompt(rid, params):
         return evidence_prompt(rid, sid)
     if text.split("\n")[-1].startswith("KOSIS 시험"):   # 실제 KOSIS 응답 두 개로 쓴 답
         return kosis_prompt(rid, sid)
+    if text.split("\n")[-1].startswith("정의 받았나"):   # 이번 글 앞에 과제 자료 정의가 함께 왔는지 답한다
+        got = "[과제 자료 정의: definitions.md]" in text
+        m = re.search(r"판: (\S+)", text)
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "정의 받음: " + ("예" if got else "아니오") + (f" ({m.group(1)})" if got and m else "")}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
     if text.split("\n")[-1].startswith("숫자만 써"):   # 자료 조회 없이 숫자를 쓴다
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "우리나라 인구는 약 5,168만 명이고 고령인구 비율은 19.2%입니다."}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})

@@ -1,8 +1,14 @@
 ## What's new in {version}
 
-- A zero in the answer, such as a growth rate of 0.00, now matches a zero in the lookup results. Before, zeros were never matched and showed as not found.
+- Data definitions for a project. "Data" at the top of a project opens its data definitions on the right: the data sources and releases the project uses, its terms, and its units and notation. They are kept in `definitions.md` in the project folder, and you can edit them there or in your default app.
+- The definitions go to every chat in the project with the next message, whichever agent it uses, and again whenever they change. A short notice in the chat shows when they were sent.
+- The source details under an answer compare the lookups with the definitions: a release that differs from the one fixed for the project, a statistical table that is not in the list, or a data source that is not in the list. The source line shows how many differ.
+- "Add this data to the project" in the source details adds the data and tables an answer used, and creates the file if needed. "Recheck against the definitions" puts a request in the input box for you to send.
+- Rules for new projects tell agents to follow `definitions.md` and not to edit it.
 
 ### Earlier in 0.6
+
+- A zero in the answer, such as a growth rate of 0.00, now matches a zero in the lookup results. Before, zeros were never matched and showed as not found.
 
 - Source line under answers. When an agent answers with numbers from a data gate or from an MCP server added in My tools (KOSIS, for example), a line under the answer gives the source in the form of a source note in a report, with the statistical table numbers used, the retrieval time and the number of calls. Two counts follow: numbers found in the lookup results and numbers not found.
 - In the answer, only numbers not found are marked (amber). Matched numbers are underlined only while the details are open, and hovering a number shows which call it matches. A match means the same number appears in the results, not that it sits in the right row or column.

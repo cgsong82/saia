@@ -6,6 +6,7 @@ This folder is a {{app}} project workspace. Read `purpose.md` before you start.
 
 {{gate_rule}}
 - {{grade_rule}}
+- If `definitions.md` (data definitions) exists, follow it for the data and releases, terms, and units and notation. If you have to look up or calculate differently, say so in your answer. People set this file, so do not edit it.
 
 ## Result files
 

@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.4"
+APP_VERSION = "0.6.5"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -64,7 +64,7 @@ OPTIONS_FILE = ROOT / "runtime" / "agent_options.json"   # 에이전트별로 �
 KEY_FILE = ROOT / "runtime" / "api_key.txt"   # 설정 창에서 넣은 키(설정 파일에는 키를 적지 않는다)
 IS_WIN = os.name == "nt"
 HIDE = 0x08000000 if IS_WIN else 0   # CREATE_NO_WINDOW: 검은 창 없이 켠 앱에서 명령 창이 번쩍이지 않게 한다
-RULE_FILES = {"claude.md", "agents.md", "gemini.md", "purpose.md"}
+RULE_FILES = {"claude.md", "agents.md", "gemini.md", "purpose.md", "definitions.md"}
 # 과제 폴더 안의 기록 파일과 폴더 이름. 화면 언어와 관계없이 영어 이름을 쓴다(한국어는 화면 글과 규칙 파일의 내용에만 쓴다).
 NAMES = {"purpose": "purpose.md", "worklog": "worklog.md", "results": "results", "attachments": "attachments", "talk": "conversation-log.md"}
 
@@ -3055,6 +3055,12 @@ class Chat:
                 if cur and not text.lstrip().startswith("/") and stale_view_guide(self.events, cur):   # 예전 화면 안내를 기억하는 에이전트에게 한 번 알린다
                     body = VIEW_GUIDE_NOTE.format(app=APP) + "\n\n" + body
                     self.emit("view_guide_note", version=cur)
+                try:
+                    dn = defs_note(self) if not text.lstrip().startswith("/") else ""
+                except Exception:   # noqa: BLE001  자료 정의를 읽지 못해도 글은 보낸다
+                    dn = ""
+                if dn:
+                    body = dn + "\n\n" + body
                 if self.retry_note:
                     body = self.retry_note + "\n\n" + body
                     self.retry_note = ""
@@ -3069,7 +3075,7 @@ class Chat:
                 stop = (res or {}).get("stopReason", "end_turn")
                 self.open_calls.clear()
                 try:   # 답 아래 근거 한 줄: 이 차례에 부른 자료 도구와 답에 쓴 숫자를 대조해 남긴다
-                    ev = evidence_for(self.events[start_at:])
+                    ev = evidence_for(self.events[start_at:], defs=defs_for_chat(self))
                     if ev:
                         self.emit("evidence", **ev)
                 except Exception as e:  # noqa: BLE001
@@ -3714,7 +3720,7 @@ def _gate_call(data):
             "values": _nums_in(val) + _nums_in(raw)}
 
 
-def evidence_for(events, known=None):
+def evidence_for(events, known=None, defs=None):
     """한 차례의 사건에서 근거 묶음을 만든다. 자료 도구도 숫자도 없으면 None."""
     known = _known_servers() if known is None else known
     calls, order, text = {}, [], []
@@ -3782,6 +3788,7 @@ def evidence_for(events, known=None):
         marks.append({"text": n["text"], "key": n["key"], "ok": bool(hit), **(hit or {})})
     for c in out:
         c.pop("values", None)
+    proj = defs_checks(out, defs) if defs is not None and out else None
     # 출처는 보고서의 출처 줄처럼: 출처 이름마다 자료를 가져온 통계표 번호를 괄호로 붙인다(표 구조·목록을 본 호출의 표 번호는 넣지 않는다)
     named = {c["server"] for c in out if c.get("gate") or c.get("named")}
     tables = {}
@@ -3792,8 +3799,237 @@ def evidence_for(events, known=None):
                 ids.append(c["table"])
     srcs = [name + (f"({', '.join(ids)})" if ids else "") for name, ids in tables.items()]
     times = sorted(c["time"] for c in out if c["time"])
-    return {"calls": out, "nums": marks, "sources": srcs, "time": times[-1] if times else "",
-            "matched": sum(1 for m in marks if m["ok"]), "unmatched": sum(1 for m in marks if not m["ok"])}
+    ev = {"calls": out, "nums": marks, "sources": srcs, "time": times[-1] if times else "",
+          "matched": sum(1 for m in marks if m["ok"]), "unmatched": sum(1 for m in marks if not m["ok"])}
+    if proj is not None:
+        ev["defs"] = proj
+    return ev
+
+
+# ------------------------------------------------------------------------------------------ 자료 정의(과제마다 하나)
+# 과제 폴더의 definitions.md에 그 과제가 쓰기로 한 자료와 판, 용어, 단위와 표기를 적는다. 연구자가 정하고, 과제의 모든 대화에 함께 보낸다.
+DEFS_NAME = "definitions.md"
+DEFS_MAX = 8000   # 대화에 함께 보내는 글자 수의 상한(넘으면 앞부분만 보내고 나머지는 파일을 읽게 한다)
+DEFS_TEMPLATE = {"ko": "# 자료 정의\n\n## 쓰는 자료와 판\n\n## 용어\n\n## 단위와 표기\n",
+                 "en": "# Data definitions\n\n## Data and releases\n\n## Terms\n\n## Units and notation\n"}
+DEFS_KEYS = {"ko": ("판", "표"), "en": ("release", "tables")}
+
+
+def _defs_sec(head):
+    h = head.lower()
+    if "쓰는 자료" in h or "자료와 판" in h or h.startswith("data"):
+        return "data"
+    if "용어" in h or h.startswith("term"):
+        return "terms"
+    if "단위" in h or "표기" in h or h.startswith("unit") or "notation" in h:
+        return "notation"
+    return None
+
+
+def parse_defs(text):
+    """definitions.md를 읽는다. 자료 줄은 「- 이름 | 판: g3-0.5 | 표: DT_1BPA002, DT_1BPA101」 꼴이다(판과 표는 적지 않아도 된다)."""
+    out, sec = {"data": [], "terms": [], "notation": []}, None
+    for ln in str(text or "").splitlines():
+        t = ln.strip()
+        if t.startswith("#"):
+            sec = _defs_sec(t.lstrip("#").strip())
+            continue
+        if not sec or not t.startswith(("-", "*")):
+            continue
+        item = t[1:].strip()
+        if not item:
+            continue
+        if sec != "data":
+            out[sec].append(item)
+            continue
+        parts = [x.strip() for x in item.split("|")]
+        d = {"name": parts[0], "release": "", "tables": []}
+        for x in parts[1:]:
+            k, _, v = x.partition(":")
+            k = k.strip().lower()
+            if k in ("판", "release", "version"):
+                d["release"] = v.strip()
+            elif k in ("표", "tables", "table"):
+                d["tables"] = [y for y in re.split(r"[,\s]+", v.strip()) if y]
+        if d["name"]:
+            out["data"].append(d)
+    return out
+
+
+def _defs_project(pid):
+    p = project_by_id(pid)
+    if not p:
+        raise ValueError("과제를 찾지 못했습니다")
+    if p.get("kind") == "chats":
+        raise ValueError("자료 정의는 과제에서만 쓸 수 있습니다")
+    return p
+
+
+def _defs_lang(p, text=""):
+    if re.search(r"^#+\s*(?:Data|Terms|Units)", text or "", re.M):
+        return "en"
+    if re.search(r"^#+\s*(?:쓰는 자료|용어|단위)", text or "", re.M):
+        return "ko"
+    return "en" if p.get("lang") == "en" else "ko"
+
+
+def defs_file(p):
+    return Path(p["path"]) / DEFS_NAME
+
+
+def defs_info(pid):
+    p = _defs_project(pid)
+    f = defs_file(p)
+    text = _read(f) if f.exists() else ""
+    return {"exists": f.exists(), "text": text if f.exists() else DEFS_TEMPLATE[_defs_lang(p)], "parsed": parse_defs(text), "path": str(f)}
+
+
+def save_defs(pid, text):
+    p = _defs_project(pid)
+    defs_file(p).write_text(str(text).replace("\r\n", "\n"), encoding="utf-8")
+    return defs_info(pid)
+
+
+def _norm_name(s):
+    return re.sub(r"[\s()（）「」『』\[\]·,._\-]", "", str(s or "")).lower()
+
+
+def add_defs(pid, items):
+    """근거에서 고른 자료를 「쓰는 자료와 판」에 더한다. 이름이 같은 줄이 있으면 표 번호를 보태고, 판이 비어 있으면 채운다."""
+    p = _defs_project(pid)
+    f = defs_file(p)
+    text = _read(f) if f.exists() else DEFS_TEMPLATE[_defs_lang(p)]
+    lang = _defs_lang(p, text)
+    kr, kt = DEFS_KEYS[lang]
+    lines = text.splitlines()
+    sec, head_at, last_at = None, None, None
+    for i, ln in enumerate(lines):
+        t = ln.strip()
+        if t.startswith("#"):
+            sec = _defs_sec(t.lstrip("#").strip())
+            if sec == "data" and head_at is None:
+                head_at = i
+            continue
+        if sec == "data" and t.startswith(("-", "*")):
+            last_at = i
+    if head_at is None:
+        lines += ["", "## 쓰는 자료와 판" if lang == "ko" else "## Data and releases"]
+        head_at = len(lines) - 1
+
+    def render(d):
+        out = "- " + d["name"]
+        if d.get("release"):
+            out += f" | {kr}: {d['release']}"
+        if d.get("tables"):
+            out += f" | {kt}: " + ", ".join(d["tables"])
+        return out
+
+    added = 0
+    for it in items or []:
+        name = str(it.get("name") or "").strip()
+        if not name:
+            continue
+        rel, tabs = str(it.get("release") or "").strip(), [str(x) for x in (it.get("tables") or []) if str(x).strip()]
+        cur = parse_defs("\n".join(lines))["data"]
+        hit = next((d for d in cur if _norm_name(d["name"]) == _norm_name(name)), None)
+        if hit:
+            new = {"name": hit["name"], "release": hit["release"] or rel, "tables": hit["tables"] + [x for x in tabs if x not in hit["tables"]]}
+            if new == hit:
+                continue
+            for i, ln in enumerate(lines):   # 그 이름의 첫 자료 줄을 바꾼다
+                t = ln.strip()
+                if t.startswith(("-", "*")) and _norm_name(t[1:].split("|")[0]) == _norm_name(hit["name"]):
+                    lines[i] = render(new)
+                    break
+        else:
+            at = (last_at if last_at is not None else head_at) + 1
+            if last_at is None and at < len(lines) and lines[at].strip() == "":
+                at += 1
+            lines.insert(at, render({"name": name, "release": rel, "tables": tabs}))
+            if at + 1 < len(lines) and lines[at + 1].lstrip().startswith("#"):   # 다음 머리말과는 빈 줄로 띄운다
+                lines.insert(at + 1, "")
+            last_at = at
+        added += 1
+    f.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    info = defs_info(pid)
+    info["added"] = added
+    return info
+
+
+def defs_for_chat(chat):
+    """대화가 속한 과제의 자료 정의: 일반 대화면 None, 과제인데 파일이 없으면 빈 정의."""
+    proj = getattr(chat, "project", None) or {}
+    if not proj.get("path") or proj.get("kind") == "chats":
+        return None
+    f = Path(proj["path"]) / DEFS_NAME
+    text = _read(f) if f.exists() else ""
+    return {"exists": f.exists(), "text": text, "parsed": parse_defs(text)}
+
+
+def defs_note(chat):
+    """자료 정의가 있고 이 대화가 아직 받지 못한 판이면, 보낼 글 앞에 붙일 안내를 낸다(바뀌면 다시 보낸다)."""
+    d = defs_for_chat(chat)
+    if not d or not d["exists"] or not d["text"].strip():
+        return ""
+    h = hashlib.sha1(d["text"].encode("utf-8")).hexdigest()[:12]
+    last = next((e.get("hash") for e in reversed(chat.events) if e.get("kind") == "defs_note"), None)
+    if last == h:
+        return ""
+    chat.emit("defs_note", hash=h)
+    body = d["text"].strip()
+    more = len(body) > DEFS_MAX
+    return ("[과제 자료 정의: definitions.md]\n이 과제의 자료 정의다. 자료를 조회하거나 계산할 때 여기 적힌 자료와 판, 용어, 단위와 표기를 따른다. "
+            "정의와 다르게 조회하거나 계산해야 하면 답에서 그렇게 밝힌다.\n\n" + body[:DEFS_MAX]
+            + ("\n\n(나머지는 definitions.md 파일에 있다)" if more else "") + "\n[자료 정의 끝]")
+
+
+def _defs_entry(c, data):
+    keys = [k for k in (_norm_name(c.get("source")), _norm_name(c.get("server"))) if k]
+    for d in data:
+        n = _norm_name(d["name"])
+        if n and any(n in k or k in n for k in keys):
+            return d
+    return None
+
+
+def defs_checks(calls, defs):
+    """이번 조회를 과제의 자료 정의와 맞춰 본다: 목록에 없는 자료, 고정한 판과 다른 판, 목록에 없는 표. 더할 수 있는 자료도 모은다."""
+    data = (defs.get("parsed") or {}).get("data") or []
+    checks, add = [], {}
+
+    def note(ok, text):
+        if not any(x["text"] == text for x in checks):
+            checks.append({"ok": ok, "text": text})
+
+    def want(name, release="", table=""):
+        a = add.setdefault(name, {"name": name, "release": release, "tables": []})
+        a["release"] = a["release"] or release
+        if table and table not in a["tables"]:
+            a["tables"].append(table)
+
+    for c in calls:
+        if c.get("meta"):
+            continue
+        rel = (c.get("version") or "").split(" · ")[0].strip() if c.get("gate") else ""
+        d = _defs_entry(c, data)
+        if d is None:
+            if data:
+                note(False, f"{c['source']}: 과제 자료 목록에 없는 자료입니다")
+            want(c["source"], rel, c.get("table") or "")
+            continue
+        if d["release"]:
+            if d["release"] in (c.get("version") or ""):
+                note(True, f"판 {d['release']}: 과제에 고정한 판과 같습니다")
+            else:
+                note(False, f"판: 과제는 {d['release']}, 이번 조회는 {rel or '판 정보 없음'}")
+        if c.get("table") and d["tables"]:
+            if c["table"] in d["tables"]:
+                note(True, f"표 {c['table']}: 과제 자료 목록에 있습니다")
+            else:
+                note(False, f"표 {c['table']}는 과제 자료 목록에 없습니다")
+                want(d["name"], "", c["table"])
+    has = bool(defs.get("exists") and any((defs.get("parsed") or {}).get(k) for k in ("data", "terms", "notation")))
+    return {"has": has, "checks": checks, "add": list(add.values())}
 
 
 def view_guide():
@@ -4421,6 +4657,9 @@ def chat_instructions(chat):
     if chat.project.get("kind") == "chats":
         text += (" 이 대화는 과제 밖의 일반 대화다. 과제 목적 파일 없이 사람의 질문에 바로 답한다. "
                  "이 폴더는 여러 일반 대화가 함께 쓰므로 다른 대화가 만든 파일은 고치지 않고, 작업기록(add_worklog)은 남기지 않는다.")
+    if chat.project.get("kind") != "chats":
+        text += (f" 과제 폴더에 {DEFS_NAME}(자료 정의)가 있으면 쓰는 자료와 판, 용어, 단위와 표기는 그 파일을 따르고, "
+                 "정의와 다르게 조회하거나 계산해야 하면 답에서 밝힌다. 자료 정의 파일은 사람이 정하므로 고치지 않는다.")
     if chat.refs:
         text += (" 참고 폴더: " + ", ".join(chat.refs) + ". 참고 폴더의 파일은 읽기만 하고 고치거나 지우지 않는다. "
                  "만든 결과는 과제 폴더에 저장한다.")
@@ -4955,6 +5194,20 @@ class Handler(BaseHTTPRequestHandler):
                 if not f.exists():
                     f.parent.mkdir(parents=True, exist_ok=True)
                     f.write_text("", encoding="utf-8")
+                if IS_WIN:
+                    os.startfile(str(f))  # noqa: S606
+                self._json({"ok": True, "opened": str(f)})
+            elif u.path == "/api/defs":
+                self._json(defs_info(b.get("project")))
+            elif u.path == "/api/defs/save":
+                self._json(save_defs(b.get("project"), b.get("text", "")))
+            elif u.path == "/api/defs/add":
+                self._json(add_defs(b.get("project"), b.get("items") or []))
+            elif u.path == "/api/defs/open":   # 자료 정의를 이 PC의 기본 프로그램으로 연다. 없으면 틀을 만들어 연다
+                pr = _defs_project(b.get("project"))
+                f = defs_file(pr)
+                if not f.exists():
+                    f.write_text(DEFS_TEMPLATE[_defs_lang(pr)], encoding="utf-8")
                 if IS_WIN:
                     os.startfile(str(f))  # noqa: S606
                 self._json({"ok": True, "opened": str(f)})
