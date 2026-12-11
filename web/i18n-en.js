@@ -19,7 +19,6 @@ window.I18N_EN = {
   "이 과제에는 아직 자료 정의가 없습니다. '고치기'를 눌러 쓰는 자료와 판, 용어, 단위와 표기를 적거나, 답 아래 근거에서 '이 자료를 과제 자료에 더하기'를 누르세요.": "This project has no data definitions yet. Press Edit to write the data and releases, terms, and units and notation, or press 'Add this data to the project' in the source details under an answer.",
   "definitions.md · 이 과제의 모든 대화에 함께 보냅니다. 바뀌면 다음에 보내는 글에 다시 보냅니다": "definitions.md · Sent with every chat in this project. When it changes, it is sent again with the next message",
   "「쓰는 자료와 판」의 표에 자료를 한 줄씩 적습니다(자료 | 판 | 표). 표 밖의 설명과 용어, 단위와 표기는 자유롭게 적습니다": "Write one data source per row in the table under \"Data and releases\" (Data | Release | Tables). Write notes, terms, and units and notation freely outside the table",
-  "이 칸의 글을 복사합니다": "Copy the text in this block",
   "자료 정의는 과제에서 쓸 수 있습니다. 이 대화를 과제로 옮기면 쓸 수 있습니다": "Data definitions work in projects. Move this chat to a project to use them",
   "누르면 바뀐 줄을 보입니다": "Click to show the changed lines",
   "자료 정의 열기": "Open data definitions",

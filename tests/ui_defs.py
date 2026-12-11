@@ -125,7 +125,7 @@ try:
         pg.wait_for_function("()=>document.querySelector('#art .dview')&&document.querySelector('#art .dview').innerText.includes('g3-0.7')", timeout=8000)
         # 답의 코드 칸: 복사 단추
         code = pg.locator("#col .a.md pre").last
-        assert code.locator(".cpy").inner_text() == "복사"
+        assert code.locator(".cpy svg").count() == 1 and code.locator(".cpy").get_attribute("title") == "복사"   # 답 아래 복사 단추와 같은 아이콘
         code.locator(".cpy").click()
         pg.wait_for_selector(".toast:has-text('복사했습니다')", timeout=5000)
         assert pg.evaluate("navigator.clipboard.readText()").strip() == "| 수요 DB(인구·가구 v3) | g3-0.7 |  |"
@@ -156,7 +156,7 @@ try:
         assert "Release: the project uses g3-0.6, this lookup used g3-0.5" in eb and "Check against project data" in eb, eb
         assert "Sent the project's data definitions" in pg.inner_text("#col .dnote >> nth=0")
         assert "The data definitions (definitions.md) changed in this turn · 1 line(s) added · 1 removed" in pg.inner_text("#col .dchg")
-        assert pg.locator("#col .a.md pre .cpy").last.inner_text() == "Copy"
+        assert pg.locator("#col .a.md pre .cpy").last.get_attribute("title") == "Copy"
         assert not errors, errors
         print("영어 화면: 자료 단추와 판, 대조 줄, 알림")
         print("모든 시험 통과")
