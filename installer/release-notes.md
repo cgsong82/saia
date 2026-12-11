@@ -1,12 +1,20 @@
 ## What's new in {version}
 
+- Data definitions now list data sources in a table under "Data and releases", with the columns Data, Release and Tables. New definition files start with this table, and "Edit" adds it to files made in 0.6.5. SAIA checks lookups against the rows of this table only; notes and terms can be written freely around it. Lines written in the 0.6.5 form are still read.
+- Agents may edit `definitions.md` when you ask them to, writing data as table rows. When the file changes during a turn, the chat shows a line with the number of lines added and removed; click it to see them. Agents are told not to change the definitions on their own to fit an answer.
+- "Recheck against the definitions" now appears only when something differs. "Add this data to the project" appears when an answer used data or tables that are not in the list.
+- A release written for a source whose results carry no release information, such as KOSIS, is shown as not checked instead of as different.
+- Lookups whose results do not name a source are no longer added to the list under the server's name (such as "kosis").
+- In a general chat, the source details say that data definitions work in projects.
+- Code blocks in answers and in md files have a Copy button.
+- "Instructions" is no longer on the right of a chat or project. Open your instructions from "My instructions and memory" at the bottom left.
+
+### Earlier in 0.6
+
 - Data definitions for a project. "Data" at the top of a project opens its data definitions on the right: the data sources and releases the project uses, its terms, and its units and notation. They are kept in `definitions.md` in the project folder, and you can edit them there or in your default app.
 - The definitions go to every chat in the project with the next message, whichever agent it uses, and again whenever they change. A short notice in the chat shows when they were sent.
 - The source details under an answer compare the lookups with the definitions: a release that differs from the one fixed for the project, a statistical table that is not in the list, or a data source that is not in the list. The source line shows how many differ.
 - "Add this data to the project" in the source details adds the data and tables an answer used, and creates the file if needed. "Recheck against the definitions" puts a request in the input box for you to send.
-- Rules for new projects tell agents to follow `definitions.md` and not to edit it.
-
-### Earlier in 0.6
 
 - A zero in the answer, such as a growth rate of 0.00, now matches a zero in the lookup results. Before, zeros were never matched and showed as not found.
 
@@ -27,7 +35,7 @@
 
 - "My rules" from 0.5.2 is now "My instructions and memory" at the bottom left. Instructions are one free text box, like the instructions in Claude's settings; what you wrote in 0.5.2 is kept as it is.
 - "Add md file" attaches files such as a style guide. They go into every chat with your instructions. Above 8,000 characters in total SAIA warns you, because every chat reads them; instructions needed only sometimes are better as a skill in My tools.
-- "Instructions" next to "Activity" at the top of a chat opens your instructions on the right, where you can read and edit them. "Open in default app" opens them in Notepad, VS Code or another app; changes made there are picked up when the next chat opens.
+- "Open in default app" in "My instructions and memory" opens your instructions in Notepad, VS Code or another app; changes made there are picked up when the next chat opens.
 - Memory: when you tell an agent to keep doing something from now on, it saves one sentence to your memory and the chat shows a notice with Undo and Move to instructions. Memory goes into every new chat, after your instructions. Agents can also update or merge saved items.
 - Memory is limited to 4,000 characters in total and 200 per item. When it is full, the agent is asked to merge or remove items instead of adding more. You can see, add, edit and delete items in the window, and turn memory off (saved items are kept but not used).
 - Instructions and memory stay on your PC and are not part of an installer you share. Worker and review chats do not change your memory.

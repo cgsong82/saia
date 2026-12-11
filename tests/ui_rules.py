@@ -124,22 +124,9 @@ try:
         pg.locator(".dlg [data-cancel]").click()
         print("내 글과 답에서 고른 문장을 지침에 더함")
 
-        # 5) 대화 머리의 '지침': 오른쪽 판에서 보고, 고쳐 저장한다
-        pg.locator("[data-rulesart]").click()
-        pg.wait_for_selector("#art .rview", timeout=8000)
-        v = pg.inner_text("#art .rview")
-        assert "국가데이터처" in v and "지침 파일: 문체 지침.md" in v and "서술어로 맺는다" in v, v
-        assert "on" in pg.get_attribute("[data-rulesart]", "class") and "on" not in (pg.get_attribute("#gArt", "class") or "")
-        pg.screenshot(path="/tmp/ui_rules_panel.png")
-        pg.click("#rEdit")
-        pg.wait_for_selector("#rpane")
-        pg.fill("#rpane", pg.input_value("#rpane") + "- 판에서 더한 줄\n")
-        pg.click("#rSave")
-        pg.wait_for_selector("#art .rview", timeout=8000)
-        assert "판에서 더한 줄" in pg.inner_text("#art .rview") and "판에서 더한 줄" in MINE.read_text(encoding="utf-8")
-        pg.click("#gArt")   # 작업 현황으로 바꾸면 '지침' 표시는 꺼진다
-        pg.wait_for_function("()=>!document.querySelector('[data-rulesart]').classList.contains('on')", timeout=5000)
-        print("대화 머리의 '지침': 오른쪽 판에서 보고 고쳐 저장")
+        # 5) 지침은 왼쪽 '내 지침과 기억'에서 연다. 0.6.6부터 대화 머리와 과제 탭 줄에는 '지침'이 없다(오른쪽 판은 작업 현황과 과제 자료만)
+        assert pg.locator("[data-rulesart]").count() == 0 and pg.locator("#btnRules").count() == 1
+        print("대화 머리에 '지침' 단추가 없음(왼쪽 '내 지침과 기억'에서 연다)")
 
         # 6) 창에서 기억을 직접 더하고, 고치고, 기억 쓰기를 끄면 지시 파일에서 빠지고, 지운다
         pg.click("#btnRules")

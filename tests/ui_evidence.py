@@ -74,7 +74,8 @@ try:
         pg.wait_for_selector("#col .ebox", timeout=5000)
         assert pg.eval_on_selector("#col .enum.ok", under) == "solid"    # 펼치면 일치한 숫자에 밑줄이 보인다
         box = pg.inner_text("#col .ebox")
-        for w in ("count", "65세 이상 여부 = 65세 이상", "표 3행", "g3-0.5", "인구·가구 v3", "일반가구 밖 가구", "숫자 대조", "호출 1 · count", "174만 (1,737,745)"):
+        for w in ("count", "65세 이상 여부 = 65세 이상", "표 3행", "g3-0.5", "인구·가구 v3", "일반가구 밖 가구", "숫자 대조", "호출 1 · count", "174만 (1,737,745)",
+                  "자료 정의는 과제에서 쓸 수 있습니다. 이 대화를 과제로 옮기면 쓸 수 있습니다"):   # 일반 대화에는 과제 자료 대조 대신 안내 한 줄
             assert w in box, (w, box)
         pg.screenshot(path="/tmp/ui_evidence_open.png")
         pg.locator("#col [data-evcopy]").click()

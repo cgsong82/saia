@@ -165,6 +165,9 @@ def evidence_prompt(rid, sid):
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 
 
+CWD = {}   # session/new에서 받은 과제 폴더
+
+
 def kosis_prompt(rid, sid):
     """실제 KOSIS MCP 응답(표 구조 조회, 자료 조회)을 받아 답을 쓴다. 안내문, 분류 코드, 나이 구간, 계산한 값이 섞인 답."""
     data = Path(__file__).resolve().parent / "data"
@@ -270,8 +273,16 @@ def run_prompt(rid, params):
         return kosis_prompt(rid, sid)
     if text.split("\n")[-1].startswith("정의 받았나"):   # 이번 글 앞에 과제 자료 정의가 함께 왔는지 답한다
         got = "[과제 자료 정의: definitions.md]" in text
-        m = re.search(r"판: (\S+)", text)
+        m = re.search(r"\b(g\d-\d[\d.]*)", text.split("[자료 정의 끝]")[0])
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "정의 받음: " + ("예" if got else "아니오") + (f" ({m.group(1)})" if got and m else "")}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
+    if text.split("\n")[-1].startswith("정의 고쳐"):   # 사람의 요청을 받아 과제 폴더의 definitions.md를 고치고, 바꾼 줄을 코드 칸으로 보인다
+        f = os.path.join(CWD.get("dir") or os.getcwd(), "definitions.md")
+        old_t = open(f, encoding="utf-8").read()
+        open(f, "w", encoding="utf-8").write(old_t.replace("g3-0.6", "g3-0.7"))
+        row = next((x for x in open(f, encoding="utf-8").read().splitlines() if "g3-0.7" in x), "")
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "자료 정의의 판을 고쳤습니다.\n\n```\n" + row + "\n```\n"}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
         return
     if text.split("\n")[-1].startswith("숫자만 써"):   # 자료 조회 없이 숫자를 쓴다
@@ -407,6 +418,7 @@ for line in sys.stdin:
         send({"jsonrpc": "2.0", "id": rid, "result": dict({"sessionId": "s-" + str(os.getpid())}, **session_extra())})
     elif m == "session/new":
         sys.stderr.write(f"mcpServers={len(p.get('mcpServers', []))} cwd={p.get('cwd')}\n")
+        CWD["dir"] = p.get("cwd") or ""
         send({"jsonrpc": "2.0", "id": rid, "result": dict({"sessionId": "s1"}, **session_extra())})
         if "--startup" in sys.argv:   # codex-acp처럼 게이트 연결 결과를 도구 줄로 알린다
             for g in ("stats", "data", "docs", "budget"):
