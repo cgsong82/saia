@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.2"
+APP_VERSION = "0.6.3"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -3519,6 +3519,11 @@ META_TOOL_RX = re.compile(r"(?i)search|list|info|meta|valid|code|catalog|recipe|
 TABLE_KEY_RX = re.compile(r"(?i)^(?:tbl_?id|table_?id|stat_?id)$")   # 조회 인자 가운데 통계표 번호(KOSIS의 tblId 등)
 APPROX_RX = re.compile(r"(?:약|대략|거의|가량|정도|어림)\s*$")
 AGE_LABEL_RX = re.compile(r"\s*(?:세|살)\s*(?:이상|이하|미만|초과)")
+RANGE_TO_AGE_RX = re.compile(r"\s*[~∼〜–-]\s*\d+\s*(?:세|살)")      # 「15~64세」의 15
+RANGE_FROM_RX = re.compile(r"\d\s*[~∼〜–-]\s*$")                       # 「15~64세」의 64(앞쪽)
+AGE_UNIT_RX = re.compile(r"\s*(?:세|살)")
+PER_BASE_RX = re.compile(r"\s*(?:명|인|가구|세대)?\s*당")             # 「100명당」 같은 비율의 기준
+THRESHOLD_RX = re.compile(r"\s*(?:명|세|개|건|가구)?\s*(?:(?:을|를|이|가)?\s*(?:넘|웃돌|밑돌|상회|하회)|이상|이하|미만|초과)")   # 「40%를 넘는다」 같은 기준선
 
 
 def _num_value(m):
@@ -3550,6 +3555,10 @@ def answer_numbers(text, skip_values=()):
             continue
         if plain and AGE_LABEL_RX.match(t, m.end()):   # 「65세 이상」 같은 나이 구간
             continue
+        if plain and (RANGE_TO_AGE_RX.match(t, m.end()) or (RANGE_FROM_RX.search(t[max(0, m.start() - 8):m.start()]) and AGE_UNIT_RX.match(t, m.end()))):
+            continue   # 「0~14세」「15~64세」 같은 나이 구간
+        if PER_BASE_RX.match(t, m.end()) or THRESHOLD_RX.match(t, m.end()):
+            continue   # 「100명당」의 기준 수, 「40%를 넘는다」의 기준선은 자료의 값이 아니다
         key = re.sub(r"\s+", "", m.group(0))
         if key in seen:
             continue

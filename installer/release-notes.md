@@ -1,5 +1,9 @@
 ## What's new in {version}
 
+- The number check skips more numbers that are not values from the data: age ranges written with a tilde ("0~14세", "15~64세"), the base of a rate ("100명당"), and thresholds ("40%를 넘습니다", "20% 이상"). In a KOSIS test these had been reported as not found, or matched to an unrelated value.
+
+### Earlier in 0.6.2
+
 - In an answer, only numbers not found in the lookup results are marked (amber). Numbers that match are underlined only while the source details are open, or show their match when you hover. A match means the same number appears in the results, not that it was put in the right row or column, so it is no longer shown on every number.
 - A table in an answer gets one line under it instead of marks on every cell, for example "All 6 numbers in this table match the results of call 2", or how many were not found.
 - The line under the answer now reads like a source note in a report: "출처: 국가통계포털(KOSIS), 「장래인구추계」(DT_1BPA002) · retrieved … · 2 calls". The table numbers come from the lookups that returned data; tables only looked up for their structure are left out.

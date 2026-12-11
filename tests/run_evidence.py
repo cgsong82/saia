@@ -111,6 +111,11 @@ assert k["28"]["ok"] and k["28"]["call"] == 0, k["28"]               # 「28건�
 assert not k["31"]["ok"], k["31"]                                      # 분류 코드 `31`이나 31.3(반올림)과 맞추지 않는다: 정수는 그대로 같아야 한다
 assert not k["100"]["ok"]
 
+# 7-1. 나이 구간(0~14세, 15~64세), 비율의 기준 수(100명당), 기준선(40%를 넘는다)은 대조하지 않는다. 계산한 차이·비율은 찾지 못함으로 남는다
+ns = [n["text"] for n in saia.answer_numbers("총부양비는 15~64세 100명당 부양할 0~14세와 65세 이상 인구입니다. 65세 이상 구성비는 어느 가정에서도 2075년에 40%를 넘습니다. "
+                                              "고령인구 비율이 20%를 넘어서고, 인구 1,000명당 3.5명입니다. 2075년 총인구는 14,909,308명(28.8%) 적습니다. 15-64세 인구는 46.9%입니다.")]
+assert ns == ["3.5", "14,909,308", "28.8%", "46.9%"], ns
+
 # 8. 같은 출처의 자료 표 둘: 출처 하나에 표 번호를 모아 붙인다
 ev = saia.evidence_for(call("w1", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA002"}, KOS_DATA)
                        + call("w2", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA101"}, KOS_DATA)
