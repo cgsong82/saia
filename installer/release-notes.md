@@ -1,10 +1,13 @@
 ## What's new in {version}
 
-- The settings of a chat have the same names everywhere: on the new chat screen, in the menu of an open chat, and in the new chat window of a project. On the Korean screen they are 모델 (model), 추론 수준 (reasoning), 울트라코드 (Ultracode) and 모드 (mode). The values keep the names the agent gives them, such as High, On or Auto.
-- The new chat window of a project has an Ultracode column when the chosen agent offers it, so a project chat can start with Ultracode on or off.
+- "My rules" at the bottom left holds your own instructions for every chat and project, such as how to answer and how to write terms. It starts with three headings to write under. A project's own rules win where they differ. Rules apply to chats you open after saving.
+- Choose which agents get your rules (Claude, Codex, the local model). SAIA writes them into each agent's instruction file in the SAIA folder, in a marked section, and leaves anything else in that file as it is. The rules stay on your PC and are not part of an installer you share.
+- A bookmark button under your message, and under an answer, adds a line to My rules. Under an answer, select the sentence first. You can edit the line before adding it.
 
 ### Earlier in 0.5
 
+- The settings of a chat have the same names everywhere: on the new chat screen, in the menu of an open chat, and in the new chat window of a project. On the Korean screen they are 모델 (model), 추론 수준 (reasoning), 울트라코드 (Ultracode) and 모드 (mode). The values keep the names the agent gives them, such as High, On or Auto.
+- The new chat window of a project has an Ultracode column when the chosen agent offers it, so a project chat can start with Ultracode on or off.
 - On the new chat screen, after choosing an agent you can choose its model, reasoning, Ultracode and mode, the same way as inside a chat. The chat starts with these settings.
 - Hover over the ⓘ next to Ultracode to see what it does.
 - Menus for these settings open above or below the button, wherever there is more room.

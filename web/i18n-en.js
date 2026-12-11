@@ -8,6 +8,24 @@ window.I18N_EN = {
   "새 과제": "New project",
   "＋ 새 과제": "＋ New project",
   "내 도구": "My tools",
+  "내 규칙": "My rules",
+  "모든 대화에 적용할 내 지시(문체, 표기 등) 보기·고치기": "View and edit your instructions for every chat (style, spelling, and so on)",
+  "비어 있음": "Empty",
+  "모든 대화와 과제에 적용됩니다. 과제 규칙과 다르면 과제 규칙을 따릅니다. 저장한 뒤 새로 여는 대화부터 적용됩니다.": "They apply to every chat and project. Where they differ from a project's rules, the project's rules win. They apply to chats you open after saving.",
+  "제목 아래에 적으세요. 예: 대답은 한국어로 한다. 통계청은 「국가데이터처」로 쓴다.": "Write under the headings. For example: Answer in plain English. Write dates as 5 November 2026.",
+  "적용할 에이전트": "Agents to apply to",
+  "내 규칙을 저장했습니다": "Saved your rules",
+  "내 규칙을 읽지 못했습니다": "Could not read your rules",
+  "내 규칙에 더하기": "Add to my rules",
+  "아래 문장을 내 규칙 끝에 한 줄로 더합니다. 새로 여는 대화부터 모든 대화에 적용됩니다. 규칙으로 남길 문장만 남기고 고쳐 쓰세요.": "Adds the text below as one line at the end of your rules. It applies to every chat you open from now on. Keep only what should become a rule.",
+  "내 규칙 열기": "Open my rules",
+  "더하기": "Add",
+  "더할 문장을 적으세요": "Enter the text to add",
+  "더할 문장이 비어 있습니다": "The text to add is empty",
+  "내 규칙에 더했습니다": "Added to your rules",
+  "답에서 규칙으로 남길 문장을 끌어서 고른 뒤 누르세요": "Select the sentence in the answer that should become a rule, then press this button",
+  "내 규칙에 더하기: 이 글(고른 부분이 있으면 그 부분)을 모든 대화에 적용할 규칙으로 남깁니다": "Add to my rules: keep this message (or the part you selected) as a rule for every chat",
+  "내 규칙에 더하기: 답에서 고른 문장을 모든 대화에 적용할 규칙으로 남깁니다": "Add to my rules: keep the sentence you selected in the answer as a rule for every chat",
   "공용 도구와 내가 설치한 도구(스킬) 보기·설치": "View and install shared tools and your own tools (skills)",
   "모델 상태": "Models",
   "모델 연결과 로그인 상태 보기": "Model connections and sign-in status",
@@ -461,6 +479,8 @@ window.I18N_EN = {
 const DUR = s => s.replace(/(\d+)일/g, "$1d ").replace(/(\d+)시간/g, "$1h ").replace(/(\d+)분/g, "$1m ").replace(/(\d+)초/g, "$1s ").replace(/\s+$/, "").replace(/\s+/g, " ");
 window.I18N_POST = s => s.replace(/ · (주 모델|내부 작업|검토)/g, (_, r) => " · " + ({"주 모델": "Main", "내부 작업": "Worker", "검토": "Review"}[r]));   // 대화 이름 안의 역할 이름
 window.I18N_RX = [
+  [String.raw`([\d,]+)자 · ([\d,]+)자가 넘으면 모든 대화에서 읽는 양이 많아집니다`, "$1 characters · above $2 characters, every chat has more to read"],   // 내 규칙 글자 수
+  [String.raw`([\d,]+)자`, "$1 characters"],
   ["(.+)에 저장했습니다", "Saved to $1"],
   ["「(.+)」 과제로 옮겼습니다 \\(파일 (\\d+)개\\)", "Moved to the project “$1” ($2 files)"],
   ["「(.+)」 과제로 옮겼습니다", "Moved to the project “$1”"],

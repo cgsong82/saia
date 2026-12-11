@@ -108,6 +108,8 @@ body.resizing{cursor:col-resize;user-select:none}
 .trow .tbtns{display:flex;flex-direction:column;gap:4px}
 .chips2{display:flex;flex-wrap:wrap;gap:6px}.chips2 span{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:1px 9px;color:var(--muted)}
 .dlg.wide{width:560px}
+#rtext{font:12.5px/1.6 var(--mono,ui-monospace,Consolas,monospace);min-height:220px}
+.rcount{font-size:11.5px;color:var(--muted);text-align:right;margin-top:3px}.rcount.over{color:var(--wait)}
 .mrows{display:flex;flex-direction:column;gap:2px;margin-top:4px}
 .mrow{display:grid;grid-template-columns:18px 104px 1fr auto;gap:8px;align-items:center;padding:7px 4px;border-top:1px solid var(--line);font-size:12.5px}
 .mrow:first-child{border-top:none}
@@ -384,6 +386,7 @@ html[lang=en] .dlg .hint{word-break:normal;overflow-wrap:anywhere}
     <div class="rcl" id="rlist"></div>
   </div>
   <div class="side-foot"><button class="ghost mstat" id="btnTools" title="공용 도구와 내가 설치한 도구(스킬) 보기·설치"><span class="tico">⚒</span>내 도구<span class="sum" id="toolSum"></span></button>
+    <button class="ghost mstat" id="btnRules" title="모든 대화에 적용할 내 지시(문체, 표기 등) 보기·고치기"><span class="tico">✎</span>내 규칙<span class="sum" id="ruleSum"></span></button>
     <button class="ghost mstat" id="btnModels" title="모델 연결과 로그인 상태 보기"></button>
     <button class="ghost mstat" id="btnVer" title="버전과 새 버전 확인"><span class="tico">ⓘ</span>버전<span class="sum" id="verSum"></span></button></div>
 </aside>
@@ -788,6 +791,37 @@ function fillTools(d){
 function dlgTools(){
   const d=dialog(`<h4>내 도구</h4><div id="tbody"></div><div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
   d.id="tdlg";d.querySelector(".dlg").classList.add("wide");fillTools(d);loadTools();
+}
+/* ---------- 내 규칙(모든 대화에 적용하는 개인 지시) ---------- */
+async function loadRules(){try{S.rules=await api("/api/rules?lang="+(I18N.lang||"ko"))}catch(e){S.rules=null}renderRuleSum()}
+function renderRuleSum(){const el=$("#ruleSum");if(!el)return;const r=S.rules;el.textContent=r?(r.saved&&r.chars?r.chars.toLocaleString()+"자":"비어 있음"):""}
+function ruleCount(n,warn){return n>warn?`${n.toLocaleString()}자 · ${warn.toLocaleString()}자가 넘으면 모든 대화에서 읽는 양이 많아집니다`:`${n.toLocaleString()}자`}
+async function dlgRules(){
+  await loadRules();const r=S.rules;if(!r){toast("내 규칙을 읽지 못했습니다");return}
+  const d=dialog(`<h4>내 규칙</h4>
+    <div class="hint">모든 대화와 과제에 적용됩니다. 과제 규칙과 다르면 과제 규칙을 따릅니다. 저장한 뒤 새로 여는 대화부터 적용됩니다.</div>
+    <div class="hint">제목 아래에 적으세요. 예: 대답은 한국어로 한다. 통계청은 「국가데이터처」로 쓴다.</div>
+    <textarea id="rtext" rows="14" spellcheck="false"></textarea><div class="rcount" id="rcount"></div>
+    ${r.agents.length?`<div class="ags" id="ragents"><span class="lb">적용할 에이전트</span>${r.agents.map(a=>`<label title="${esc(a.file)}"><input type="checkbox" data-rag="${esc(a.id)}" ${a.on?"checked":""}>${esc(a.name)}</label>`).join("")}</div>`:""}
+    <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>저장</button></div>`,
+    async d=>{const agents=[...d.querySelectorAll("[data-rag]")].filter(x=>x.checked).map(x=>x.dataset.rag);
+      S.rules=await api("/api/rules/save",{text:d.querySelector("#rtext").value,agents,lang:I18N.lang||"ko"});renderRuleSum();toast("내 규칙을 저장했습니다")});
+  d.id="rdlg";d.querySelector(".dlg").classList.add("wide");
+  const ta=d.querySelector("#rtext"),cnt=d.querySelector("#rcount");ta.value=r.text;   // 사용자가 쓴 글은 번역하지 않게 값으로 넣는다
+  const upd=()=>{const n=ta.value.split("\n").filter(x=>x.trim()&&!/^\s*#/.test(x)).join("\n").length;cnt.textContent=ruleCount(n,r.warn);cnt.classList.toggle("over",n>r.warn)};
+  ta.oninput=upd;upd();
+}
+function selIn(el){const s=window.getSelection();if(!s||s.isCollapsed||!el)return "";const t=s.toString().trim();
+  return t&&el.contains(s.anchorNode)&&el.contains(s.focusNode)?t:""}
+function dlgAddRule(text){
+  const d=dialog(`<h4>내 규칙에 더하기</h4>
+    <div class="hint">아래 문장을 내 규칙 끝에 한 줄로 더합니다. 새로 여는 대화부터 모든 대화에 적용됩니다. 규칙으로 남길 문장만 남기고 고쳐 쓰세요.</div>
+    <textarea id="artext" rows="4"></textarea>
+    <div class="foot"><button data-cancel>취소</button><button id="aropen">내 규칙 열기</button><button class="primary" data-ok>더하기</button></div>`,
+    async d=>{const t=d.querySelector("#artext").value;if(!t.trim())throw new Error("더할 문장을 적으세요");
+      S.rules=await api("/api/rules/add",{text:t,lang:I18N.lang||"ko"});renderRuleSum();toast("내 규칙에 더했습니다")});
+  d.querySelector("#artext").value=text||"";
+  d.querySelector("#aropen").onclick=()=>{d.remove();dlgRules()};
 }
 /* ---------- 버전과 업데이트 ---------- */
 async function loadUpdate(){try{S.upd=await api("/api/update")}catch(e){S.upd=null}renderVer()}
@@ -1218,7 +1252,8 @@ const IC={retry:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.6M4 5
   search:'<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>',
   proj:'<svg viewBox="0 0 24 24"><path d="M3.5 9.5h17v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M5.5 6.5h13M8 3.5h8"/></svg>',
   chat:'<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 0-6.9 12.1L4 20l4-1.1A8 8 0 1 0 12 4z"/></svg>',
-  folder:'<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>'};
+  folder:'<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>',
+  rule:'<svg viewBox="0 0 24 24"><path d="M6.5 4h11v16l-5.5-3.8L6.5 20z"/><path d="M12 7.5v5M9.5 10h5"/></svg>'};
 function ago(t){if(!t)return "";const s=Date.now()/1000-t;if(s<60)return "방금";if(s<3600)return Math.floor(s/60)+"분 전";if(s<86400)return Math.floor(s/3600)+"시간 전";
   const d=new Date(t*1000);return (d.getMonth()+1)+"월 "+d.getDate()+"일"}
 function patchList(col,parts){   // 항목마다 칸을 두고, 글이 바뀐 칸만 바꾼다(글을 받는 동안 화면 전체가 다시 그려져 커서가 떨리지 않게)
@@ -1277,7 +1312,7 @@ function renderChat(c){
     const h=itemHtml(it,i);if(h)parts.push({k:String(i),h});
   });
   function itemHtml(it,i){
-    if(it.k==="user")return it.from?`<div class="u fw"><div class="from">${esc(it.from)}에서 ${it.byAgent?"맡긴 일":"넘어온 글"}${it.note?" · 요청: "+esc(it.note):""}</div><div class="md">${md(it.t.replace(/^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?/,"").replace(/\n\n\[(내부 작업|검토) 안내\][\s\S]*$/,""))}</div></div>`:`<div class="uw ${i===lastUser?"last":""}">${c._editing===it.at&&!it.old?`<div class="uedit"><textarea data-etext="1" rows="3">${esc(c._editInit??it.t)}</textarea><div class="ueb"><button data-ecancel="1">취소</button><button class="primary" data-esend="${it.at}">보내기</button></div></div>`:`<div class="u">${esc(it.t)}</div>`}${it.files&&it.files.length?`<div class="ufiles">${it.files.map(f=>`<button class="file" data-art="${esc(f)}" title="${esc(f)}"><span class="ext">${esc(extOf(f).toUpperCase()||"파일")}</span><span class="fn">${esc(String(f).split("/").pop())}</span></button>`).join("")}</div>`:""}${c._editing===it.at&&!it.old?"":`<div class="uacts"><span class="ago" title="${esc(new Date((it.time||0)*1000).toLocaleString())}">${ago(it.time)}</span>${it.nver>1?`<span class="ver"><button class="ib" data-ver="${it.at}:-1" ${it.cur<=1?"disabled":""} title="앞의 시도">‹</button>${it.cur}/${it.nver}<button class="ib" data-ver="${it.at}:1" ${it.cur>=it.nver?"disabled":""} title="다음 시도">›</button></span>`:""}${it.old?"":`<button class="ib" data-retry="${it.at}" title="다시 시도: 이 글부터 새로 답하게 합니다">${IC.retry}</button><button class="ib" data-edit="${i}" title="고쳐 보내기">${IC.edit}</button>`}<button class="ib" data-ucopy="${i}" title="복사">${IC.copy}</button></div>`}</div>`;
+    if(it.k==="user")return it.from?`<div class="u fw"><div class="from">${esc(it.from)}에서 ${it.byAgent?"맡긴 일":"넘어온 글"}${it.note?" · 요청: "+esc(it.note):""}</div><div class="md">${md(it.t.replace(/^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?/,"").replace(/\n\n\[(내부 작업|검토) 안내\][\s\S]*$/,""))}</div></div>`:`<div class="uw ${i===lastUser?"last":""}">${c._editing===it.at&&!it.old?`<div class="uedit"><textarea data-etext="1" rows="3">${esc(c._editInit??it.t)}</textarea><div class="ueb"><button data-ecancel="1">취소</button><button class="primary" data-esend="${it.at}">보내기</button></div></div>`:`<div class="u">${esc(it.t)}</div>`}${it.files&&it.files.length?`<div class="ufiles">${it.files.map(f=>`<button class="file" data-art="${esc(f)}" title="${esc(f)}"><span class="ext">${esc(extOf(f).toUpperCase()||"파일")}</span><span class="fn">${esc(String(f).split("/").pop())}</span></button>`).join("")}</div>`:""}${c._editing===it.at&&!it.old?"":`<div class="uacts"><span class="ago" title="${esc(new Date((it.time||0)*1000).toLocaleString())}">${ago(it.time)}</span>${it.nver>1?`<span class="ver"><button class="ib" data-ver="${it.at}:-1" ${it.cur<=1?"disabled":""} title="앞의 시도">‹</button>${it.cur}/${it.nver}<button class="ib" data-ver="${it.at}:1" ${it.cur>=it.nver?"disabled":""} title="다음 시도">›</button></span>`:""}${it.old?"":`<button class="ib" data-retry="${it.at}" title="다시 시도: 이 글부터 새로 답하게 합니다">${IC.retry}</button><button class="ib" data-edit="${i}" title="고쳐 보내기">${IC.edit}</button>`}<button class="ib" data-ucopy="${i}" title="복사">${IC.copy}</button><button class="ib" data-urule="${i}" title="내 규칙에 더하기: 이 글(고른 부분이 있으면 그 부분)을 모든 대화에 적용할 규칙으로 남깁니다">${IC.rule}</button></div>`}</div>`;
     if(it.k==="text")return `<div class="a md">${md(it.t)}</div>`;
     if(it.k==="think")return `<div class="think ${open["th"+i]?"open":""}" data-open="th${i}">생각 ${open["th"+i]?"▾":"▸"}<div class="body">${esc(it.t)}</div></div>`;
     if(it.k==="tool")return `<div class="tool"><div class="h" data-open="tl${i}"><span class="tt">${open["tl"+i]?"▾":"▸"} ${esc(shortTitle(it.title))}</span><span class="st">${TOOLST[it.status]||esc(it.status)}</span></div>${open["tl"+i]?`<pre>${esc(toolText(it))}</pre>`:""}</div>`;
@@ -1292,7 +1327,7 @@ function renderChat(c){
     if(it.k==="auth")return `<div class="perm ${it.done||c.status!=="auth"?"done":""}"><div class="t">${esc(c.title)} 로그인이 필요합니다</div>
       <div class="muted" style="font-size:12px">__APP__는 ${esc(c.title)} 기록을 개인 앱과 따로 둡니다. 처음 한 번만 로그인하면 됩니다.</div>
       ${c.status==="auth"?`<div class="acts">${it.methods.map(m=>`<button class="primary" data-auth="${esc(m.id)}" title="${esc(m.description||"")}">${esc(m.name)}</button>`).join("")}</div>`:""}</div>`;
-    if(it.k==="end")return (it.t.trim()||it.uat>=0)?`<div class="end">${it.t.trim()?`<button class="ib" data-copy="${i}" title="복사">${IC.copy}</button>`:""}${it.uat>=0&&!it.old?`<button class="ib" data-retry="${it.uat}" title="다시 시도: 이 답을 지우고 새로 답하게 합니다">${IC.retry}</button>`:""}${it.t.trim()?`<button class="ib" data-fwd="${i}" title="다른 대화에 넘기기">${IC.fwd}</button>`:""}</div>`:"";
+    if(it.k==="end")return (it.t.trim()||it.uat>=0)?`<div class="end">${it.t.trim()?`<button class="ib" data-copy="${i}" title="복사">${IC.copy}</button>`:""}${it.uat>=0&&!it.old?`<button class="ib" data-retry="${it.uat}" title="다시 시도: 이 답을 지우고 새로 답하게 합니다">${IC.retry}</button>`:""}${it.t.trim()?`<button class="ib" data-fwd="${i}" title="다른 대화에 넘기기">${IC.fwd}</button><button class="ib" data-arule="${i}" title="내 규칙에 더하기: 답에서 고른 문장을 모든 대화에 적용할 규칙으로 남깁니다">${IC.rule}</button>`:""}</div>`:"";
     if(it.k==="gates"){const own=Object.keys(it.own),fail=Object.entries(it.fail);let h="";
       if(own.length)h+=`<div class="sys">게이트 ${own.length}곳은 ${esc(c.title)}에 이미 설정된 연결을 씁니다</div>`;
       if(fail.length)h+=`<div class="err" title="${esc(fail.map(([k,v])=>k+": "+v).join("\n"))}">연결 실패: ${fail.map(([k])=>esc(k)).join(", ")}</div>`;
@@ -1347,6 +1382,10 @@ function renderChat(c){
   $("#col").querySelectorAll("[data-ver]").forEach(b=>b.onclick=()=>{const [at,d]=b.dataset.ver.split(":").map(Number);const it=items.find(x=>x.k==="user"&&x.at===at);if(!it)return;
     const next=it.cur+d;c._ver=Object.assign({},c._ver||{});if(next>=it.nver)delete c._ver[at];else c._ver[at]=next-1;renderChat(c)});
   $("#col").querySelectorAll("[data-ucopy]").forEach(b=>b.onclick=()=>{navigator.clipboard.writeText(items[+b.dataset.ucopy].t);toast("복사했습니다")});
+  $("#col").querySelectorAll("[data-urule],[data-arule]").forEach(b=>{let pick="";b.onmousedown=()=>{pick=selIn(b.dataset.arule!==undefined?$("#col"):b.closest(".itm"))};   // 단추를 누르는 순간 선택이 풀리기 전에 고른 글을 잡아 둔다
+    b.onclick=()=>{const it=items[+(b.dataset.urule??b.dataset.arule)];
+      if(b.dataset.arule!==undefined&&!pick){toast("답에서 규칙으로 남길 문장을 끌어서 고른 뒤 누르세요");return}
+      dlgAddRule(pick||it.t)}});
   const et=$("#col").querySelector("[data-etext]");if(et){et.oninput=()=>{c._editText=et.value};if(document.activeElement!==et){et.focus();et.setSelectionRange(et.value.length,et.value.length)}
     et.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("#col").querySelector("[data-esend]").click()}if(e.key==="Escape"){c._editing=null;c._editText=null;renderChat(c)}}}
   $("#col").querySelectorAll("[data-ecancel]").forEach(b=>b.onclick=()=>{c._editing=null;c._editText=null;renderChat(c)});
@@ -1719,7 +1758,7 @@ function listen(){
 }
 async function runCheck(){S.check=null;renderChips();try{S.check=await api("/api/check")}catch(e){S.check=null}renderChips();if(curProject()&&S.tab[S.cur]==="home")renderMain()}
 $("#btnModels").onclick=dlgModels;
-$("#btnCreate").onclick=ev=>{ev.stopPropagation();createMenu(ev.currentTarget)};$("#btnSearch").onclick=dlgSearch;
+$("#btnCreate").onclick=ev=>{ev.stopPropagation();createMenu(ev.currentTarget)};$("#btnSearch").onclick=dlgSearch;$("#btnRules").onclick=dlgRules;
 document.querySelectorAll("aside [data-ic]").forEach(el=>el.innerHTML=IC[el.dataset.ic]);
 document.querySelectorAll("aside .ssec").forEach(h=>h.onclick=()=>{const f=sideFold();f[h.dataset.sec]=!f[h.dataset.sec];try{localStorage.setItem("__LSP__-sfold",JSON.stringify(f))}catch(e){}renderSide()});
 addEventListener("keydown",e=>{if(!(e.ctrlKey||e.metaKey)||e.shiftKey||e.altKey)return;const k=e.key.toLowerCase();
@@ -1741,7 +1780,7 @@ window.I18N_KEEP=()=>{   // 한/EN을 바꾸면 화면을 새로 고치므로, �
     draft:c?(($("#view .composer textarea")||{}).value??c._draft??""):"",gdraft:($("#gq")||{}).value??S.gdraft??"",top:box?box.scrollTop:null,bottom:box?box.scrollHeight-box.scrollTop-box.clientHeight<60:true}))};
 (async()=>{try{S.open=JSON.parse(localStorage.getItem("__LSP__-open")||"{}")}catch(e){S.open={}}
   let keep=null;try{keep=JSON.parse(sessionStorage.getItem("__LSP__-keep")||"null");sessionStorage.removeItem("__LSP__-keep")}catch(e){}
-  await loadState();S.cur=null;S.booting=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();
+  await loadState();S.cur=null;S.booting=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();loadRules();
   const kp=keep&&keep.cur&&S.projects.find(p=>p.id===keep.cur);
   if(kp){   // 한/EN을 바꾸고 새로 고친 경우: 보던 화면으로 돌아간다
     S.booting=false;S.cur=kp.id;if(keep.tab)S.tab[kp.id]=keep.tab;Object.assign(S.shown,keep.shown||{});S.gdraft=keep.gdraft||"";

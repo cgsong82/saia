@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.5.2"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -72,17 +72,17 @@ NAMES = {"purpose": "purpose.md", "worklog": "worklog.md", "results": "results",
 KNOWN_AGENTS = {
     "local": {"name": "로컬 모델", "note": "", "mark": "L", "cmd": ["opencode", "acp"], "external": False,
               "env": {"OPENCODE_CONFIG_DIR": "runtime/opencode-home"},   # 내 도구(스킬)를 이 앱 전용 폴더에서 읽게 한다
-              "skills_dir": "runtime/opencode-home/skills",
+              "skills_dir": "runtime/opencode-home/skills", "rules_file": "runtime/opencode-home/AGENTS.md",
               "install": "OpenCode가 설치되어 있지 않습니다. 모델 상태 창에서 '설치'를 누른 뒤 다시 여세요."},
     "claude": {"name": "Claude", "note": "Anthropic", "mark": "C", "cmd": ["claude-agent-acp"], "external": True,
                "env": {"CLAUDE_CONFIG_DIR": "runtime/claude-home"},   # 이 앱의 Claude 로그인·설정·기록을 개인 Claude Code와 나눈다
-               "skills_dir": "runtime/claude-home/skills",
+               "skills_dir": "runtime/claude-home/skills", "rules_file": "runtime/claude-home/CLAUDE.md",
                "login": "terminal", "login_file": ".credentials.json",   # 로그인은 새 창에서 Claude 명령으로 한다
                "login_args": ["--cli", "auth", "login", "--claudeai"], "logout_args": ["--cli", "auth", "logout"],
                "install": "Claude 연결 프로그램(claude-agent-acp)이 설치되어 있지 않습니다. 모델 상태 창에서 '설치'를 누른 뒤 다시 여세요."},
     "codex": {"name": "Codex", "note": "OpenAI", "mark": "X", "cmd": ["codex-acp"], "external": True,
               "env": {"CODEX_HOME": "runtime/codex-home"},   # 이 앱의 Codex 기록을 개인 ChatGPT·Codex 기록과 나눈다
-              "login_file": "auth.json", "skills_dir": "runtime/codex-home/skills",
+              "login_file": "auth.json", "skills_dir": "runtime/codex-home/skills", "rules_file": "runtime/codex-home/AGENTS.md",
               "login_cmd": ["codex", "login"], "logout_cmd": ["codex", "logout"],   # Codex CLI로 로그인한다(새 창, 브라우저)
               "install": "Codex 연결 프로그램(codex-acp)이 설치되어 있지 않습니다. 모델 상태 창에서 '설치'를 누른 뒤 다시 여세요."},
     "gemini": {"name": "Gemini", "note": "Google", "mark": "G", "cmd": ["agy", "acp"], "external": True,
@@ -513,6 +513,137 @@ def tools_state():
         mine.append(t)
     return {"common": [{"name": f"{PREFIX}-{g}", "kind": "게이트"} for g in (CFG["gates"] if CFG.get("gate_url") else [])], "mine": mine, "agents": agents,
             "mcp_agents": [{"id": aid, "name": spec["name"], "mark": spec.get("mark", "?")} for aid, spec in CFG["agents"].items()]}
+
+
+# ------------------------------------------------------------------------------------------ 내 규칙(모든 대화에 적용하는 개인 지시)
+# 원본은 runtime 폴더에 두어 배포 묶음에 들어가지 않게 한다. 저장하면 고른 에이전트의 사용자 지시 파일
+# (그 에이전트가 모든 작업에서 읽는 파일: Claude는 CLAUDE.md, Codex와 OpenCode는 AGENTS.md)의 표시한 구간에 옮겨 적는다.
+RULES_FILE = ROOT / "runtime" / "my-rules.md"
+RULES_STATE = ROOT / "runtime" / "my-rules.json"   # 적용할 에이전트와 머리말 언어
+RULES_WARN = 8000   # 이 글자 수를 넘으면 화면에서 경고만 한다(내가 쓰는 것이라 막지 않는다)
+RULES_BEGIN, RULES_END = "<!-- saia-my-rules:begin -->", "<!-- saia-my-rules:end -->"
+RULES_LOCK = threading.Lock()
+RULES_HEADINGS = {"ko": ["내 소개", "답하는 방식", "용어와 표기"], "en": ["About me", "How to answer", "Terms and spelling"]}
+RULES_HEAD = {
+    "ko": ("# 내 규칙\n아래는 사용자가 {app}에 적어 둔 개인 지시이며 모든 대화에 적용한다. "
+           "과제 폴더의 규칙 파일과 다르면 과제 규칙을 따른다. 이 구간은 {app}가 고치므로 직접 고치지 않는다."),
+    "en": ("# My rules\nThese are the user's personal instructions, saved in {app}, and they apply to every conversation. "
+           "Where they differ from the project folder's rule file, follow the project rules. {app} maintains this section; do not edit it."),
+}
+
+
+def rules_path(agent_id):
+    v = (CFG["agents"].get(agent_id) or {}).get("rules_file")
+    if not v:
+        return None
+    p = Path(os.path.expanduser(v))
+    return p if p.is_absolute() else ROOT / p
+
+
+def rules_agents():
+    """내 규칙을 옮겨 적을 수 있는 에이전트(이 앱 전용 폴더가 있는 에이전트)."""
+    return [aid for aid in CFG["agents"] if rules_path(aid)]
+
+
+def _rules_state():
+    try:
+        st = json.loads(RULES_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        st = {}
+    agents = st.get("agents")
+    return {"agents": [a for a in (agents if isinstance(agents, list) else rules_agents()) if a in rules_agents()],
+            "lang": st.get("lang") if st.get("lang") in RULES_HEAD else "ko"}
+
+
+def rules_template(lang="ko"):
+    return "".join(f"## {h}\n\n" for h in RULES_HEADINGS["en" if lang == "en" else "ko"])
+
+
+def _rules_body(text):
+    """제목만 있고 내용이 없으면 빈 규칙으로 본다(시작 틀을 그대로 저장한 경우)."""
+    lines = [x for x in str(text or "").splitlines() if x.strip()]
+    return "\n".join(lines) if any(not x.lstrip().startswith("#") for x in lines) else ""
+
+
+def _strip_rules_block(text):
+    return re.sub(re.escape(RULES_BEGIN) + r".*?" + re.escape(RULES_END) + r"\n?", "", text, flags=re.S)
+
+
+def _write_rules_to(path, body, lang):
+    """에이전트의 지시 파일에서 표시한 구간만 바꾼다. 구간 밖에 사람이 적어 둔 내용은 그대로 둔다."""
+    try:
+        old = path.read_text(encoding="utf-8")
+    except OSError:
+        old = ""
+    if not body and RULES_BEGIN not in old:   # 적을 것도 지울 것도 없으면 파일을 건드리지 않는다
+        return
+    rest = _strip_rules_block(old).strip()
+    if body:
+        block = f"{RULES_BEGIN}\n{RULES_HEAD[lang].format(app=APP)}\n\n{body.strip()}\n{RULES_END}\n"
+        new = block + ("\n" + rest + "\n" if rest else "")
+    else:
+        new = rest + "\n" if rest else ""
+    if new == old:
+        return
+    if not new:
+        if path.exists():
+            path.unlink()
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(new, encoding="utf-8")
+
+
+def sync_rules():
+    """내 규칙 원본과 적용할 에이전트에 맞춰 각 에이전트의 지시 파일을 고친다. 켤 때와 저장할 때 부른다."""
+    try:
+        text = RULES_FILE.read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    st = _rules_state()
+    body = _rules_body(text)
+    for aid in rules_agents():
+        try:
+            _write_rules_to(rules_path(aid), body if aid in st["agents"] else "", st["lang"])
+        except OSError as e:
+            log(f"내 규칙을 {aid} 지시 파일에 적지 못했습니다: {e}")
+
+
+def rules_info(lang="ko"):
+    st = _rules_state()
+    exists = RULES_FILE.exists()
+    text = RULES_FILE.read_text(encoding="utf-8") if exists else rules_template(lang)
+    agents = [{"id": aid, "name": CFG["agents"][aid]["name"], "mark": CFG["agents"][aid].get("mark", "?"),
+               "on": aid in st["agents"], "file": str(rules_path(aid))} for aid in rules_agents()]
+    chars = len("\n".join(x for x in text.splitlines() if x.strip() and not x.lstrip().startswith("#")))   # 화면의 글자 수와 같게 제목은 세지 않는다
+    return {"text": text, "saved": exists, "chars": chars, "warn": RULES_WARN, "agents": agents}
+
+
+def save_rules(text, agents=None, lang="ko"):
+    text = str(text or "").replace("\r\n", "\n")
+    with RULES_LOCK:
+        RULES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        RULES_FILE.write_text(text.rstrip() + "\n" if text.strip() else "", encoding="utf-8")
+        st = _rules_state()
+        if isinstance(agents, list):
+            st["agents"] = [a for a in agents if a in rules_agents()]
+        st["lang"] = "en" if lang == "en" else "ko"
+        RULES_STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+        sync_rules()
+    return rules_info(lang)
+
+
+def add_rule(line, lang="ko"):
+    """대화에서 고른 문장을 내 규칙 끝에 한 줄로 더한다."""
+    line = " ".join(str(line or "").split())
+    if not line:
+        raise ValueError("더할 문장이 비어 있습니다")
+    with RULES_LOCK:
+        try:
+            text = RULES_FILE.read_text(encoding="utf-8")
+        except OSError:
+            text = rules_template(lang)
+    text = (text.rstrip() + "\n" if text.strip() else "") + f"- {line}\n"
+    return save_rules(text, None, lang)
 
 
 # ------------------------------------------------------------------------------------------ 내 도구: MCP 서버
@@ -4115,6 +4246,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(check_update())
             elif u.path == "/api/tools":
                 self._json(tools_state())
+            elif u.path == "/api/rules":
+                self._json(rules_info((q.get("lang") or ["ko"])[0]))
             elif u.path == "/api/local":
                 self._json(local_settings())
             elif u.path == "/brand-icon":   # 설정 묶음의 앱 아이콘(없으면 기본 아이콘)
@@ -4283,6 +4416,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(apply_update())
             elif u.path == "/api/update/settings":
                 self._json(save_update_setting(bool(b.get("check"))))
+            elif u.path == "/api/rules/save":
+                self._json(save_rules(b.get("text", ""), b.get("agents"), b.get("lang", "ko")))
+            elif u.path == "/api/rules/add":
+                self._json(add_rule(b.get("text", ""), b.get("lang", "ko")))
             elif u.path == "/api/tools/remove":
                 remove_tool(b.get("name", ""))
                 self._json({"ok": True})
@@ -4685,6 +4822,7 @@ def run_app():
     if running is not None:
         alert(f"{port}번 포트를 다른 프로그램이 쓰고 있어 {APP}를 켜지 못했습니다. 설정 파일({USER_CONFIG.name})의 port를 다른 번호로 바꿔 주세요.")
         return
+    sync_rules()
     restore_chats()
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
@@ -4927,6 +5065,7 @@ def main():
     if "--app" in sys.argv or (FROZEN and "--no-browser" not in sys.argv and "--server" not in sys.argv):   # SAIA.exe를 그냥 누르면 앱 창으로
         run_app()
         return
+    sync_rules()
     restore_chats()
     port = int(CFG["port"])
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
