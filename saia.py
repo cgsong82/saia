@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.5.4"
+APP_VERSION = "0.6.0"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -3068,6 +3068,12 @@ class Chat:
                                                       "prompt": [{"type": "text", "text": body}] + self.attach_blocks(files)})
                 stop = (res or {}).get("stopReason", "end_turn")
                 self.open_calls.clear()
+                try:   # 답 아래 근거 한 줄: 이 차례에 부른 자료 도구와 답에 쓴 숫자를 대조해 남긴다
+                    ev = evidence_for(self.events[start_at:])
+                    if ev:
+                        self.emit("evidence", **ev)
+                except Exception as e:  # noqa: BLE001
+                    log(f"근거를 정리하지 못했습니다: {e}")
                 self.emit("turn_end", stop=stop)
                 self.emit_files(start_at, t0)
                 self.settle()
@@ -3493,6 +3499,223 @@ def save_upload(project_id, name, data):
         n += 1
     f.write_bytes(raw)
     return {"path": f.relative_to(Path(p["path"])).as_posix(), "name": f.name, "size": len(raw)}
+
+
+# ------------------------------------------------------------------------------------------ 근거 한 줄
+# 한 차례(사람의 글 하나와 그 답)가 끝나면, 그 사이에 부른 자료 도구(게이트와 내 도구의 MCP 서버)의 결과를 모아
+# 출처·조회 시각·판·조건·유의사항을 정리하고, 답에 쓴 숫자가 조회 결과에 있는지 대조한다. 결과는 "evidence" 사건으로 남긴다.
+NUM_UNITS = {"조": 1e12, "억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4, "천": 1e3}
+NUM_RX = re.compile(r"(?<![A-Za-z0-9_.,/:=?&#+\-])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9])(?![-:/]\d)"
+                    r"(?:\s*(조|억|천만|백만|만|천))?(?:\s*(%p|%))?")
+NUM_STRIP = [re.compile(p, re.M | re.S) for p in (
+    r"```.*?```", r"`[^`\n]*`",                                   # 코드
+    r"<\s*(?:표|그림)\s*\d+\s*>", r"\[\s*(?:표|그림)\s*\d+\s*\]",   # 표·그림 번호
+    r"^\s*\d+[.)]\s", r"주\s*\d+\)", r"\[m\d+\]",                  # 목록 번호, 주 번호, 기억 번호
+    r"\d{4}[-./]\d{1,2}[-./]\d{1,2}", r"\d{1,2}:\d{2}(?::\d{2})?",  # 날짜, 시각
+    r"https?://\S+")]
+GATE_SKIP_KEYS = {"판", "시점", "적용된_조건", "질의", "딱지", "받은_인자", "인자", "_n", "법령"}
+
+
+def _num_value(m):
+    """정규식 맞춤에서 (값, 자릿수 단위, 퍼센트인가)를 낸다."""
+    whole, dec, unit, pct = m.group(1), m.group(2) or "", m.group(3) or "", m.group(4) or ""
+    v = float(whole.replace(",", "") + ("." + dec if dec else ""))
+    mult = NUM_UNITS.get(unit, 1.0)
+    return v * mult, (10 ** -len(dec)) * mult, bool(pct)
+
+
+def answer_numbers(text, skip_values=()):
+    """답에서 대조할 숫자를 고른다. 연도·날짜·번호·조건에 쓴 숫자·작은 정수는 결과가 아니므로 뺀다."""
+    t = str(text or "")
+    for rx in NUM_STRIP:
+        t = rx.sub(" ", t)
+    out, seen = [], set()
+    for m in NUM_RX.finditer(t):
+        whole, dec, unit, pct = m.group(1), m.group(2), m.group(3), m.group(4)
+        n = float(whole.replace(",", ""))
+        plain = not dec and not unit and not pct
+        if plain and "," not in whole and 1900 <= n <= 2100:   # 연도
+            continue
+        if plain and n < 10:   # 가지 수, 사람 수 같은 작은 정수
+            continue
+        after = t[m.end():m.end() + 1]
+        if plain and after in ("년", "월", "일", "시", "분", "차", "위", "번", "회", "장", "절"):
+            continue
+        if plain and n in skip_values:   # 조회 조건에 쓴 숫자(나이, 연도, 가구원 수 등)
+            continue
+        key = re.sub(r"\s+", "", m.group(0))
+        if key in seen:
+            continue
+        seen.add(key)
+        v, step, is_pct = _num_value(m)
+        out.append({"text": m.group(0).strip(), "key": key, "v": v, "step": step, "pct": is_pct})
+    return out
+
+
+def _nums_in(obj, skip=GATE_SKIP_KEYS):
+    """JSON 값 안의 숫자(문자열로 적힌 '1,737,745'와 '21.82' 포함)를 모두 꺼낸다."""
+    out = []
+    if isinstance(obj, bool):
+        return out
+    if isinstance(obj, (int, float)):
+        return [float(obj)]
+    if isinstance(obj, str):
+        return [float(m.group(1).replace(",", "") + ("." + m.group(2) if m.group(2) else "")) for m in NUM_RX.finditer(obj)]
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k not in skip:
+                out += _nums_in(v, skip)
+    elif isinstance(obj, list):
+        for v in obj:
+            out += _nums_in(v, skip)
+    return out
+
+
+def _match(num, values):
+    """답의 숫자가 조회 결과의 어떤 값을 적힌 자릿수로 반올림한 것과 같으면 그 값을 낸다(단위 차이는 맞춰 본다)."""
+    mults = (1.0, 100.0) if num["pct"] else (1.0, 1e3, 1e4, 1e6, 1e8, 1e12)
+    tol = num["step"] / 2 * (1 + 1e-9)
+    for t in values:
+        for m in mults:
+            if t and abs(t * m - num["v"]) <= tol:
+                return t
+    return None
+
+
+def _fmt_num(t):
+    return f"{t:,.0f}" if float(t).is_integer() else f"{t:,}"
+
+
+def _tool_text(upd):
+    parts = []
+    for c in upd.get("content") or []:
+        inner = c.get("content") if isinstance(c, dict) else None
+        if isinstance(inner, dict) and inner.get("type") == "text":
+            parts.append(inner.get("text") or "")
+    if not parts and upd.get("rawOutput") is not None:
+        ro = upd["rawOutput"]
+        parts.append(ro if isinstance(ro, str) else json.dumps(ro, ensure_ascii=False))
+    return "\n".join(parts)
+
+
+def _known_servers():
+    names = {f"{PREFIX}-{g}" for g in CFG.get("gates") or []}
+    names |= {t["name"] for t in load_tools() if t.get("kind") == "mcp"}
+    return names
+
+
+def _call_server(call, known):
+    """자료 도구 호출이면 (서버, 도구)를 낸다. 이 앱의 대화 연결 도구와 시작 알림은 뺀다."""
+    if str(call.get("toolCallId") or "").startswith("mcp_startup."):
+        return None
+    name, title = str(call.get("name") or ""), str(call.get("title") or "")
+    server = tool = ""
+    if name.startswith("mcp__") and "__" in name[5:]:
+        server, tool = name[5:].split("__", 1)
+    else:
+        m = re.match(r"^\s*(?:Tool:\s*)?([A-Za-z0-9_.-]+?)\s*(?::\s*|/|__|\.)([A-Za-z0-9_-]+)\s*$", title)
+        if m and (m.group(1) in known or m.group(1).startswith(PREFIX + "-")):
+            server, tool = m.group(1), m.group(2)
+        ri = call.get("rawInput") if isinstance(call.get("rawInput"), dict) else {}
+        if not server and ri.get("server") and ri.get("tool"):
+            server, tool = str(ri["server"]), str(ri["tool"])
+    if not server or server == CHAT_TOOL:
+        return None
+    return server, tool
+
+
+def _gate_call(data):
+    """게이트 공통 형식(답에 쓸 것·기록)의 결과에서 출처·조회 시각·판·조건·유의사항·대조할 값을 꺼낸다."""
+    ans, rec = data.get("답에 쓸 것") or {}, (data.get("기록") or {}).get("입력과 계산") or {}
+    raw = rec.get("원_응답") if isinstance(rec.get("원_응답"), dict) else {}
+    src = str(ans.get("출처") or "")
+    name, _, when = src.partition(", 조회 ")
+    when = re.sub(r"\s*\(.*?\)\s*$", "", when).strip()
+    ver = [str(rec.get(k)) for k in ("게이트판", "서버판") if rec.get(k)]
+    pan = raw.get("판") if isinstance(raw.get("판"), dict) else {}
+    ver += [f"{k} {str(v).split(' · ')[0]}" for k, v in pan.items() if isinstance(v, str) and not re.search(r"읽은|시각|간격", k)]
+    val = ans.get("값")
+    cond = val.get("조건") if isinstance(val, dict) and val.get("조건") else ""
+    if not cond:
+        args = rec.get("인자") or {}
+        cond = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in args.items()) if isinstance(args, dict) else ""
+    if isinstance(val, dict) and isinstance(val.get("표"), list):
+        rows = val["표"]
+        result = f"표 {len(rows)}행" + (": " + " · ".join(f"{v}" for v in rows[0].values()) if rows and isinstance(rows[0], dict) else "")
+    else:
+        result = json.dumps(val, ensure_ascii=False)[:120] if val is not None else ""
+    notes = ans.get("유의사항") or []
+    return {"gate": True, "source": name.strip() or src, "time": when, "version": " · ".join(ver[:6]), "cond": str(cond)[:200],
+            "result": result[:160], "notes": [str(x) for x in (notes if isinstance(notes, list) else [notes])][:5],
+            "values": _nums_in(val) + _nums_in(raw)}
+
+
+def evidence_for(events, known=None):
+    """한 차례의 사건에서 근거 묶음을 만든다. 자료 도구도 숫자도 없으면 None."""
+    known = _known_servers() if known is None else known
+    calls, order, text = {}, [], []
+    for e in events:
+        if e.get("kind") != "update":
+            continue
+        u = e.get("update") or {}
+        t = u.get("sessionUpdate")
+        if t == "agent_message_chunk" and (u.get("content") or {}).get("type") == "text":
+            text.append(u["content"].get("text") or "")
+        elif t in ("tool_call", "tool_call_update") and u.get("toolCallId"):
+            c = calls.setdefault(u["toolCallId"], {"toolCallId": u["toolCallId"], "t": e.get("t")})
+            if u["toolCallId"] not in order:
+                order.append(u["toolCallId"])
+            for k in ("name", "title", "kind", "rawInput", "status"):
+                if u.get(k) is not None:
+                    c[k] = u[k]
+            body = _tool_text(u)
+            if body:
+                c["text"] = body
+    out, skip = [], set()
+    for cid in order:
+        c = calls[cid]
+        sv = _call_server(c, known)
+        body = c.get("text") or ""
+        data = None
+        try:
+            data = json.loads(body) if body.lstrip().startswith("{") else None
+        except ValueError:
+            data = None
+        if not sv and not (isinstance(data, dict) and "답에 쓸 것" in data):
+            continue
+        server, tool = sv or ("", str(c.get("title") or ""))
+        if isinstance(data, dict) and "답에 쓸 것" in data:
+            info = _gate_call(data)
+            if not info["time"] and c.get("t"):
+                info["time"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(c["t"]))
+        else:
+            ri = c.get("rawInput") if isinstance(c.get("rawInput"), dict) else {}
+            info = {"gate": False, "source": server, "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(c.get("t") or time.time())),
+                    "version": "", "cond": ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in ri.items())[:200],
+                    "result": " ".join(body.split())[:160], "notes": [], "values": _nums_in(body)}
+        if isinstance(c.get("rawInput"), dict):
+            skip |= set(_nums_in(c["rawInput"], set()))
+        info.update(id=cid, server=server, tool=tool, status=c.get("status") or "")
+        out.append(info)
+    answer = "".join(text)
+    nums = answer_numbers(answer, skip)
+    if not out and not nums:
+        return None
+    marks = []
+    for n in nums:
+        hit = None
+        for i, c in enumerate(out):
+            t = _match(n, c["values"])
+            if t is not None:
+                hit = {"call": i, "from": _fmt_num(t)}
+                break
+        marks.append({"text": n["text"], "key": n["key"], "ok": bool(hit), **(hit or {})})
+    for c in out:
+        c.pop("values", None)
+    srcs = list(dict.fromkeys(c["source"] for c in out if c["source"]))
+    times = sorted(c["time"] for c in out if c["time"])
+    return {"calls": out, "nums": marks, "sources": srcs, "time": times[-1] if times else "",
+            "matched": sum(1 for m in marks if m["ok"]), "unmatched": sum(1 for m in marks if not m["ok"])}
 
 
 def view_guide():

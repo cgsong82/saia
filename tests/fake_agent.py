@@ -1,5 +1,6 @@
 """시험용 ACP 에이전트. 생각, 도구 호출, 허락 요청, 파일 쓰기, 표가 있는 답을 차례로 보낸다."""
 import json
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -152,6 +153,18 @@ def role_prompt(rid, sid, last):
     send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
 
 
+def evidence_prompt(rid, sid):
+    gate = (Path(__file__).resolve().parent / "data" / "gate_synthpop.json").read_text(encoding="utf-8")
+    update(sid, {"sessionUpdate": "tool_call", "toolCallId": "ev1", "name": "mcp__saia-synthpop__count", "title": "saia-synthpop: count", "kind": "other",
+                 "status": "in_progress", "rawInput": {"unit": "household", "year": 2020, "filters": {"old65": ["65+"]}, "group_by": ["hh_size"]}})
+    update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "ev1", "status": "completed",
+                 "content": [{"type": "content", "content": {"type": "text", "text": gate}}]})
+    for part in ("2020년 65세 이상 1인 가구는 **1,737,745**가구로, ", "약 174만 가구입니다. 2015년의 150만 가구보다 늘었습니다.\n\n",
+                 "주 1) 가구 수에는 일반가구 밖 가구가 포함될 수 있습니다."):
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}})
+    send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+
+
 def memory_prompt(rid, sid, line):
     text, err = mcp_tool("remember", {"text": line})
     update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": ("거절: " if err else "기억했습니다. ") + text}})
@@ -233,6 +246,12 @@ def run_prompt(rid, params):
         return role_prompt(rid, sid, text.split("\n")[-1])
     if "기록 남겨" in text.split("\n")[-1] and SERVERS:
         return log_prompt(rid, sid)
+    if text.split("\n")[-1].startswith("근거 시험"):   # 게이트(수요 DB) 결과를 받아 숫자를 쓴다(일치 둘, 찾지 못함 하나)
+        return evidence_prompt(rid, sid)
+    if text.split("\n")[-1].startswith("숫자만 써"):   # 자료 조회 없이 숫자를 쓴다
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "우리나라 인구는 약 5,168만 명이고 고령인구 비율은 19.2%입니다."}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
     if text.split("\n")[-1].startswith("기억해: ") and SERVERS:   # 사용자의 기억에 남긴다(remember 도구)
         return memory_prompt(rid, sid, text.split("\n")[-1][len("기억해: "):].strip())
     if "맡겨" in text.split("\n")[-1] and SERVERS:

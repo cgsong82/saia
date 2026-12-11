@@ -9,6 +9,20 @@ window.I18N_EN = {
   "＋ 새 과제": "＋ New project",
   "내 도구": "My tools",
   "지침과 기억": "Instructions and memory",
+  "호출과 조건": "Call and conditions",
+  "판": "Release",
+  "숫자 대조": "Number check",
+  "유의사항": "Notes",
+  "일치": "Match",
+  "찾지 못함": "Not found",
+  "기록 원문 보기": "View raw record",
+  "근거 복사": "Copy source",
+  "보고서의 출처 줄 모양으로 복사합니다": "Copy as a source line for a report",
+  "근거를 복사했습니다": "Copied the source",
+  "기록 원문": "Raw record",
+  "이번 조회 결과에 없는 숫자(직접 계산했거나 써 넣은 값)": "Not in this lookup's results (calculated or written by the agent)",
+  "찾지 못한 숫자는 이번 조회 결과에 그대로 있는 값이 아닙니다. 직접 계산했거나 써 넣은 값일 수 있습니다.": "Numbers not found are not values in this lookup's results as written. They may have been calculated or written by the agent.",
+  "이번 답에는 자료 도구를 부르지 않고 쓴 숫자가 있습니다. 출처를 확인하려면 자료를 조회해 달라고 하세요.": "This answer has numbers written without calling a data tool. To check their source, ask the agent to look the data up.",
   "내 지침과 기억": "My instructions",   // 왼쪽 아래(칸이 좁다). 기억 개수는 옆에 나온다
   "모든 대화에 적용할 내 지침과, 에이전트가 대화에서 남긴 기억 보기·고치기": "View and edit your instructions for every chat, and what agents remembered from your chats",
   "지침": "Instructions",
@@ -518,6 +532,16 @@ window.I18N_EN = {
 const DUR = s => s.replace(/(\d+)일/g, "$1d ").replace(/(\d+)시간/g, "$1h ").replace(/(\d+)분/g, "$1m ").replace(/(\d+)초/g, "$1s ").replace(/\s+$/, "").replace(/\s+/g, " ");
 window.I18N_POST = s => s.replace(/ · (주 모델|내부 작업|검토)/g, (_, r) => " · " + ({"주 모델": "Main", "내부 작업": "Worker", "검토": "Review"}[r]));   // 대화 이름 안의 역할 이름
 window.I18N_RX = [
+  [String.raw`근거: (.+) · 조회 (.+) · 호출 (\d+)건`, "Source: $1 · retrieved $2 · $3 call(s)"],   // 근거 한 줄
+  [String.raw`근거: (.+) · 호출 (\d+)건`, "Source: $1 · $2 call(s)"],
+  [String.raw`자료와 일치 (\d+)`, "Matches data: $1"],
+  [String.raw`자료에서 찾지 못함 (\d+)`, "Not in data: $1"],
+  [String.raw`자료 조회 없이 쓴 숫자 (\d+)개`, "$1 number(s) written without a data lookup"],
+  [String.raw`\s*(.+) ← 호출 (\d+)의 (.+)`, " $1 ← call $2: $3"],
+  [String.raw`호출 (\d+)의 (.+)`, "Call $1: $2"],
+  [String.raw`호출 (\d+) · (.+) · (.+)`, "Call $1 · $2 · $3"],
+  [String.raw`조회 (\d{4}-\d\d-\d\d \d\d:\d\d)`, "retrieved $1"],
+  [String.raw`표 (\d+)행(.*)`, "Table, $1 rows$2"],
   [String.raw`([\d,]+)자 · ([\d,]+)자가 넘으면 모든 대화에서 읽는 양이 많아집니다\. 필요할 때만 쓰는 지침은 내 도구의 스킬로 넣는 편이 낫습니다`, "$1 characters · above $2 characters, every chat has more to read. Instructions needed only sometimes are better as a skill in My tools"],   // 지침 글자 수
   [String.raw`([\d,]+) / ([\d,]+)자`, "$1 / $2 characters"],   // 기억 사용량
   [String.raw`([\d,]+)자`, "$1 characters"],

@@ -1,9 +1,17 @@
 ## What's new in {version}
 
+- Source line under answers. When an agent answers with numbers from a data gate (demand DB, supply DB and others) or from an MCP server you added in My tools (KOSIS, for example), a line under the answer shows the source, when it was retrieved and how many calls were made, with two counts: numbers that match the data and numbers not found in it.
+- In the answer, numbers that match a lookup result are underlined in green; hover to see which call and value they match. Numbers not found are shaded in amber. They are not values in this lookup's results as written; the agent may have calculated them or written them in. Years, dates, list and note numbers, and numbers used in the lookup conditions are not checked.
+- Unit and percent forms are matched: 174만 matches 1,737,745 and 12.5% matches 0.125, within half of the last digit written.
+- Click the line to open the details: each call with its conditions, result, data release and retrieval time, the number check, and the notes the gate attached. "View raw record" shows the full record the gate returned, and "Copy source" copies a line such as "출처: 수요 DB(인구·가구 v3), 2026-12-11 조회" for a report.
+- An answer that has numbers but made no data lookup gets a faint line, "N numbers written without a data lookup", listing them.
+- For an MCP server that is not a gate, the source is the server name, and the release and notes are empty unless the result carries them.
+
+### Earlier in 0.5
+
 - A message you send is cleared from the input box right away. In general chats it could reappear in the box after sending, because the screen was redrawn while the message was on its way.
 - Claude inside SAIA no longer keeps its own memory files, which other agents could not use and the screen did not show. When you ask an agent to remember something, it saves it with the memory tool, so it appears in "My instructions and memory" with a notice in the chat. Your personal Claude Code outside SAIA is not affected.
 
-### Earlier in 0.5
 
 - "My rules" from 0.5.2 is now "My instructions and memory" at the bottom left. Instructions are one free text box, like the instructions in Claude's settings; what you wrote in 0.5.2 is kept as it is.
 - "Add md file" attaches files such as a style guide. They go into every chat with your instructions. Above 8,000 characters in total SAIA warns you, because every chat reads them; instructions needed only sometimes are better as a skill in My tools.
