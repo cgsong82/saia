@@ -109,7 +109,7 @@ body.resizing{cursor:col-resize;user-select:none}
 .chips2{display:flex;flex-wrap:wrap;gap:6px}.chips2 span{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:1px 9px;color:var(--muted)}
 .dlg.wide{width:560px}
 #rdlg .dlg{width:640px}
-.enum.ok{border-bottom:2px solid var(--ok,#3b8a5a)}.enum.no{background:color-mix(in srgb,var(--wait) 18%,transparent);border-radius:3px;padding:0 2px}
+.evon .enum.ok{border-bottom:2px solid var(--ok,#3b8a5a)}.etab{margin:-4px 0 8px;font-size:12px;color:var(--muted)}.etab.no{color:var(--wait)}.enum.no{background:color-mix(in srgb,var(--wait) 18%,transparent);border-radius:3px;padding:0 2px}
 .evid{margin:2px 0 6px;font-size:12px;color:var(--muted)}.evid .evl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:pointer;padding:4px 0;border-top:1px solid var(--line)}
 .evid.none .evl{opacity:.75}.evid .evi{display:inline-flex}.evid .evi svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8}.evid .evc{margin-left:2px}
 .epill{border-radius:4px;padding:0 5px;font-size:11.5px;white-space:nowrap}.epill.ok{background:color-mix(in srgb,var(--ok,#3b8a5a) 16%,transparent);color:var(--ok,#3b8a5a)}.epill.no{background:color-mix(in srgb,var(--wait) 18%,transparent);color:var(--wait)}
@@ -1404,7 +1404,8 @@ function renderChat(c){
   });
   function itemHtml(it,i){
     if(it.k==="user")return it.from?`<div class="u fw"><div class="from">${esc(it.from)}에서 ${it.byAgent?"맡긴 일":"넘어온 글"}${it.note?" · 요청: "+esc(it.note):""}</div><div class="md">${md(it.t.replace(/^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?/,"").replace(/\n\n\[(내부 작업|검토) 안내\][\s\S]*$/,""))}</div></div>`:`<div class="uw ${i===lastUser?"last":""}">${c._editing===it.at&&!it.old?`<div class="uedit"><textarea data-etext="1" rows="3">${esc(c._editInit??it.t)}</textarea><div class="ueb"><button data-ecancel="1">취소</button><button class="primary" data-esend="${it.at}">보내기</button></div></div>`:`<div class="u">${esc(it.t)}</div>`}${it.files&&it.files.length?`<div class="ufiles">${it.files.map(f=>`<button class="file" data-art="${esc(f)}" title="${esc(f)}"><span class="ext">${esc(extOf(f).toUpperCase()||"파일")}</span><span class="fn">${esc(String(f).split("/").pop())}</span></button>`).join("")}</div>`:""}${c._editing===it.at&&!it.old?"":`<div class="uacts"><span class="ago" title="${esc(new Date((it.time||0)*1000).toLocaleString())}">${ago(it.time)}</span>${it.nver>1?`<span class="ver"><button class="ib" data-ver="${it.at}:-1" ${it.cur<=1?"disabled":""} title="앞의 시도">‹</button>${it.cur}/${it.nver}<button class="ib" data-ver="${it.at}:1" ${it.cur>=it.nver?"disabled":""} title="다음 시도">›</button></span>`:""}${it.old?"":`<button class="ib" data-retry="${it.at}" title="다시 시도: 이 글부터 새로 답하게 합니다">${IC.retry}</button><button class="ib" data-edit="${i}" title="고쳐 보내기">${IC.edit}</button>`}<button class="ib" data-ucopy="${i}" title="복사">${IC.copy}</button><button class="ib" data-urule="${i}" title="지침에 더하기: 이 글(고른 부분이 있으면 그 부분)을 모든 대화에 적용할 지침으로 남깁니다">${IC.rule}</button></div>`}</div>`;
-    if(it.k==="text")return `<div class="a md">${markNums(md(it.t),it.ev)}</div>`;
+    if(it.k==="text"){const j=it.ev?items.findIndex(x=>x.k==="ev"&&x.ev===it.ev):-1;   // 이 답의 근거를 펼쳤으면 일치한 숫자에도 밑줄을 보인다
+      return `<div class="a md ${j>=0&&open["ev"+j]?"evon":""}">${markNums(md(it.t),it.ev)}</div>`}
     if(it.k==="ev")return `<div class="evid ${it.ev.calls.length?"":"none"}"><div class="evl" data-open="ev${i}">${evLine(it.ev)}<span class="evc">${open["ev"+i]?"▴":"▾"}</span></div>${open["ev"+i]?evBody(it.ev):""}</div>`;
     if(it.k==="think")return `<div class="think ${open["th"+i]?"open":""}" data-open="th${i}">생각 ${open["th"+i]?"▾":"▸"}<div class="body">${esc(it.t)}</div></div>`;
     if(it.k==="tool")return `<div class="tool"><div class="h" data-open="tl${i}"><span class="tt">${open["tl"+i]?"▾":"▸"} ${esc(shortTitle(it.title))}</span><span class="st">${TOOLST[it.status]||esc(it.status)}</span></div>${open["tl"+i]?`<pre>${esc(toolText(it))}</pre>`:""}</div>`;
@@ -1691,19 +1692,28 @@ function csvTable(txt){const rows=parseCsv(txt,501);if(!rows.length)return "";
 /* ---------- 근거 한 줄: 답의 숫자 표시와 근거 줄 ---------- */
 const NUM_RX_JS=/(?<![A-Za-z0-9_.,\/:=?&#+\-])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9])(?![-:\/]\d)(?:\s*(조|억|천만|백만|만|천))?(?:\s*(%p|%))?/g;
 function markNums(html,ev){   // 렌더한 답(HTML)의 글 부분에서 대조한 숫자에 표시를 붙인다(코드·링크 안은 건드리지 않는다)
+  // 찾지 못한 숫자만 늘 보이게 표시하고, 일치한 숫자는 근거를 펼쳤을 때만 밑줄이 보인다(.evon). 표는 표 아래에 한 줄로 요약한다
   if(!ev||!(ev.calls||[]).length||!(ev.nums||[]).length)return html;
-  const map={};ev.nums.forEach(m=>map[m.key]=m);let skip=0;
+  const map={};ev.nums.forEach(m=>map[m.key]=m);let skip=0,tb=null;
+  const tabSum=t=>{const n=t.ok+t.no;if(!n)return "";const cs=[...t.calls].sort((a,b)=>a-b).map(i=>i+1).join(", ");
+    const msg=!t.no?`이 표의 숫자 ${n}개가 호출 ${cs}의 결과와 일치합니다`:!t.ok?`이 표의 숫자 ${n}개를 이번 조회 결과에서 찾지 못했습니다`
+      :`이 표의 숫자 ${n}개 가운데 ${t.ok}개가 호출 ${cs}의 결과와 일치하고, ${t.no}개는 찾지 못했습니다`;
+    return `<div class="etab ${t.no?"no":""}">${esc(T(msg))}</div>`};
   return html.split(/(<[^>]+>)/).map(part=>{
-    if(part.startsWith("<")){if(/^<(code|pre|a)\b/i.test(part))skip++;else if(/^<\/(code|pre|a)>/i.test(part))skip=Math.max(0,skip-1);return part}
+    if(part.startsWith("<")){
+      if(/^<table\b/i.test(part))tb={ok:0,no:0,calls:new Set()};
+      else if(/^<\/table>/i.test(part)&&tb){const t=tb;tb=null;return part+tabSum(t)}
+      if(/^<(code|pre|a)\b/i.test(part))skip++;else if(/^<\/(code|pre|a)>/i.test(part))skip=Math.max(0,skip-1);return part}
     if(skip)return part;
     return part.replace(NUM_RX_JS,s=>{const m=map[s.replace(/\s+/g,"")];if(!m)return s;
-      const tip=m.ok?`호출 ${m.call+1}의 ${m.from}`:"이번 조회 결과에 없는 숫자(직접 계산했거나 써 넣은 값)";
+      if(tb){if(m.ok){tb.ok++;tb.calls.add(m.call)}else tb.no++}
+      const tip=m.ok?T(`호출 ${m.call+1}의 ${m.from}`):T("이번 조회 결과에 없는 숫자(직접 계산했거나 써 넣은 값)");
       return `<span class="enum ${m.ok?"ok":"no"}" title="${esc(tip)}">${s}</span>`})}).join("");
 }
 function evLine(ev){
   if(!ev.calls.length)return `<i class="evi">${IC.db}</i><span>자료 조회 없이 쓴 숫자 ${ev.nums.length}개</span>`;
   const when=(ev.time||"").replace(/^\d{4}-/,"");
-  return `<i class="evi">${IC.db}</i><span>근거: ${esc(ev.sources.join(" · "))}${when?` · 조회 ${esc(when)}`:""} · 호출 ${ev.calls.length}건</span>`+
+  return `<i class="evi">${IC.db}</i><span>출처: ${esc(ev.sources.join("; "))}${when?` · 조회 ${esc(when)}`:""} · 호출 ${ev.calls.length}건</span>`+
     (ev.matched?`<span class="epill ok">자료와 일치 ${ev.matched}</span>`:"")+(ev.unmatched?`<span class="epill no">자료에서 찾지 못함 ${ev.unmatched}</span>`:"");
 }
 function evBody(ev){

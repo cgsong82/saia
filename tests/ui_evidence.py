@@ -56,11 +56,14 @@ try:
         ask("근거 시험", 1)
         pg.wait_for_selector("#col .evid", timeout=8000)
         line = pg.inner_text("#col .evid .evl")
-        assert "근거: 수요 DB(인구·가구 v3) · 조회 12-11 19:33 · 호출 1건" in line and "자료와 일치 2" in line and "자료에서 찾지 못함 1" in line, line
+        assert "출처: 수요 DB(인구·가구 v3) · 조회 12-11 19:33 · 호출 1건" in line and "자료와 일치 2" in line and "자료에서 찾지 못함 1" in line, line
         ok = pg.locator("#col .a.md .enum.ok").all_inner_texts()
         no = pg.locator("#col .a.md .enum.no").all_inner_texts()
         assert ok == ["1,737,745", "174만"] and no == ["150만"], (ok, no)
         assert pg.get_attribute("#col .enum.ok >> nth=1", "title") == "호출 1의 1,737,745"
+        under = "el=>getComputedStyle(el).borderBottomStyle"
+        assert pg.eval_on_selector("#col .enum.ok", under) == "none"     # 일치한 숫자는 근거를 펼치기 전에는 밑줄이 없다
+        assert pg.eval_on_selector("#col .enum.no", "el=>getComputedStyle(el).backgroundColor") != "rgba(0, 0, 0, 0)"   # 찾지 못한 숫자는 늘 보인다
         txt = pg.inner_text("#col .a.md")
         assert "2020년" in txt and "주 1)" in txt   # 연도와 주 번호는 표시하지 않는다(그대로 남음)
         pg.screenshot(path="/tmp/ui_evidence_line.png")
@@ -69,6 +72,7 @@ try:
         # 2) 펼치기: 호출별 조건·결과·판, 유의사항, 숫자 대조, 원문 보기, 근거 복사
         pg.locator("#col .evid .evl").click()
         pg.wait_for_selector("#col .ebox", timeout=5000)
+        assert pg.eval_on_selector("#col .enum.ok", under) == "solid"    # 펼치면 일치한 숫자에 밑줄이 보인다
         box = pg.inner_text("#col .ebox")
         for w in ("count", "65세 이상 여부 = 65세 이상", "표 3행", "g3-0.5", "인구·가구 v3", "일반가구 밖 가구", "숫자 대조", "호출 1 · count", "174만 (1,737,745)"):
             assert w in box, (w, box)
@@ -122,18 +126,28 @@ try:
         ask("KOSIS 시험", 3)
         pg.wait_for_function("()=>document.querySelectorAll('#col .evid').length===3", timeout=8000)
         last = pg.locator("#col .evid").last
+        assert pg.locator("#col .a.md").last.locator(".etab").inner_text() == "이 표의 숫자 6개가 호출 2의 결과와 일치합니다"
+        assert pg.locator("#col .a.md").last.locator(".enum.ok").first.evaluate(under) == "none"
+        last.scroll_into_view_if_needed()
+        pg.screenshot(path="/tmp/ui_evidence_kosis_closed.png")
         line = last.locator(".evl").inner_text()
-        assert "근거: 국가통계포털(KOSIS), 「장래인구추계」 · 조회" in line and "호출 2건" in line and "자료에서 찾지 못함 2" in line, line
+        assert "출처: 국가통계포털(KOSIS), 「장래인구추계」(DT_1BPA002) · 조회" in line and "호출 2건" in line and "자료에서 찾지 못함 2" in line, line
         last.locator(".evl").click()
         pg.wait_for_function("()=>document.querySelectorAll('#col .ebox').length>=1&&[...document.querySelectorAll('#col .evid')].pop().querySelector('.ebox')", timeout=5000)
         box = last.locator(".ebox").inner_text()
         assert "🚨" not in box and "주요 인구지표" in box and "표 30행" in box and "분류항목 [DT_1BPA401]" in box, box
         assert box.index("찾지 못함") < box.index("호출 2 · kosis_get_data"), box
         assert pg.locator("#col .a.md").last.locator(".enum.no").all_inner_texts() == ["31", "100"]
+        assert pg.locator("#col .a.md").last.locator(".enum.ok").first.evaluate(under) == "solid"
         last.scroll_into_view_if_needed()
         pg.screenshot(path="/tmp/ui_evidence_kosis.png")
         assert not errors, errors
-        print("KOSIS 응답: 출처 이름, 안내문 없는 결과 요약, 찾지 못한 숫자 먼저, 호출별 일치")
+        pg.evaluate("I18N.set('en')")
+        pg.wait_for_load_state()
+        pg.wait_for_selector("#col .etab", timeout=10000)
+        assert pg.locator("#col .etab").last.inner_text() == "All 6 numbers in this table match the results of call 2", pg.locator("#col .etab").last.inner_text()
+        assert not errors, errors
+        print("KOSIS 응답: 출처 이름과 표 번호, 안내문 없는 결과 요약, 표 아래 요약, 찾지 못한 숫자 먼저, 호출별 일치")
         print("모든 시험 통과")
 finally:
     srv.terminate()

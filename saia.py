@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.6.2"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -3516,6 +3516,7 @@ NUM_STRIP = [re.compile(p, re.M | re.S) for p in (
 GATE_SKIP_KEYS = {"판", "시점", "적용된_조건", "질의", "딱지", "받은_인자", "인자", "_n", "법령"}
 ID_KEY_RX = re.compile(r"(?i)(?:^|_)(?:id|ids|cd|code|codes|seq|no|key|de|date|prd_de)$|^c\d+$")   # 코드·번호·시점이 든 열쇠(게이트가 아닌 JSON)
 META_TOOL_RX = re.compile(r"(?i)search|list|info|meta|valid|code|catalog|recipe|release|schema|describe|help|find")   # 표 구조·목록·설명을 주는 도구
+TABLE_KEY_RX = re.compile(r"(?i)^(?:tbl_?id|table_?id|stat_?id)$")   # 조회 인자 가운데 통계표 번호(KOSIS의 tblId 등)
 APPROX_RX = re.compile(r"(?:약|대략|거의|가량|정도|어림)\s*$")
 AGE_LABEL_RX = re.compile(r"\s*(?:세|살)\s*(?:이상|이하|미만|초과)")
 
@@ -3754,6 +3755,8 @@ def evidence_for(events, known=None):
         if isinstance(c.get("rawInput"), dict):
             skip |= set(_nums_in(c["rawInput"], set()))
         info.update(id=cid, server=server, tool=tool, status=c.get("status") or "", meta=bool(META_TOOL_RX.search(tool or "")))
+        ri = c.get("rawInput") if isinstance(c.get("rawInput"), dict) else {}
+        info["table"] = next((str(v) for k, v in ri.items() if TABLE_KEY_RX.match(str(k)) and isinstance(v, (str, int))), "")
         out.append(info)
     answer = "".join(text)
     nums = answer_numbers(answer, skip)
@@ -3770,8 +3773,15 @@ def evidence_for(events, known=None):
         marks.append({"text": n["text"], "key": n["key"], "ok": bool(hit), **(hit or {})})
     for c in out:
         c.pop("values", None)
+    # 출처는 보고서의 출처 줄처럼: 출처 이름마다 자료를 가져온 통계표 번호를 괄호로 붙인다(표 구조·목록을 본 호출의 표 번호는 넣지 않는다)
     named = {c["server"] for c in out if c.get("gate") or c.get("named")}
-    srcs = list(dict.fromkeys(c["source"] for c in out if c["source"] and (c.get("gate") or c.get("named") or c["server"] not in named)))
+    tables = {}
+    for c in out:
+        if c["source"] and (c.get("gate") or c.get("named") or c["server"] not in named):
+            ids = tables.setdefault(c["source"], [])
+            if c.get("table") and not c["meta"] and c["table"] not in ids:
+                ids.append(c["table"])
+    srcs = [name + (f"({', '.join(ids)})" if ids else "") for name, ids in tables.items()]
     times = sorted(c["time"] for c in out if c["time"])
     return {"calls": out, "nums": marks, "sources": srcs, "time": times[-1] if times else "",
             "matched": sum(1 for m in marks if m["ok"]), "unmatched": sum(1 for m in marks if not m["ok"])}

@@ -1,5 +1,11 @@
 ## What's new in {version}
 
+- In an answer, only numbers not found in the lookup results are marked (amber). Numbers that match are underlined only while the source details are open, or show their match when you hover. A match means the same number appears in the results, not that it was put in the right row or column, so it is no longer shown on every number.
+- A table in an answer gets one line under it instead of marks on every cell, for example "All 6 numbers in this table match the results of call 2", or how many were not found.
+- The line under the answer now reads like a source note in a report: "출처: 국가통계포털(KOSIS), 「장래인구추계」(DT_1BPA002) · retrieved … · 2 calls". The table numbers come from the lookups that returned data; tables only looked up for their structure are left out.
+
+### Earlier in 0.6.1
+
 - The source line works better with MCP servers that are not data gates, such as KOSIS. It names the source the result gives (for KOSIS, "국가통계포털(KOSIS), 「장래인구추계」") instead of only the server name, and the result column shows the table title and row count instead of the notice text the server puts at the top.
 - Numbers are matched more strictly. Codes in the result (such as classification code `31`) are not treated as values, calls that return data are checked before calls that describe tables or search, and an age range such as "65세 이상" is not checked. A whole number written without "약" must equal a value in the result; 31 no longer matches 31.3.
 - In the details, numbers not found come first, and matched numbers are grouped by call. When the answer writes a value in another form, the value from the result is shown in brackets, as in 174만 (1,737,745).

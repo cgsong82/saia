@@ -99,7 +99,8 @@ assert "🚨" not in info["result"] and "🚨" not in data["result"], (info["res
 assert info["result"].startswith("분류항목 [DT_1BPA401]"), info["result"]
 assert data["result"].startswith("주요 인구지표") and data["result"].endswith("표 30행"), data["result"]
 assert data["source"] == "국가통계포털(KOSIS), 「장래인구추계」" and info["source"] == "kosis", (data["source"], info["source"])
-assert ev["sources"] == ["국가통계포털(KOSIS), 「장래인구추계」"], ev["sources"]   # 출처를 밝힌 호출이 있으면 같은 서버의 이름만 있는 호출은 출처 줄에 따로 넣지 않는다
+assert ev["sources"] == ["국가통계포털(KOSIS), 「장래인구추계」(DT_1BPA002)"], ev["sources"]   # 출처를 밝힌 호출이 있으면 같은 서버의 이름만 있는 호출은 따로 넣지 않고, 표 구조를 본 표(DT_1BPA401)의 번호는 넣지 않는다
+assert data["table"] == "DT_1BPA002" and info["table"] == "DT_1BPA401" and info["meta"] and not data["meta"]
 k = {m["text"]: m for m in ev["nums"]}
 assert "65" not in k, list(k)                                         # 「65세 이상」은 나이 구간이지 값이 아니다
 for t in ("20.3", "25.1", "29.3", "46.7", "49.5", "38.0"):
@@ -109,5 +110,11 @@ assert k["20.3%"]["ok"] and k["20.3%"]["call"] == 1
 assert k["28"]["ok"] and k["28"]["call"] == 0, k["28"]               # 「28건」(시나리오 수)은 표 구조 호출에만 있다
 assert not k["31"]["ok"], k["31"]                                      # 분류 코드 `31`이나 31.3(반올림)과 맞추지 않는다: 정수는 그대로 같아야 한다
 assert not k["100"]["ok"]
+
+# 8. 같은 출처의 자료 표 둘: 출처 하나에 표 번호를 모아 붙인다
+ev = saia.evidence_for(call("w1", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA002"}, KOS_DATA)
+                       + call("w2", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA101"}, KOS_DATA)
+                       + say("중위연령은 46.7세입니다."), KNOWN)
+assert ev["sources"] == ["국가통계포털(KOSIS), 「장래인구추계」(DT_1BPA002, DT_1BPA101)"], ev["sources"]
 print("근거: 게이트 출처·판·조건·유의사항, 단위와 자릿수를 맞춘 숫자 대조, 연도·번호·조건 숫자 제외, MCP 도구, 대화 도구 제외, 조회 없는 숫자, 실제 KOSIS 응답")
 print("모든 시험 통과")

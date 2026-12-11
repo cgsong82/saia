@@ -532,8 +532,11 @@ window.I18N_EN = {
 const DUR = s => s.replace(/(\d+)일/g, "$1d ").replace(/(\d+)시간/g, "$1h ").replace(/(\d+)분/g, "$1m ").replace(/(\d+)초/g, "$1s ").replace(/\s+$/, "").replace(/\s+/g, " ");
 window.I18N_POST = s => s.replace(/ · (주 모델|내부 작업|검토)/g, (_, r) => " · " + ({"주 모델": "Main", "내부 작업": "Worker", "검토": "Review"}[r]));   // 대화 이름 안의 역할 이름
 window.I18N_RX = [
-  [String.raw`근거: (.+) · 조회 (.+) · 호출 (\d+)건`, "Source: $1 · retrieved $2 · $3 call(s)"],   // 근거 한 줄
-  [String.raw`근거: (.+) · 호출 (\d+)건`, "Source: $1 · $2 call(s)"],
+  [String.raw`출처: (.+) · 조회 (.+) · 호출 (\d+)건`, "Source: $1 · retrieved $2 · $3 call(s)"],   // 근거 한 줄
+  [String.raw`출처: (.+) · 호출 (\d+)건`, "Source: $1 · $2 call(s)"],
+  [String.raw`이 표의 숫자 (\d+)개가 호출 (.+)의 결과와 일치합니다`, "All $1 numbers in this table match the results of call $2"],
+  [String.raw`이 표의 숫자 (\d+)개를 이번 조회 결과에서 찾지 못했습니다`, "None of the $1 numbers in this table were found in this lookup's results"],
+  [String.raw`이 표의 숫자 (\d+)개 가운데 (\d+)개가 호출 (.+)의 결과와 일치하고, (\d+)개는 찾지 못했습니다`, "$2 of the $1 numbers in this table match the results of call $3; $4 were not found"],
   [String.raw`자료와 일치 (\d+)`, "Matches data: $1"],
   [String.raw`자료에서 찾지 못함 (\d+)`, "Not in data: $1"],
   [String.raw`자료 조회 없이 쓴 숫자 (\d+)개`, "$1 number(s) written without a data lookup"],
