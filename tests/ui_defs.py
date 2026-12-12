@@ -130,13 +130,32 @@ try:
         code.locator(".cpy").click()
         pg.wait_for_selector(".toast:has-text('복사했습니다')", timeout=5000)
         assert pg.evaluate("navigator.clipboard.readText()").strip() == "| 수요 DB(인구·가구 v3) | g3-0.7 |  |"
+        # 바뀐 줄 칸에도 복사 단추(뺀 줄이 있으면 +, - 표시와 함께 복사한다)
+        pg.locator("#col .ddiff .cpy").click()
+        pg.wait_for_function("()=>navigator.clipboard.readText().then(t=>t.startsWith('- |'))", timeout=5000)
+        assert pg.evaluate("navigator.clipboard.readText()") == "- | 수요 DB(인구·가구 v3) | g3-0.6 |  |\n+ | 수요 DB(인구·가구 v3) | g3-0.7 |  |"
+        assert pg.locator("#col .dwarn").count() == 0   # 자료 표가 있으면 알리지 않는다
         pg.locator("#col .dchg").scroll_into_view_if_needed()
         pg.screenshot(path="/tmp/ui_defs_change.png")
         ask("정의 받았나", 6)
         pg.wait_for_function("()=>[...document.querySelectorAll('#col .a.md')].pop().innerText.includes('정의 받음')", timeout=8000)
         assert "정의 받음: 아니오" in pg.locator("#col .a.md").last.inner_text()
         assert pg.locator("[data-rulesart]").count() == 0   # 지침은 오른쪽 창에 열지 않는다
-        print("에이전트가 고친 정의: 바뀐 줄 표시, 자료 창 새로 읽음, 다음 글에 다시 보내지 않음, 코드 칸 복사")
+        print("에이전트가 고친 정의: 바뀐 줄 표시, 자료 창 새로 읽음, 다음 글에 다시 보내지 않음, 코드 칸과 바뀐 줄 칸 복사")
+
+        # 4-2) 에이전트가 자료 표 없이 제 구성으로 정의를 쓰면, 바뀐 줄 알림과 자료 창에 표가 없다고 알리고 고쳐 달라는 요청을 입력 칸에 넣을 수 있다
+        ask("정의 새로 써", 7)
+        pg.wait_for_function("()=>document.querySelectorAll('#col .dchg').length===2", timeout=8000)
+        last = pg.locator("#col .dchg").last
+        assert "「쓰는 자료와 버전」 표가 없어" in last.inner_text() and last.locator("[data-dfix]").count() == 1, last.inner_text()
+        assert pg.locator("#col .dchg").first.locator("[data-dfix]").count() == 0   # 단추는 마지막 알림에만
+        pg.wait_for_function("()=>document.querySelector('#art .dview')&&document.querySelector('#art .dview').innerText.includes('표가 없어')", timeout=8000)
+        last.locator("[data-dfix]").click()
+        assert "「| 자료 | 버전 | 표 |」 표로 옮겨 적어 주세요" in pg.input_value("#view textarea")
+        pg.fill("#view textarea", "")
+        last.scroll_into_view_if_needed()
+        pg.screenshot(path="/tmp/ui_defs_notable.png")
+        print("자료 표가 없는 정의: 바뀐 줄 알림과 자료 창에 알림, 고쳐 달라는 요청 넣기")
 
         # 5) 영어 화면
         pg.fill("#view textarea", "")

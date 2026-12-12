@@ -213,6 +213,12 @@ window.I18N_EN = {
   "완전히 지우기(되살릴 수 없습니다)": "Delete permanently (cannot be restored)",
   "완전히 지웠습니다": "Deleted permanently",
   "모두 선택": "Select all",
+  "앱이 읽는 「쓰는 자료와 버전」 표가 없어, 이 정의를 근거 대조에 쓰지 못합니다.": "There is no \"Data and versions\" table the app can read, so these definitions are not used to check sources.",
+  "앱이 읽는 「쓰는 자료와 버전」 표가 없어, 이 정의를 근거 대조에 쓰지 못합니다. '고치기'를 누르면 표가 들어간 틀이 보입니다.": "There is no \"Data and versions\" table the app can read, so these definitions are not used to check sources. Press Edit to see a template with the table.",
+  "표 꼴로 고쳐 달라고 하기": "Ask to put it in the table",
+  "definitions.md의 쓰는 자료와 버전을 「## 쓰는 자료와 버전」 아래 「| 자료 | 버전 | 표 |」 표로 옮겨 적어 주세요. 표 밖의 설명과 다른 내용은 그대로 두세요.": "In definitions.md, move the data and versions into the \"| Data | Version | Tables |\" table under \"## Data and versions\". Keep the notes outside the table and everything else as it is.",
+  "이 대화의 앞선 설명 자료": "Earlier descriptions in this chat",
+  "설명 자료": "Descriptions",
   "선택한 대화 되살리기": "Restore selected",
   "선택한 대화 완전히 지우기": "Delete selected permanently",
   "이 대화들에서 만든 결과 파일과 붙인 파일은 폴더에 그대로 남습니다.": "Result files and attachments from these chats stay in the folder.",
@@ -568,7 +574,7 @@ window.I18N_RX = [
   [String.raw`출처: (.+?)(?: · 조회 ([^·]+?))?(?: · 호출 (\d+)건)?(?: · 앞선 조회: (.+?))?( · 앞선 조회)?(?: · 파일 (\d+)개 대조)?`,   // 근거 한 줄
     m => `Source: ${m[1]}${m[2] ? " · retrieved " + m[2] : ""}${m[3] ? ` · ${m[3]} call(s)` : ""}${m[4] ? " · earlier lookups: " + m[4] : ""}${m[5] ? " · earlier lookup" : ""}${m[6] ? ` · ${m[6]} file(s) checked` : ""}`],
   [String.raw`이번 답에는 자료 조회가 없습니다(?: · 파일 (\d+)개 대조)?`, m => `No data lookup in this answer${m[1] ? ` · ${m[1]} file(s) checked` : ""}`],
-  [String.raw`이 표의 숫자 (\d+)개: (.+)`, m => `${m[1]} numbers in this table: ` + m[2].replace(/일치 (\d+)\((.+?)\)/, (_, n, c) => `${n} match (${c.replace(/앞선 조회/g, "earlier lookup").replace(/호출/g, "call")})`)
+  [String.raw`이 표의 숫자 (\d+)개: (.+)`, m => `${m[1]} numbers in this table: ` + m[2].replace(/일치 (\d+)\((.+?)\)/, (_, n, c) => `${n} match (${c.replace(/앞선 조회/g, "earlier lookup").replace(/설명 자료/g, "descriptions").replace(/호출/g, "call")})`)
     .replace(/값만 같음 (\d+)/, "$1 value only").replace(/찾지 못함 (\d+)/, "$1 not found")],
   [String.raw`값만 같음: (호출|앞선 조회) (\d+): (.+) \((답이 가리키는 시점과 다름|답이 가리키는 항목과 다름)\)`,
     m => `Value only: ${m[1] === "호출" ? "call" : "earlier lookup"} ${m[2]}: ${m[3]} (${m[4].includes("시점") ? "a different period than the answer refers to" : "a different item than the answer refers to"})`],
@@ -658,6 +664,7 @@ window.I18N_RX = [
   [String.raw`지운 채팅 (\d+)개`, "Deleted chats ($1)"],
   [String.raw`지운 대화 (\d+)개`, "Deleted chats ($1)"],
   [String.raw`(\d+)개 선택`, "$1 selected"],
+  [String.raw`설명 자료의 글에 있음: (\S+)(?: \(호출 (\d+)\))? 「(.+)」`, m => `In the description text: ${m[1]}${m[2] ? ` (call ${m[2]})` : ""} “${m[3]}”`],
   [String.raw`(\d+)개를 되살렸습니다`, "Restored $1"],
   [String.raw`(\d+)개를 완전히 지웠습니다`, "Deleted $1 permanently"],
   [String.raw`(\d+)개는 처리하지 못했습니다: (.+)`, "Could not process $1: $2"],

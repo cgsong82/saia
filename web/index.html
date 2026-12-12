@@ -117,7 +117,8 @@ body.resizing{cursor:col-resize;user-select:none}
 .epill{border-radius:4px;padding:0 5px;font-size:11.5px;white-space:nowrap}.epill.ok{background:color-mix(in srgb,var(--ok,#3b8a5a) 16%,transparent);color:var(--ok,#3b8a5a)}.epill.no{background:color-mix(in srgb,var(--wait) 18%,transparent);color:var(--wait)}
 .ebox{margin-top:4px;border:1px solid var(--line);border-radius:8px;overflow:hidden;color:var(--text)}
 .erow{display:grid;grid-template-columns:20px minmax(0,1.3fr) minmax(0,1fr) minmax(0,.9fr);gap:8px;padding:6px 10px;border-top:1px solid var(--line);align-items:start;overflow-wrap:anywhere}
-.eng{margin:3px 0;line-height:1.9}.edc{display:flex;gap:6px;align-items:baseline}.edc .eic{font-weight:600;width:12px;flex:none}.edc.ok .eic{color:var(--ok,#3b8a5a)}.edc.no .eic{color:var(--wait)}.edc.na{color:var(--muted)}.ddiff{font:12px/1.5 var(--mono);background:var(--soft);border-radius:6px;padding:6px 8px;margin:0 0 8px;white-space:pre-wrap;word-break:break-word}.ddiff .add{color:var(--ok,#3b8a5a)}.ddiff .del{color:var(--wait)}.ddiff button{font:12px var(--font)}.dnote{font-size:11.5px;color:var(--muted);margin:2px 0 6px;cursor:pointer;display:flex;gap:5px;align-items:center}.dnote svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;flex:none}.dview .dfoot{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.dview>.hint{padding:12px 16px}.enc{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px;line-height:1.6;white-space:nowrap}.enc.no{border-color:color-mix(in srgb,var(--wait) 45%,transparent)}.enc.weak{border-style:dashed;border-color:var(--wait)}.enum.weak{border-bottom:1.5px dashed var(--wait)}.epill.weak{border:1px dashed var(--wait);color:var(--wait)}.efile{margin-top:4px}
+.eng{margin:3px 0;line-height:1.9}.edc{display:flex;gap:6px;align-items:baseline}.edc .eic{font-weight:600;width:12px;flex:none}.edc.ok .eic{color:var(--ok,#3b8a5a)}.edc.no .eic{color:var(--wait)}.edc.na{color:var(--muted)}.ddiff{font:12px/1.5 var(--mono);background:var(--soft);border-radius:6px;padding:6px 8px;margin:0 0 8px;white-space:pre-wrap;word-break:break-word}.ddiff .add{color:var(--ok,#3b8a5a)}.ddiff .del{color:var(--wait)}.ddiff button{font:12px var(--font)}.ddiff{position:relative}.ddiff .cpy{position:absolute;top:4px;right:4px}.ddiff .cpy:hover{background:var(--bg)}
+.dwarn{font-size:12px;color:var(--wait);margin:-4px 0 8px 2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dwarn button{font-size:12px}.dnote{font-size:11.5px;color:var(--muted);margin:2px 0 6px;cursor:pointer;display:flex;gap:5px;align-items:center}.dnote svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;flex:none}.dview .dfoot{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.dview>.hint{padding:12px 16px}.enc{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px;line-height:1.6;white-space:nowrap}.enc.no{border-color:color-mix(in srgb,var(--wait) 45%,transparent)}.enc.weak{border-style:dashed;border-color:var(--wait)}.enum.weak{border-bottom:1.5px dashed var(--wait)}.epill.weak{border:1px dashed var(--wait);color:var(--wait)}.efile{margin-top:4px}
 .erow.eh{border-top:none;color:var(--muted)}.ebox .esec{padding:6px 10px;border-top:1px solid var(--line);line-height:1.7}.ebox .esec b{font-weight:600}
 .ebox .eact{display:flex;gap:8px;justify-content:flex-end}.ebox .mono{font-family:var(--mono,ui-monospace,Consolas,monospace)}
 pre.evraw{max-height:260px;overflow:auto;font-size:11.5px;background:var(--bg2,rgba(0,0,0,.03));padding:8px;border-radius:6px;white-space:pre-wrap}
@@ -479,7 +480,7 @@ function md(src){
 /* ---------- 답 안의 화면(openui-lang 블록) ---------- */
 const OUI=new Map();   // 블록마다 코드와 다 받았는지, 높이를 둔다(대화를 다시 그려도 창을 다시 만들지 않게)
 document.addEventListener("click",e=>{const b=e.target.closest&&e.target.closest("[data-cpy]");if(!b)return;e.preventDefault();e.stopPropagation();   // 코드 칸의 복사 단추
-  const c=b.parentElement.querySelector("code");navigator.clipboard.writeText(c?c.textContent:"").then(()=>toast("복사했습니다")).catch(er=>toast(er.message))},true);
+  const c=b.parentElement.querySelector("code");navigator.clipboard.writeText(b.dataset.text!=null?b.dataset.text:c?c.textContent:"").then(()=>toast("복사했습니다")).catch(er=>toast(er.message))},true);
 function splitOui(src){   // 글을 마크다운 조각(문자열)과 화면 블록({code,closed})으로 나눈다. 다른 코드 블록 안은 건드리지 않는다
   const L=String(src||"").replace(/\r/g,"").split("\n"),out=[];let buf=[],code=null,other=false;
   for(const l of L){
@@ -661,8 +662,8 @@ function chatModel(c){
     else if(e.kind==="opened"&&e.parent){const m=S.chats[e.parent];push({k:"sys",t:`${m?m.title:"메인"} 대화가 연 ${S.roleNames[e.role]||"작업자"} 대화입니다. 메인이 맡긴 일만 처리합니다`,go:e.parent})}
     else if(e.kind==="relay_reply") push({k:"sys",t:`답을 ${e.to} 대화에 보냈습니다`});
     else if(e.kind==="memory") push({k:"mem",act:e.act,id:e.id,t:e.text});
-    else if(e.kind==="defs_note") push({k:"dnote"});
-    else if(e.kind==="defs_change") push({k:"dchg",added:e.added||[],removed:e.removed||[],more:e.more||0});
+    else if(e.kind==="defs_note"){if(!e.empty)push({k:"dnote"})}   // 비어 있는 정의의 틀만 보낸 것은 대화에 알리지 않는다
+    else if(e.kind==="defs_change"){items.forEach(x=>{if(x.k==="dchg")x.last=false});push({k:"dchg",added:e.added||[],removed:e.removed||[],more:e.more||0,noTable:!!e.no_table,last:true})}
     else if(e.kind==="evidence"){let lu=-1;items.forEach((x,j)=>{if(x.k==="user")lu=j});items.slice(lu+1).forEach(x=>{if(x.k==="text")x.ev=e});push({k:"ev",ev:e})}
     else if(e.kind==="ref_block") push({k:"sys",warn:true,t:`참고 폴더의 파일을 고치려는 요청을 거절했습니다: ${e.path}`});
     else if(e.kind==="ref_touch") push({k:"sys",warn:true,t:`${e.by} 대화가 참고 폴더의 파일을 고쳤습니다: ${e.path}. 원본이 바뀌지 않았는지 확인하세요`});
@@ -909,7 +910,7 @@ async function renderDataArt(p){   // 과제의 자료 정의(definitions.md)를
   el.innerHTML=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><span class="an">자료 정의</span><span class="sp" style="flex:1"></span>
     <button class="ghost" id="dEdit">고치기</button><button class="ghost" id="dOpen" title="이 PC의 기본 프로그램(메모장, VS Code 등)으로 엽니다. 고친 내용은 다음에 보내는 글부터 반영됩니다">기본 프로그램으로 열기</button><button class="ghost" id="aClose" title="닫기">✕</button></div><div class="abody" id="abody"></div>`;
   const body=$("#abody"),filled=()=>d.exists&&!!(d.parsed||{}).count;
-  const view=()=>{body.innerHTML=`<div class="dview">${filled()?`<div class="md rview">${md(d.text)}</div>`:`<p class="hint">이 과제에는 아직 자료 정의가 없습니다. '고치기'를 눌러 쓰는 자료와 버전, 용어, 단위와 표기를 적거나, 답 아래 근거에서 '이 자료를 과제 자료에 더하기'를 누르세요.</p>`}
+  const view=()=>{body.innerHTML=`<div class="dview">${d.no_table?`<p class="hint dwarn">앱이 읽는 「쓰는 자료와 버전」 표가 없어, 이 정의를 근거 대조에 쓰지 못합니다. '고치기'를 누르면 표가 들어간 틀이 보입니다.</p>`:""}${filled()?`<div class="md rview">${md(d.text)}</div>`:`<p class="hint">이 과제에는 아직 자료 정의가 없습니다. '고치기'를 눌러 쓰는 자료와 버전, 용어, 단위와 표기를 적거나, 답 아래 근거에서 '이 자료를 과제 자료에 더하기'를 누르세요.</p>`}
       <p class="hint dfoot">definitions.md · 이 과제의 모든 대화에 함께 보냅니다. 바뀌면 다음에 보내는 글에 다시 보냅니다</p></div>`;$("#dEdit").hidden=false};
   const edit=()=>{body.innerHTML=`<div class="redit"><textarea id="dpane" spellcheck="false"></textarea><div class="rrow"><span class="hint">「쓰는 자료와 버전」의 표에 자료를 한 줄씩 적습니다(자료 | 버전 | 표). 표 밖의 설명과 용어, 단위와 표기는 자유롭게 적습니다</span><span class="sp"></span><button id="dCancel">취소</button><button class="primary" id="dSave">저장</button></div></div>`;
     const t=$("#dpane");t.value=d.edit||d.text;t.focus();$("#dEdit").hidden=true;$("#dCancel").onclick=view;
@@ -1471,7 +1472,8 @@ function renderChat(c){
       if(own.length)h+=`<div class="sys">게이트 ${own.length}곳은 ${esc(c.title)}에 이미 설정된 연결을 씁니다</div>`;
       if(fail.length)h+=`<div class="err" title="${esc(fail.map(([k,v])=>k+": "+v).join("\n"))}">연결 실패: ${fail.map(([k])=>esc(k)).join(", ")}</div>`;
       return h}
-    if(it.k==="dchg")return `<div class="dchg"><div class="dnote" data-open="dc${i}" title="누르면 바뀐 줄을 보입니다">${IC.db} <span>이번 차례에 자료 정의(definitions.md)가 바뀌었습니다 · 더한 줄 ${it.added.length} · 뺀 줄 ${it.removed.length}</span><span>${open["dc"+i]?"▴":"▾"}</span></div>${open["dc"+i]?`<div class="ddiff">${it.removed.map(x=>`<div class="del">- ${esc(x)}</div>`).join("")}${it.added.map(x=>`<div class="add">+ ${esc(x)}</div>`).join("")}${it.more?`<div class="muted">그 밖에 ${it.more}줄</div>`:""}<div style="margin-top:4px"><button class="ghost sm" data-dopen="1">자료 정의 열기</button></div></div>`:""}</div>`;
+    if(it.k==="dchg"){const cp=it.removed.length?[...it.removed.map(x=>"- "+x),...it.added.map(x=>"+ "+x)].join("\n"):it.added.join("\n");
+      return `<div class="dchg"><div class="dnote" data-open="dc${i}" title="누르면 바뀐 줄을 보입니다">${IC.db} <span>이번 차례에 자료 정의(definitions.md)가 바뀌었습니다 · 더한 줄 ${it.added.length} · 뺀 줄 ${it.removed.length}</span><span>${open["dc"+i]?"▴":"▾"}</span></div>${it.noTable?`<div class="dwarn">앱이 읽는 「쓰는 자료와 버전」 표가 없어, 이 정의를 근거 대조에 쓰지 못합니다.${it.last?` <button class="ghost sm" data-dfix="1" title="입력 칸에 요청을 넣습니다. 보내기 전에 고칠 수 있습니다">표 꼴로 고쳐 달라고 하기</button>`:""}</div>`:""}${open["dc"+i]?`<div class="ddiff"><button class="ib cpy" data-cpy="1" data-text="${esc(cp)}" title="${esc(T("복사"))}">${IC.copy}</button>${it.removed.map(x=>`<div class="del">- ${esc(x)}</div>`).join("")}${it.added.map(x=>`<div class="add">+ ${esc(x)}</div>`).join("")}${it.more?`<div class="muted">그 밖에 ${it.more}줄</div>`:""}<div style="margin-top:4px"><button class="ghost sm" data-dopen="1">자료 정의 열기</button></div></div>`:""}</div>`}
     if(it.k==="dnote")return `<div class="dnote" data-dopen="1" title="누르면 자료 정의를 오른쪽에 엽니다">${IC.db} <span>과제 자료 정의(definitions.md)를 함께 보냈습니다</span></div>`;
     if(it.k==="mem"){const live=it.act!=="delete"&&memLive(it.id),verb={add:"기억에 남겼습니다",edit:"기억을 고쳤습니다",delete:"기억에서 지웠습니다"}[it.act]||"기억";
       return `<div class="memn"><span class="mic">${IC.rule}</span><span class="mtx">${esc(verb)}: 「${esc(it.t)}」</span>${live?`<button class="ghost sm" data-mundo="${esc(it.id)}">${it.act==="add"?"되돌리기":"지우기"}</button><button class="ghost sm" data-mtorule="${esc(it.id)}">지침으로 옮기기</button>`:""}<button class="ghost sm" data-mopen="1">기억 보기</button></div>`}
@@ -1513,6 +1515,8 @@ function renderChat(c){
   const running=c.status==="working"||c.status==="waiting";   // 일하는 동안에는 보내기 자리에 멈춤 단추
   v.querySelector("#send").disabled=busy||dead;v.querySelector("#send").style.display=running?"none":"";v.querySelector("#stop").style.display=running?"":"none";
   $("#col").querySelectorAll("[data-open]").forEach(el=>el.onclick=()=>{open[el.dataset.open]=!open[el.dataset.open];renderChat(c)});
+  $("#col").querySelectorAll("[data-dfix]").forEach(b=>b.onclick=()=>{const ta=$("#view textarea");if(!ta)return;   // 자료 표가 없는 정의: 표 꼴로 고쳐 달라는 요청을 입력 칸에 넣는다
+    ta.value=T("definitions.md의 쓰는 자료와 버전을 「## 쓰는 자료와 버전」 아래 「| 자료 | 버전 | 표 |」 표로 옮겨 적어 주세요. 표 밖의 설명과 다른 내용은 그대로 두세요.");c._draft=ta.value;fitTa(ta,200);ta.focus()});
   $("#col").querySelectorAll("[data-defadd],[data-defre]").forEach(b=>b.onclick=async()=>{const k=b.closest(".evid").querySelector("[data-open]").dataset.open,it=items[+k.slice(2)],p=curProject();
     if(!it||!it.ev||!it.ev.defs||!p)return;
     if(b.dataset.defre){const ta=$("#view textarea");if(!ta)return;ta.value=T("과제 자료 정의(definitions.md)에 맞게 방금 답을 다시 확인해 주세요. 정의와 다르게 조회하거나 계산한 곳이 있으면 고치고, 고친 곳을 알려 주세요.");c._draft=ta.value;fitTa(ta,200);ta.focus();return}
@@ -1745,8 +1749,9 @@ function csvTable(txt){const rows=parseCsv(txt,501);if(!rows.length)return "";
     rows.slice(1,501).map(r=>"<tr>"+pad(r).map(c=>`<td${num(c)?' class="num"':""}>${esc(c).replace(/\n/g,"<br>")}</td>`).join("")+"</tr>").join("")+"</tbody></table>"}
 /* ---------- 근거 한 줄: 답의 숫자 표시와 근거 줄 ---------- */
 const NUM_RX_JS=/(?<![A-Za-z0-9_.,\/:=?&#])(?<![A-Za-z0-9_.,)\]%][-−–+])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9])(?![-:\/]\d)(?:\s*(조|억|천만|백만|만|천))?(?:\s*(%p|%))?/g;
-function evSrc(m){return m.call!=null?`호출 ${m.call+1}`:m.prior!=null?`앞선 조회 ${m.prior+1}`:""}
+function evSrc(m){return m.call!=null?`호출 ${m.call+1}`:m.prior!=null?`앞선 조회 ${m.prior+1}`:m.doc?"설명 자료":""}
 function evTip(m){   // 숫자에 마우스를 올리면 보이는 설명: 어느 호출의 어느 칸(행 이름 · 시점)과 맞았는지
+  if(m.doc)return T(`설명 자료의 글에 있음: ${m.doc}${m.call!=null?` (호출 ${m.call+1})`:""} 「${m.from}」`);
   const at=`${evSrc(m)}: ${m.ref?m.ref+" = ":""}${m.from}`;
   if(m.weak)return T(`값만 같음: ${at} (${m.weak==="시점"?"답이 가리키는 시점과 다름":"답이 가리키는 항목과 다름"})`);
   return m.ok?T(at):T("조회 결과에 없는 숫자(직접 계산했거나 써 넣은 값)")}
@@ -1754,7 +1759,7 @@ function markNums(html,ev){   // 렌더한 답(HTML)의 글 부분에서 대조�
   // 찾지 못한 숫자와 값만 같은 숫자는 늘 보이게 표시하고, 일치한 숫자는 근거를 펼쳤을 때만 밑줄이 보인다(.evon). 표는 표 아래에 한 줄로 요약한다
   if(!ev||!((ev.calls||[]).length||(ev.prior||[]).length)||!(ev.nums||[]).length)return html;
   const map={},seen={};ev.nums.forEach(m=>map[m.key]=m);let skip=0,tb=null;
-  const tabSum=t=>{const n=t.ok+t.weak+t.no;if(!n)return "";const ord=x=>(x.startsWith("호출")?0:1e3)+parseInt(x.replace(/\D+/g,""));const cs=[...t.src].sort((a,b)=>ord(a)-ord(b)).join(", ");
+  const tabSum=t=>{const n=t.ok+t.weak+t.no;if(!n)return "";const ord=x=>(x.startsWith("호출")?0:x.startsWith("앞선")?1e3:2e3)+(parseInt(x.replace(/\D+/g,""))||0);const cs=[...t.src].sort((a,b)=>ord(a)-ord(b)).join(", ");
     const msg=`이 표의 숫자 ${n}개: `+[t.ok?`일치 ${t.ok}(${cs})`:"",t.weak?`값만 같음 ${t.weak}`:"",t.no?`찾지 못함 ${t.no}`:""].filter(Boolean).join(" · ");
     return `<div class="etab ${t.no||t.weak?"no":""}">${esc(T(msg))}</div>`};
   return html.split(/(<[^>]+>)/).map(part=>{
@@ -1782,9 +1787,9 @@ function evLine(ev){
 }
 function evNumGroups(list,ev){   // 숫자 대조: 찾지 못함, 값만 같음, 일치(호출·앞선 조회별로 묶는다). 적힌 꼴과 결과의 값이 다르면 괄호로 값을 붙인다
   const num=x=>parseFloat(String(x).replace(/[,\s−]/g,"").replace(/^-/,"-")),no=list.filter(m=>!m.ok&&!m.weak),weak=list.filter(m=>m.weak),by={};
-  list.forEach(m=>{if(m.ok){const k=m.call!=null?"c"+m.call:"p"+m.prior;(by[k]=by[k]||[]).push(m)}});
+  list.forEach(m=>{if(m.ok){const k=m.call!=null?"c"+m.call:m.prior!=null?"p"+m.prior:"d";(by[k]=by[k]||[]).push(m)}});
   const chip=m=>`<span class="enc" title="${esc(evTip(m))}">${esc(m.text)}${/[조억만천]/.test(m.text)||Math.abs(num(m.text))!==Math.abs(num(m.from))?` <span class="muted">(${esc(m.from)})</span>`:""}</span>`;
-  const gname=k=>{const i=+k.slice(1);if(k[0]==="c")return `호출 ${i+1} · ${esc(ev.calls[i]?ev.calls[i].tool||ev.calls[i].server:"")}`;
+  const gname=k=>{const i=+k.slice(1);if(k==="d")return "이 대화의 앞선 설명 자료";if(k[0]==="c")return `호출 ${i+1} · ${esc(ev.calls[i]?ev.calls[i].tool||ev.calls[i].server:"")}`;
     const p=(ev.prior||[])[i]||{};return `앞선 조회 ${i+1} · ${esc(p.tool||p.server||"")}${p.time?` · ${esc(p.time.replace(/^\d{4}-/,""))}`:""}`};
   return (no.length?`<div class="eng"><span class="epill no">찾지 못함</span> ${no.map(m=>`<span class="enc no">${esc(m.text)}</span>`).join(" ")}<div class="muted">찾지 못한 숫자는 조회 결과에 그대로 있는 값이 아닙니다. 직접 계산했거나 써 넣은 값일 수 있습니다.</div></div>`:"")+
     (weak.length?`<div class="eng"><span class="epill weak">값만 같음</span> ${weak.map(m=>`<span class="enc weak" title="${esc(evTip(m))}">${esc(m.text)} <span class="muted">(${esc(m.ref||m.from)})</span></span>`).join(" ")}<div class="muted">조회 결과에 같은 값은 있지만, 답이 가리키는 시점이나 항목과 다른 칸의 값입니다. 우연히 같거나 직접 계산한 값일 수 있습니다.</div></div>`:"")+

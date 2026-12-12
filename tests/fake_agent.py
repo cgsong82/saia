@@ -323,6 +323,12 @@ def run_prompt(rid, params):
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "자료 정의의 버전을 고쳤습니다.\n\n```\n" + row + "\n```\n"}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
         return
+    if text.split("\n")[-1].startswith("정의 새로 써"):   # 앱이 읽는 자료 표 없이 제 구성으로 정의를 새로 쓴다(2026-12-12 테스트에서 본 꼴)
+        f = os.path.join(CWD.get("dir") or os.getcwd(), "definitions.md")
+        open(f, "w", encoding="utf-8").write("# 정의\n\n## 1. 자료·판\n\n| 항목 | 정의 | 근거 |\n| --- | --- | --- |\n| 자료 | 장래인구추계, 통계표 DT_1BPA002 | KOSIS |\n\n## 4. 용어 구분\n- 중위 추계는 시나리오다\n")
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "definitions.md를 새로 썼습니다."}})
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
     if text.split("\n")[-1].startswith("숫자만 써"):   # 자료 조회 없이 숫자를 쓴다
         update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "우리나라 인구는 약 5,168만 명이고 고령인구 비율은 19.2%입니다."}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})

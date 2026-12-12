@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.8"
+APP_VERSION = "0.6.9"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -3752,6 +3752,9 @@ def _num_context(t, m):
     if not per:
         a = re.match(r"\s*(?:명|%p|%|세|배|원|가구)?\s*[(（]\s*((?:19|20)\d{2})\s*년?\s*[)）]", t[m.end():m.end() + 16])
         per = a.group(1) if a else ""
+    if not per:   # 문장에 연도가 없으면 같은 줄(목록의 한 항목, 문단)의 앞 문장에 나온 마지막 연도를 이어 받는다
+        line_years = YEAR_RX.findall(pre)
+        per = line_years[-1] if line_years else ""
     hy, htext = _heading_year(t, ls)
     return per or hy, seg, seg + " " + htext
 
@@ -3804,8 +3807,10 @@ def answer_numbers(text, skip_values=()):
         # 단위도 소수점도 없는 정수는 결과의 값과 그대로 같아야 한다. 「약 99명」처럼 어림을 밝힌 것만 반올림으로 본다
         exact = plain and not APPROX_RX.search(t[max(0, m.start() - 6):m.start()]) and t[m.end():m.end() + 1] != "여"
         per, ctx, wide = _num_context(t, m)
+        cw = COUNTER_RX.match(t, m.end())
         out.append({"text": ("-" if _neg(t, m.start()) else "") + m.group(0).strip(), "key": key, "v": v, "step": step,
-                    "pct": is_pct, "exact": exact, "period": per, "ctx": ctx, "wide": wide, "occ": [] if place is None else [place]})
+                    "pct": is_pct, "exact": exact, "period": per, "ctx": ctx, "wide": wide, "occ": [] if place is None else [place],
+                    "num": whole.replace(",", "") + ("." + dec if dec else ""), "word": [x for x in (unit, pct, cw.group(1) if cw else "") if x]})
     return out
 
 
@@ -3964,6 +3969,9 @@ def _collect_calls(events, known):
         if ri:
             skip |= set(_nums_in(ri, set()))
         info.update(id=cid, server=server, tool=tool, status=c.get("status") or "", meta=bool(META_TOOL_RX.search(tool or "")))
+        if info["meta"]:   # 통계설명자료, 표 설명, 검색 결과: 표 칸으로 대조하지 않고 글에서 「31개」처럼 숫자와 단위를 함께 찾는다
+            info["mtext"] = re.sub(r"(?<=\d),(?=\d{3})", "", " ".join(body.split()))[:300000]
+            info["cells"] = []
         info["table"] = next((str(v) for k, v in ri.items() if TABLE_KEY_RX.match(str(k)) and isinstance(v, (str, int))), "")
         out.append(info)
     return out, skip, "".join(text)
@@ -4052,13 +4060,13 @@ def file_text(path):
 # ---- 대조
 def _pool(calls):
     """모든 호출의 칸을 값 순서로 늘어놓는다(찾기를 빠르게)."""
-    items = sorted((cell[0], ci, k) for ci, c in enumerate(calls) for k, cell in enumerate(c.get("cells") or []))
+    items = sorted((cell[0], ci, k) for ci, c in enumerate(calls) if not c.get("meta") for k, cell in enumerate(c.get("cells") or []))
     return [x[0] for x in items], items
 
 
 def _label_tokens(calls):
     """행 이름에 나오는 낱말 가운데 많은 행에 두루 쓰이지 않는 것(항목을 가리키는 낱말)."""
-    labels = {cell[1] for c in calls for cell in c.get("cells") or [] if cell[1]}
+    labels = {cell[1] for c in calls if not c.get("meta") for cell in c.get("cells") or [] if cell[1]}
     df = {}
     for lab in labels:
         for tk in _tokens(lab):
@@ -4100,6 +4108,33 @@ def _judge(n, calls, pool, names):
     return {"ci": ci, "from": _fmt_num(v), "ref": " · ".join(x for x in (row, per) if x), "weak": weak}
 
 
+COUNTER_RX = re.compile(r"\s*(개월|개국|개|건|종|가지|명|세|회|곳|배|가구|원)")
+COUNT_WORDS = {"개", "건", "종", "가지", "곳"}
+
+
+def _doc_marks(marks, nums, docs):
+    """자료 표에서 찾지 못한 숫자(값만 같은 것 포함)를 설명 자료(목록·설명을 주는 호출)의 글에서 찾는다.
+    「31개」처럼 단위 낱말까지 같아야 하고, 단위가 없는 숫자는 찾지 않는다(번호·코드와 헷갈리므로). 개수를 세는 숫자는 표에서 찾았더라도 글을 먼저 본다. docs: [(이번 차례 호출 순번 또는 None, 도구 이름, 글)]"""
+    for mk, n in zip(marks, nums):
+        if not n.get("word") or not docs:
+            continue
+        if mk["ok"] and not any(w in COUNT_WORDS for w in n["word"]):   # 「31개」처럼 개수를 세는 숫자는 설명 자료의 글을 먼저 본다(자료 표의 우연히 같은 값보다)
+            continue
+        ws = [r"(?:개|건|종|가지|곳)" if w in COUNT_WORDS else re.escape(w) for w in n["word"]]   # 개수를 세는 말은 서로 바꿔 쓴다(28개 = 28건)
+        rx = re.compile(r"(?<![\d.])" + re.escape(n["num"]) + r"(?![\d.])\s*" + r"\s*".join(ws))
+        for ci, tool, text in docs:
+            hit = rx.search(text)
+            if hit:
+                mk.pop("weak", None)
+                mk.pop("prior", None)
+                mk.pop("call", None)
+                mk.update({"ok": True, "doc": tool, "from": hit.group(0), "ref": ""})
+                if ci is not None:
+                    mk["call"] = ci
+                break
+    return marks
+
+
 def _marks(nums, calls, pool, names, cur_n):
     """숫자마다 대조 결과를 낸다. 이번 차례의 호출은 call, 앞선 조회는 prior(앞선 조회 목록의 순번)로 가리킨다."""
     out = []
@@ -4123,10 +4158,11 @@ def evidence_for(events, known=None, defs=None, before=None, others=None, files=
     before: 같은 대화의 앞 차례 사건, others: 같은 과제의 다른 대화가 한 조회(load_lookups), files: [(경로 이름, 글)] 이번 차례의 결과 파일."""
     known = _known_servers() if known is None else known
     out, skip, answer = _collect_calls(events, known)
-    prior = []
+    prior, docs = [], [(i, c["tool"], c["mtext"]) for i, c in enumerate(out) if c.get("mtext")]
     if before:
         pc, ps, _ = _collect_calls(before, known)
         prior += [dict(c, chat="") for c in pc if not c["meta"] and c.get("cells")][-PRIOR_MAX:]
+        docs += [(None, c["tool"], c["mtext"]) for c in pc if c.get("mtext")][-PRIOR_MAX:]
         skip |= ps
     prior += [c for c in (others or []) if c.get("cells")]
     for c in prior:
@@ -4139,10 +4175,10 @@ def evidence_for(events, known=None, defs=None, before=None, others=None, files=
     for name, text in files or []:
         fn = answer_numbers(text, skip)
         if fn:
-            fchecks.append((name, _marks(fn, calls, pool, names, len(out))))
+            fchecks.append((name, _doc_marks(_marks(fn, calls, pool, names, len(out)), fn, docs)))
     if not out and not nums and not fchecks:
         return None
-    marks = _marks(nums, calls, pool, names, len(out))
+    marks = _doc_marks(_marks(nums, calls, pool, names, len(out)), nums, docs)
     # 앞선 조회는 실제로 맞춘 것만 근거에 남긴다(순번을 다시 매긴다)
     used = sorted({m["prior"] for _, ms in fchecks for m in ms if "prior" in m} | {m["prior"] for m in marks if "prior" in m})
     remap = {j: i for i, j in enumerate(used)}
@@ -4154,6 +4190,7 @@ def evidence_for(events, known=None, defs=None, before=None, others=None, files=
     cache = [dict(c) for c in out]
     for c in out:
         c.pop("cells", None)
+        c.pop("mtext", None)
     proj = defs_checks(out, defs) if defs is not None and out else None
     ev = {"calls": out, "nums": marks, "sources": _sources(out), "time": max((c["time"] for c in out if c["time"]), default=""),
           "matched": sum(1 for m in marks if m["ok"]), "weak": sum(1 for m in marks if m.get("weak")),
@@ -4276,6 +4313,12 @@ def _defs_scan(lines):
     return out, pos
 
 
+def defs_has_table(text):
+    """「쓰는 자료와 버전」 머리말 아래에 자료 표(머리 줄)가 있는가. 비어 있는 표도 있는 것으로 본다."""
+    _, pos = _defs_scan(str(text or "").splitlines())
+    return pos["thead"] is not None
+
+
 def parse_defs(text):
     """definitions.md를 읽는다. 「쓰는 자료와 버전」의 자료는 그 아래 표(머리 줄 「| 자료 | 버전 | 표 |」, 영어 과제는 「| Data | Version | Tables |」)에 한 줄씩 적는다.
     앱은 이 표만 근거와 대조하고, 표 밖에 적은 설명과 용어, 단위와 표기는 에이전트에게 그대로 보낸다."""
@@ -4309,7 +4352,8 @@ def defs_info(pid):
     text = _read(f) if f.exists() else ""
     lang = _defs_lang(p, text)
     edit = "\n".join(_defs_with_table(text.splitlines(), lang)).strip("\n") + "\n" if f.exists() else DEFS_TEMPLATE[lang]
-    return {"exists": f.exists(), "text": text if f.exists() else DEFS_TEMPLATE[lang], "edit": edit, "parsed": parse_defs(text), "path": str(f)}
+    return {"exists": f.exists(), "text": text if f.exists() else DEFS_TEMPLATE[lang], "edit": edit, "parsed": parse_defs(text), "path": str(f),
+            "no_table": bool(text.strip()) and not defs_has_table(text)}
 
 
 def save_defs(pid, text):
@@ -4394,10 +4438,18 @@ def defs_note(chat):
     """자료 정의가 있고 이 대화가 아직 받지 못한 내용이면, 보낼 글 앞에 붙일 안내를 낸다(바뀌면 다시 보낸다).
     이 대화의 차례 안에서 바뀐 내용(defs_change)은 에이전트가 이미 아는 것으로 본다."""
     d = defs_for_chat(chat)
-    if not d or not d["exists"] or not d["text"].strip():
+    if not d:
         return ""
-    h = _defs_hash(d["text"])
     last = next((e.get("hash") for e in reversed(chat.events) if e.get("kind") in ("defs_note", "defs_change")), None)
+    if not d["exists"] or not d["text"].strip():   # 비어 있으면 앱이 읽는 틀을 대화마다 한 번 보낸다(정의를 적어 달라는 요청을 받았을 때 이 꼴로 쓰게)
+        if last in ("empty", ""):
+            return ""
+        chat.emit("defs_note", hash="empty", empty=True)
+        lang = _defs_lang(chat.project)
+        return ("[과제 자료 정의: definitions.md]\n이 과제의 자료 정의(definitions.md)는 아직 비어 있다. 사람이 자료 정의를 적어 달라고 할 때만 쓰고, "
+                "그때 아래 틀의 제목을 그대로 쓴다. 쓰는 자료는 「쓰는 자료와 버전」 아래 표에 한 줄씩 적는다(앱이 이 표로 조회를 대조한다). "
+                "그 밖의 설명은 표 밖이나 다른 제목 아래에 적는다.\n\n" + DEFS_TEMPLATE[lang].strip() + "\n[자료 정의 끝]")
+    h = _defs_hash(d["text"])
     if last == h:
         return ""
     chat.emit("defs_note", hash=h)
@@ -4406,7 +4458,8 @@ def defs_note(chat):
     return ("[과제 자료 정의: definitions.md]\n이 과제의 자료 정의다. 자료를 조회하거나 계산할 때 여기 적힌 자료와 버전, 용어, 단위와 표기를 따른다. "
             "정의와 다르게 조회하거나 계산해야 하면 답에서 그렇게 밝힌다. 이 파일은 사람이 정한다. 사람이 고쳐 달라고 할 때만 고치고, "
             "그때 「쓰는 자료와 버전」의 자료는 그 아래 표(머리 줄 「| 자료 | 버전 | 표 |」, 영어 과제는 「| Data | Version | Tables |」)에 한 줄씩 적는다(앱이 이 표를 근거와 대조한다).\n\n" + body[:DEFS_MAX]
-            + ("\n\n(나머지는 definitions.md 파일에 있다)" if more else "") + "\n[자료 정의 끝]")
+            + ("\n\n(나머지는 definitions.md 파일에 있다)" if more else "")
+            + ("" if defs_has_table(d["text"]) else "\n\n(이 파일에는 앱이 읽는 「쓰는 자료와 버전」 표가 아직 없다)") + "\n[자료 정의 끝]")
 
 
 def defs_text(chat):
@@ -4433,6 +4486,8 @@ def defs_change(chat, before):
         return None
     ev = {"hash": _defs_hash(now) if now.strip() else "", "added": added[:40], "removed": removed[:40],
           "more": max(0, len(added) - 40) + max(0, len(removed) - 40)}
+    if now.strip() and not defs_has_table(now):
+        ev["no_table"] = True   # 앱이 대조에 쓰는 자료 표가 없다: 화면에 알리고 고쳐 달라는 요청을 넣을 수 있게 한다
     chat.emit("defs_change", **ev)
     return ev
 
@@ -4729,6 +4784,11 @@ def move_chat(chat_id, target_id):
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
         f.unlink()
         CHATS.pop(f.stem.rsplit("_", 1)[-1], None)
+    try:   # 일반 대화에서 한 조회는 과제의 조회 기록에 없으므로, 옮길 때 넣어 같은 과제의 다른 대화도 대조에 쓰게 한다
+        calls, _, _ = _collect_calls(read_log(out_dir / logs[0].name), _known_servers())
+        save_lookups(dst, chat_id, opened.get("title") or "", calls)
+    except Exception as e:  # noqa: BLE001
+        log(f"옮긴 대화의 조회를 과제 기록에 넣지 못했습니다: {e}")
     return {"project": dst["id"], "file": logs[0].name, "moved": moved}
 
 

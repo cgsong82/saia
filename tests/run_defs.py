@@ -99,6 +99,29 @@ assert ch.events[-1]["kind"] == "defs_change" and saia.defs_note(ch) == ""
 assert saia.defs_text(FakeChat(PROJ["c1"])) is None and saia.defs_change(FakeChat(PROJ["c1"]), None) is None
 saia.save_defs("p1", "x" * (saia.DEFS_MAX + 500))
 assert "나머지는 definitions.md 파일에 있다" in saia.defs_note(ch)
+# 4-2. 비어 있는 정의(0.6.9): 앱이 읽는 틀을 대화마다 한 번 보내고, 대화에는 알리지 않는다(empty). 내용이 생기면 보통대로 보낸다
+(root / "z").mkdir()
+PROJ["z1"] = {"id": "z1", "name": "빈 정의", "path": str(root / "z")}
+cz = FakeChat(PROJ["z1"])
+nz = saia.defs_note(cz)
+assert "아직 비어 있다" in nz and "## 쓰는 자료와 버전" in nz and "| 자료 | 버전 | 표 |" in nz and cz.events[-1] == {"kind": "defs_note", "hash": "empty", "empty": True}, nz
+assert saia.defs_note(cz) == ""                                       # 한 번만
+(root / "z" / "definitions.md").write_text("", encoding="utf-8")
+assert saia.defs_note(cz) == ""                                       # 빈 파일도 같은 틀이다
+# 4-3. 자료 표가 없는 정의: 에이전트가 제 구성으로 적으면(2026-12-12 테스트의 「## 1. 자료·판」 표) 바뀐 줄 알림과 자료 창에 표가 없다고 알린다
+before = saia.defs_text(cz)
+own = "# 정의\n\n## 1. 자료·판\n\n| 항목 | 정의 | 근거 |\n| --- | --- | --- |\n| 자료 | 장래인구추계, 통계표 DT_1BPA002 | KOSIS |\n\n## 4. 용어 구분\n- 중위 추계는 시나리오다\n"
+(root / "z" / "definitions.md").write_text(own, encoding="utf-8")
+dz = saia.defs_change(cz, before)
+assert dz["no_table"] and not saia.defs_has_table(own) and saia.defs_info("z1")["no_table"], dz
+assert "앱이 읽는 「쓰는 자료와 버전」 표가 아직 없다" in saia.defs_note(FakeChat(PROJ["z1"]))
+assert "## 쓰는 자료와 버전\n\n| 자료 | 버전 | 표 |" in saia.defs_info("z1")["edit"]   # 고치기 창에는 표가 들어간 틀을 보인다
+assert saia.defs_has_table(saia.DEFS_TEMPLATE["ko"]) and not saia.defs_info("e1")["no_table"]   # 비어 있는 표도 표가 있는 것으로 본다
+dz2 = saia.defs_change(cz, own)
+assert dz2 is None
+(root / "z" / "definitions.md").write_text(own + "\n## 쓰는 자료와 버전\n\n| 자료 | 버전 | 표 |\n|---|---|---|\n| KOSIS 장래인구추계 | 2025년 기준 | DT_1BPA002 |\n", encoding="utf-8")
+dz3 = saia.defs_change(cz, own)
+assert dz3 and "no_table" not in dz3, dz3
 
 
 # 5. 근거 줄의 과제 자료 대조
@@ -146,5 +169,5 @@ nb = saia.evidence_for(bare, KNOWN, {"exists": False, "text": "", "parsed": saia
 assert nb["add"] == [] and nb["checks"] == [], nb
 json.dumps(bad, ensure_ascii=False)
 print("자료 정의: 읽기(자료 표, 한국어·영어), 틀, 일반 대화 제외, 근거에서 더하기와 합치기(표 없는 파일 포함), 대화에 함께 보내기(바뀔 때만),")
-print("          차례 안의 변경 기록, 버전·표·목록 대조(버전 정보 없는 결과, 출처 이름 없는 호출)")
+print("          차례 안의 변경 기록, 버전·표·목록 대조(버전 정보 없는 결과, 출처 이름 없는 호출), 빈 정의의 틀, 자료 표가 없는 정의 알림")
 print("모든 시험 통과")

@@ -211,6 +211,33 @@ fk = {m["key"]: m for m in fv["nums"]}
 assert fv["path"] == "r.html" and fv["ok"] == 3 and fv["no"] == 1 and fv["weak"] == 1, fv
 assert not fk["98.8"]["ok"] and fk["6.5%"]["weak"] == "시점" and fk["51,820,724"]["call"] == 0, fk
 assert "_cache" in ev and "cells" not in ev["calls"][0]
+
+# 12. 2026-12-12 테스트 대화에서 고친 것(0.6.9)
+# - 연도가 없는 문장의 숫자는 같은 목록 항목의 앞 문장에 나온 연도를 이어 받는다: 「100명이 부양」의 100이 성비(2032년 100)와 일치로 잡혔던 경우
+# - 목록·설명을 주는 호출(통계설명자료, 표 확인)의 결과는 표 칸으로 대조하지 않고, 글에서 「31개」처럼 숫자와 단위를 함께 찾는다
+SEX = """## 주요 인구지표 / 전국 [DT_1BPA002] (3건)
+
+| 분류2 | 시점 | 값 |
+| --- | --- | --- |
+| 성비(여자1백명당) | 2032 | 100 |
+| 총부양비 | 2061 | 100.9 |
+| - 구성비(%): 0-14세 | 2063 | 31 |
+"""
+META = "통계설명자료 [장래인구추계]\n- 조사항목: 2025~2075년(50년), 시나리오 31개(출산율·기대수명·국제순이동 가정의 조합)\n- 분류 코드 `27`"
+ans12 = ("- 이번 추계의 시나리오는 31개예요.\n"
+         "- ⚖️ 총부양비가 100을 넘는 시점은 2061년(100.9)이에요. 이때부터 생산연령인구 100명이 부양할 인구가 100명보다 많아져요.\n"
+         "- 분류 코드는 27입니다.")
+mc = call("m1", "mcp__kosis__kosis_meta", "kosis: kosis_meta", {"statId": "101033"}, META)
+dc = call("d1", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA002"}, SEX)
+ev = saia.evidence_for(mc + dc + say(ans12), KNOWN)
+k = {m["text"]: m for m in ev["nums"]}
+assert k["31"]["ok"] and k["31"]["doc"] == "kosis_meta" and k["31"]["call"] == 0 and k["31"]["from"] == "31개", k["31"]   # 설명 자료의 글에 「31개」
+assert k["100.9"]["ok"] and k["100"]["weak"] == "시점" and not k["100"]["ok"], k["100"]   # 2061년을 이어 받아 성비 2032년 100과는 시점이 다름
+assert not k["27"]["ok"] and not k["27"].get("weak"), k["27"]                              # 단위가 없는 숫자는 설명 자료의 글에서 찾지 않는다(코드와 헷갈림)
+assert "mtext" not in ev["calls"][0] and ev["calls"][0]["meta"]                            # 설명 자료의 글은 사건에 남기지 않는다
+nxt = saia.evidence_for(say("앞에서 본 대로 시나리오는 31종입니다."), KNOWN, before=mc + dc + say(ans12))   # 앞 차례의 설명 자료(개수를 세는 말은 바꿔 써도 된다)
+assert nxt["nums"][0]["ok"] and nxt["nums"][0]["doc"] == "kosis_meta" and "call" not in nxt["nums"][0], nxt["nums"]
+print("설명 자료: 표 칸 대신 글에서 숫자와 단위로 찾음, 같은 목록 항목의 앞 문장 연도를 이어 받음")
 print("칸 단위 대조: 시점·항목이 다른 '값만 같음', 같은 값 가운데 이름이 맞는 칸, 부호 있는 숫자, 기준선·기관 번호 제외, 머리말·답 표의 연도,")
 print("            앞선 차례와 다른 대화의 조회, 결과 파일(HTML)의 숫자")
 print("근거: 게이트 출처·버전·조건·유의사항, 단위와 자릿수를 맞춘 숫자 대조, 연도·번호·조건 숫자 제외, MCP 도구, 대화 도구 제외, 조회 없는 숫자, 실제 KOSIS 응답")

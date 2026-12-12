@@ -149,6 +149,19 @@ try:
         assert pg.locator("#col .etab").last.inner_text() == "6 numbers in this table: 6 match (call 2)", pg.locator("#col .etab").last.inner_text()
         assert not errors, errors
         print("KOSIS 응답: 출처 이름과 표 번호, 안내문 없는 결과 요약, 표 아래 요약, 찾지 못한 숫자 먼저, 호출별 일치")
+
+        # 7) 일반 대화를 과제로 옮기면 그 대화에서 한 조회가 과제의 조회 기록(lookups.jsonl)에 들어간다(0.6.9). 일반 대화에서는 남기지 않는다
+        def post(path, body):
+            req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+            return json.loads(urllib.request.urlopen(req, timeout=20).read())
+        cid = pg.evaluate("()=>S.tab[curProject().id]")
+        pj = post("/api/project/create", {"name": "옮길 과제", "grade": "공개", "purpose": "", "location": ""})
+        assert not list((work / "projects").glob("*/.saia/lookups.jsonl")), list((work / "projects").glob("*/.saia/lookups.jsonl"))
+        post("/api/chat/move", {"id": cid, "project": pj["id"]})
+        lk = Path(pj["path"]) / ".saia" / "lookups.jsonl"
+        rows = [json.loads(x) for x in lk.read_text(encoding="utf-8").splitlines()]
+        assert {r["chat"] for r in rows} == {cid} and any(r["tool"] == "kosis_get_data" and r["cells"] for r in rows), rows
+        print("일반 대화를 과제로 옮기면 그 대화의 조회가 과제의 조회 기록에 들어감")
         print("모든 시험 통과")
 finally:
     srv.terminate()

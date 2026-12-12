@@ -1,5 +1,14 @@
 ## What's new in {version}
 
+- The box of changed lines under "the data definitions were changed" has a Copy button. When lines were removed, the copy keeps the + and - marks.
+- When a project's `definitions.md` is empty or missing, each chat gets the template once, so an agent asked to write the definitions uses the "Data and versions" table that SAIA reads. This is not shown in the chat.
+- When the definitions have no "Data and versions" table, for example after an agent wrote them in its own layout, the change notice and the Data pane say that SAIA cannot use them to check sources. "Ask to put it in the table" puts a request in the input box.
+- A number in a sentence without a year takes the year from an earlier sentence in the same list item or paragraph. In "the total dependency ratio passes 100 in 2061 (100.9). From then on, 100 working-age people support more than 100 people", the second and third 100 are no longer matched to the sex ratio of 2032.
+- Results of tools that give descriptions, lists or table information (statistical descriptions, table checks and similar) are no longer matched cell by cell. A number with a unit is looked for in their text instead, such as "31 scenarios" (31개); counting words such as 개, 건 and 종 count as the same. These numbers are shown as found in the descriptions.
+- A general chat moved into a project brings its lookups into the project's lookup record, so other chats in the project use them in the check.
+
+### Earlier in 0.6
+
 - Deleted chats can be restored or deleted permanently several at a time. In the Deleted chats window, tick the chats (click a row, Shift-click for a range, or Select all) and use "Restore selected" or "Delete selected permanently". Permanent deletion asks once for all of them.
 - The dot for a chat with a result you have not looked at yet is now green, and it sits at the right end of the row in the sidebar. Hovering the row shows the delete button in its place.
 - The icon on the notice that the data definitions were sent (or changed) is drawn as an outline. It was shown as a black shape.
@@ -7,8 +16,6 @@
 - Numbers in a calculation, such as "× 100", are not checked as data values.
 - The summary under a table lists the calls in order.
 - The Korean screens now say 버전 (version) everywhere they said 판: in the data definitions, the source details and the update messages. In English, the data definitions section is now "Data and versions" with the columns Data, Version and Tables.
-
-### Earlier in 0.6
 
 - Numbers are now checked cell by cell. For each matched number, SAIA finds the row and period it came from in the lookup results and compares them with what the answer says around the number: the year in the same sentence (or in a table header or heading above it) and the item named. If the value is in the results but only for a different period or item, it is marked "Value only" instead of as a match. This catches a calculated rate that happens to equal another cell, such as a decline of 6.5% that equals the share of ages 0 to 14 in 2063.
 - "Value only" numbers are marked in the answer with a dashed underline that is always visible, and hovering shows the cell they equal and why they were not counted as a match. Hovering a matched number shows the row, period and value it matches.
