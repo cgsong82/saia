@@ -1,5 +1,13 @@
 ## What's new in {version}
 
+- The dot for a chat with a result you have not looked at yet is now green.
+- The icon on the notice that the data definitions were sent (or changed) is drawn as an outline. It was shown as a black shape.
+- When the same number appears more than once in an answer, only the places that were checked are marked. Before, "100" in "per 100 people" was marked as not found whenever the same number was not found elsewhere in the answer.
+- Numbers in a calculation, such as "× 100", are not checked as data values.
+- The summary under a table lists the calls in order.
+
+### Earlier in 0.6
+
 - Numbers are now checked cell by cell. For each matched number, SAIA finds the row and period it came from in the lookup results and compares them with what the answer says around the number: the year in the same sentence (or in a table header or heading above it) and the item named. If the value is in the results but only for a different period or item, it is marked "Value only" instead of as a match. This catches a calculated rate that happens to equal another cell, such as a decline of 6.5% that equals the share of ages 0 to 14 in 2063.
 - "Value only" numbers are marked in the answer with a dashed underline that is always visible, and hovering shows the cell they equal and why they were not counted as a match. Hovering a matched number shows the row, period and value it matches.
 - Numbers looked up earlier in the same chat, and lookups made in other chats of the same project, are used for the check. An answer that repeats values from an earlier lookup no longer shows them as written without a lookup; the source line says "earlier lookup", and the details list those lookups. Lookups are kept in the project's internal folder for this.
@@ -7,11 +15,9 @@
 - Numbers with a sign, such as -14.7%, are checked. Before, they were skipped, in answers and in results.
 - Not checked as data values: thresholds written as "below" or "above" (such as below 50 million) and institution codes (such as orgId 101).
 - Agents are asked to put a source note under each table and chart in result files, and to say in a note how calculated values were made.
-- The sidebar and tabs no longer show a green dot for chats that are simply on. They show a dot only for working, waiting for permission, sign-in needed or stopped, and a new dot when a chat has a result you have not looked at yet; it goes away when you open the chat.
+- The sidebar and tabs no longer show a green dot for chats that are simply on. They show a dot only for working, waiting for permission, sign-in needed or stopped, and a green dot when a chat has a result you have not looked at yet; it goes away when you open the chat.
 - A chat that is switched back on and continues its earlier session no longer shows a notice. A notice appears only when the earlier session could not be continued and the conversation is passed on as text.
 - Switching to another chat while a view in an answer is still loading no longer shows an error.
-
-### Earlier in 0.6
 
 - Data definitions for a project. "Data" at the top of a project opens its data definitions on the right: the data sources and releases the project uses, its terms, and its units and notation. They are kept in `definitions.md` in the project folder, and you can edit them there or in your default app.
 - Data sources are listed in a table under "Data and releases", with the columns Data, Release and Tables. SAIA checks lookups against the rows of this table only; notes and terms can be written freely around it. Lines written in the 0.6.5 form are still read, and "Edit" adds the table to older files.

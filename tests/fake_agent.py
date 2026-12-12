@@ -290,6 +290,11 @@ def run_prompt(rid, params):
         say(sid, "2030년 65세 이상 구성비는 25.1%이고, 총인구는 2025년보다 8.7% 적습니다. 노년부양비는 69.4입니다.")
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
         return
+    if text.split("\n")[-1].startswith("같은 숫자 시험"):   # 같은 숫자가 대조에서 뺀 자리(100명당)와 대조한 자리에 함께 나온다
+        kosis_call(sid, "ks1")
+        say(sid, "노년부양비는 15~64세 100명당 65세 이상 인구입니다. 2030년 노년부양비는 38.0이고, 비교 기준은 100입니다. 증가율은 (나중 값 − 처음 값) ÷ 처음 값 × 100으로 계산합니다.")
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
     if text.split("\n")[-1].startswith("앞선 조회 시험"):   # 도구를 부르지 않고 앞선 차례(또는 다른 대화)의 조회 값을 쓴다
         say(sid, "2030년 노년부양비는 38.0입니다.")
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})

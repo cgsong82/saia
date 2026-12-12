@@ -115,7 +115,7 @@ body.resizing{cursor:col-resize;user-select:none}
 .epill{border-radius:4px;padding:0 5px;font-size:11.5px;white-space:nowrap}.epill.ok{background:color-mix(in srgb,var(--ok,#3b8a5a) 16%,transparent);color:var(--ok,#3b8a5a)}.epill.no{background:color-mix(in srgb,var(--wait) 18%,transparent);color:var(--wait)}
 .ebox{margin-top:4px;border:1px solid var(--line);border-radius:8px;overflow:hidden;color:var(--text)}
 .erow{display:grid;grid-template-columns:20px minmax(0,1.3fr) minmax(0,1fr) minmax(0,.9fr);gap:8px;padding:6px 10px;border-top:1px solid var(--line);align-items:start;overflow-wrap:anywhere}
-.eng{margin:3px 0;line-height:1.9}.edc{display:flex;gap:6px;align-items:baseline}.edc .eic{font-weight:600;width:12px;flex:none}.edc.ok .eic{color:var(--ok,#3b8a5a)}.edc.no .eic{color:var(--wait)}.edc.na{color:var(--muted)}.ddiff{font:12px/1.5 var(--mono);background:var(--soft);border-radius:6px;padding:6px 8px;margin:0 0 8px;white-space:pre-wrap;word-break:break-word}.ddiff .add{color:var(--ok,#3b8a5a)}.ddiff .del{color:var(--wait)}.ddiff button{font:12px var(--font)}.dnote{font-size:11.5px;color:var(--muted);margin:2px 0 6px;cursor:pointer;display:flex;gap:5px;align-items:center}.dnote svg{width:12px;height:12px}.dview .dfoot{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.dview>.hint{padding:12px 16px}.enc{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px;line-height:1.6;white-space:nowrap}.enc.no{border-color:color-mix(in srgb,var(--wait) 45%,transparent)}.enc.weak{border-style:dashed;border-color:var(--wait)}.enum.weak{border-bottom:1.5px dashed var(--wait)}.epill.weak{border:1px dashed var(--wait);color:var(--wait)}.efile{margin-top:4px}
+.eng{margin:3px 0;line-height:1.9}.edc{display:flex;gap:6px;align-items:baseline}.edc .eic{font-weight:600;width:12px;flex:none}.edc.ok .eic{color:var(--ok,#3b8a5a)}.edc.no .eic{color:var(--wait)}.edc.na{color:var(--muted)}.ddiff{font:12px/1.5 var(--mono);background:var(--soft);border-radius:6px;padding:6px 8px;margin:0 0 8px;white-space:pre-wrap;word-break:break-word}.ddiff .add{color:var(--ok,#3b8a5a)}.ddiff .del{color:var(--wait)}.ddiff button{font:12px var(--font)}.dnote{font-size:11.5px;color:var(--muted);margin:2px 0 6px;cursor:pointer;display:flex;gap:5px;align-items:center}.dnote svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;flex:none}.dview .dfoot{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.dview>.hint{padding:12px 16px}.enc{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px;line-height:1.6;white-space:nowrap}.enc.no{border-color:color-mix(in srgb,var(--wait) 45%,transparent)}.enc.weak{border-style:dashed;border-color:var(--wait)}.enum.weak{border-bottom:1.5px dashed var(--wait)}.epill.weak{border:1px dashed var(--wait);color:var(--wait)}.efile{margin-top:4px}
 .erow.eh{border-top:none;color:var(--muted)}.ebox .esec{padding:6px 10px;border-top:1px solid var(--line);line-height:1.7}.ebox .esec b{font-weight:600}
 .ebox .eact{display:flex;gap:8px;justify-content:flex-end}.ebox .mono{font-family:var(--mono,ui-monospace,Consolas,monospace)}
 pre.evraw{max-height:260px;overflow:auto;font-size:11.5px;background:var(--bg2,rgba(0,0,0,.03));padding:8px;border-radius:6px;white-space:pre-wrap}
@@ -148,7 +148,7 @@ button.primary.danger{background:var(--bad);border-color:var(--bad);color:#fff}
 .mrow .bar{width:90px;height:5px;border-radius:3px;background:var(--line);overflow:hidden;flex:none}
 .mrow .bar i{display:block;height:100%;background:var(--accent)}.mrow .bar i.hi{background:var(--wait)}.mrow .bar i.full{background:var(--bad)}
 .mrow .btns{display:flex;flex-direction:column;gap:4px;align-items:flex-end}
-.mrow.off .nm{color:var(--muted);font-weight:500}.dot.none{background:var(--line2)}.dot.new{background:var(--accent)}
+.mrow.off .nm{color:var(--muted);font-weight:500}.dot.none{background:var(--line2)}.dot.new{background:var(--ok)}
 .mtop button{margin-left:auto;font-size:12px}
 .seg2{display:flex;border:1px solid var(--line2);border-radius:var(--r);overflow:hidden;margin-bottom:4px}
 .seg2 button{flex:1;border:none;border-radius:0;padding:5px 8px;font-size:12.5px;background:var(--panel);color:var(--muted)}
@@ -1723,8 +1723,8 @@ function evTip(m){   // 숫자에 마우스를 올리면 보이는 설명: 어�
 function markNums(html,ev){   // 렌더한 답(HTML)의 글 부분에서 대조한 숫자에 표시를 붙인다(코드·링크 안은 건드리지 않는다)
   // 찾지 못한 숫자와 값만 같은 숫자는 늘 보이게 표시하고, 일치한 숫자는 근거를 펼쳤을 때만 밑줄이 보인다(.evon). 표는 표 아래에 한 줄로 요약한다
   if(!ev||!((ev.calls||[]).length||(ev.prior||[]).length)||!(ev.nums||[]).length)return html;
-  const map={};ev.nums.forEach(m=>map[m.key]=m);let skip=0,tb=null;
-  const tabSum=t=>{const n=t.ok+t.weak+t.no;if(!n)return "";const cs=[...t.src].join(", ");
+  const map={},seen={};ev.nums.forEach(m=>map[m.key]=m);let skip=0,tb=null;
+  const tabSum=t=>{const n=t.ok+t.weak+t.no;if(!n)return "";const ord=x=>(x.startsWith("호출")?0:1e3)+parseInt(x.replace(/\D+/g,""));const cs=[...t.src].sort((a,b)=>ord(a)-ord(b)).join(", ");
     const msg=`이 표의 숫자 ${n}개: `+[t.ok?`일치 ${t.ok}(${cs})`:"",t.weak?`값만 같음 ${t.weak}`:"",t.no?`찾지 못함 ${t.no}`:""].filter(Boolean).join(" · ");
     return `<div class="etab ${t.no||t.weak?"no":""}">${esc(T(msg))}</div>`};
   return html.split(/(<[^>]+>)/).map(part=>{
@@ -1734,7 +1734,8 @@ function markNums(html,ev){   // 렌더한 답(HTML)의 글 부분에서 대조�
       if(/^<(code|pre|a)\b/i.test(part))skip++;else if(/^<\/(code|pre|a)>/i.test(part))skip=Math.max(0,skip-1);return part}
     if(skip)return part;
     return part.replace(NUM_RX_JS,(s,...a)=>{const off=a[a.length-2],whole=a[a.length-1],neg=off>0&&"-−".includes(whole[off-1]);
-      const m=map[(neg?"-":"")+s.replace(/\s+/g,"")];if(!m)return s;
+      const k=(neg?"-":"")+s.replace(/\s+/g,""),m=map[k];if(!m)return s;
+      const n=seen[k]=(seen[k]||0)+1;if(m.occ&&!m.occ.includes(n-1))return s;   // 같은 숫자라도 대조에서 뺀 자리(「100명당」 등)는 표시하지 않는다
       if(tb){if(m.ok){tb.ok++;tb.src.add(evSrc(m))}else if(m.weak)tb.weak++;else tb.no++}
       return `<span class="enum ${m.ok?"ok":m.weak?"weak":"no"}" title="${esc(evTip(m))}">${s}</span>`})}).join("");
 }

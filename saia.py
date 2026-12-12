@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.7"
+APP_VERSION = "0.6.8"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -3759,10 +3759,16 @@ def _num_context(t, m):
 def answer_numbers(text, skip_values=()):
     """답에서 대조할 숫자를 고른다. 연도·날짜·번호·조건에 쓴 숫자·작은 정수·기준선은 결과가 아니므로 뺀다.
     숫자마다 시점(period)과 항목 이름을 찾을 글(ctx: 같은 문장, wide: 머리말까지)을 함께 낸다."""
+    blank = lambda x: re.sub(r"[^\n]", " ", x.group(0))   # 지운 자리를 빈칸으로 채워 줄과 위치를 지킨다
     t = str(text or "")
     for rx in NUM_STRIP:
-        t = rx.sub(lambda x: re.sub(r"[^\n]", " ", x.group(0)), t)   # 지운 자리를 빈칸으로 채워 줄과 위치를 지킨다
-    out, seen = [], set()
+        t = rx.sub(blank, t)
+    # 같은 숫자가 여러 번 나올 때 화면은 대조한 자리만 표시한다(occ). 화면이 보는 순서(코드와 링크 글은 건너뜀)로 자리를 센다
+    light = re.sub(r"```.*?```|`[^`\n]*`|\[[^\]\n]*\]\([^)\n]*\)", blank, str(text or ""), flags=re.S)
+    places = {}
+    for m in NUM_RX.finditer(light):
+        places.setdefault(("-" if _neg(light, m.start()) else "") + re.sub(r"\s+", "", m.group(0)), []).append(m.start())
+    out, first = [], {}
     for m in NUM_RX.finditer(t):
         whole, dec, unit, pct = m.group(1), m.group(2), m.group(3), m.group(4)
         n = float(whole.replace(",", ""))
@@ -3784,16 +3790,22 @@ def answer_numbers(text, skip_values=()):
             continue   # 「0~14세」「15~64세」 같은 나이 구간
         if PER_BASE_RX.match(t, m.end()) or THRESHOLD_RX.match(t, m.end()):
             continue   # 「100명당」의 기준 수, 「40%를 넘는다」「5,000만 명 아래로」의 기준선은 자료의 값이 아니다
+        if plain and (re.search(r"(?:[×✕÷]|\s\*)\s*$", t[max(0, m.start() - 3):m.start()]) or re.match(r"\s*(?:[×✕÷]|\*\s)", t[m.end():m.end() + 3])):
+            continue   # 「× 100으로 계산」 같은 계산식의 수
         key = ("-" if _neg(t, m.start()) else "") + re.sub(r"\s+", "", m.group(0))
-        if key in seen:
+        at = places.get(key, [])
+        place = at.index(m.start()) if m.start() in at else None
+        if key in first:
+            if place is not None:
+                out[first[key]]["occ"].append(place)
             continue
-        seen.add(key)
+        first[key] = len(out)
         v, step, is_pct = _num_value(m, t)
         # 단위도 소수점도 없는 정수는 결과의 값과 그대로 같아야 한다. 「약 99명」처럼 어림을 밝힌 것만 반올림으로 본다
         exact = plain and not APPROX_RX.search(t[max(0, m.start() - 6):m.start()]) and t[m.end():m.end() + 1] != "여"
         per, ctx, wide = _num_context(t, m)
         out.append({"text": ("-" if _neg(t, m.start()) else "") + m.group(0).strip(), "key": key, "v": v, "step": step,
-                    "pct": is_pct, "exact": exact, "period": per, "ctx": ctx, "wide": wide})
+                    "pct": is_pct, "exact": exact, "period": per, "ctx": ctx, "wide": wide, "occ": [] if place is None else [place]})
     return out
 
 
@@ -4093,7 +4105,7 @@ def _marks(nums, calls, pool, names, cur_n):
     out = []
     for n in nums:
         r = _judge(n, calls, pool, names)
-        mk = {"text": n["text"], "key": n["key"], "ok": bool(r) and not r["weak"]}
+        mk = {"text": n["text"], "key": n["key"], "ok": bool(r) and not r["weak"], "occ": n.get("occ", [])}
         if r:
             mk.update({"from": r["from"], "ref": r["ref"]})
             if r["weak"]:

@@ -135,13 +135,21 @@ try:
         assert pg.locator(f".citem[data-chat='{chat_b}'] .dot").count() == 0   # B는 본 대화
         print("새 결과 점: 대화를 열면 지워짐")
 
+        # 5-1) 같은 숫자가 여러 번: 대조에서 뺀 자리(「100명당」, 「× 100」)는 표시하지 않고 대조한 자리만 표시한다
+        ask("같은 숫자 시험", 5)
+        pg.wait_for_function("()=>document.querySelectorAll('#col .evid').length===4", timeout=8000)
+        ans = pg.locator("#col .a.md").last
+        assert ans.locator(".enum.no").all_inner_texts() == ["100"] and ans.locator(".enum").count() == 2, ans.inner_html()
+        assert "100명당" in ans.inner_text() and ans.locator(".enum.no").evaluate("el=>el.nextSibling.textContent.startsWith('입니다')"), ans.inner_html()
+        print("같은 숫자: 대조한 자리만 표시")
+
         # 6) 영어 화면
         pg.evaluate("I18N.set('en')")
         pg.wait_for_load_state()
         pg.wait_for_selector("#col .evid", timeout=10000)
         first = pg.locator("#col .evid").first.inner_text()
         assert "Value only: 2" in first and "Matches data: 1" in first, first
-        third = pg.locator("#col .evid").nth(2).inner_text()
+        third = pg.locator("#col .evid").nth(2).inner_text()   # 대화 A의 세 번째 근거(파일 시험)
         assert "1 file(s) checked" in third and "Numbers to check in files: 1" in third, third
         assert "Value only: call 1: - 구성비(%): 0-14세 · 2030 = 8.7 (a different period than the answer refers to)" == \
             pg.get_attribute("#col .a.md .enum.weak >> nth=0", "title")

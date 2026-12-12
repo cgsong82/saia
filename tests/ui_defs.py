@@ -121,6 +121,7 @@ try:
         pg.locator("#col .dchg .dnote").click()
         pg.wait_for_selector("#col .ddiff", timeout=5000)
         dd = pg.inner_text("#col .ddiff")
+        assert pg.eval_on_selector("#col .dnote svg", "el=>getComputedStyle(el).fill") == "none"   # 알림 줄의 아이콘은 선으로 그린다(까맣게 채우지 않음)
         assert "+ | 수요 DB(인구·가구 v3) | g3-0.7 |" in dd and "- | 수요 DB(인구·가구 v3) | g3-0.6 |" in dd, dd
         pg.wait_for_function("()=>document.querySelector('#art .dview')&&document.querySelector('#art .dview').innerText.includes('g3-0.7')", timeout=8000)
         # 답의 코드 칸: 복사 단추
