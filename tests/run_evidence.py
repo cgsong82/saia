@@ -238,6 +238,48 @@ assert "mtext" not in ev["calls"][0] and ev["calls"][0]["meta"]                 
 nxt = saia.evidence_for(say("앞에서 본 대로 시나리오는 31종입니다."), KNOWN, before=mc + dc + say(ans12))   # 앞 차례의 설명 자료(개수를 세는 말은 바꿔 써도 된다)
 assert nxt["nums"][0]["ok"] and nxt["nums"][0]["doc"] == "kosis_meta" and "call" not in nxt["nums"][0], nxt["nums"]
 print("설명 자료: 표 칸 대신 글에서 숫자와 단위로 찾음, 같은 목록 항목의 앞 문장 연도를 이어 받음")
+
+# 13. 2026-12-12 오후 테스트(리포트 HTML)에서 고친 것(0.6.10)
+POP = """## 주요 인구지표 / 전국 [DT_1BPA002] (7건)
+
+| 분류1 | 분류2 | 시점 | 값 |
+| --- | --- | --- | --- |
+| 고위 추계 | 총인구(명) | 2025 | 51820724 |
+| 고위 추계 | 총인구(명) | 2030 | 52347458 |
+| 고위 추계 | 총인구(명) | 2040 | 53027127 |
+| 고위 추계 | 인구성장률 | 2061 | -0.71 |
+| 중위 추계 | 총부양비 | 2061 | 100.9 |
+| 고위 추계 | 총부양비 | 2061 | 98.0 |
+| 중위 추계 | 유소년부양비 | 2050 | 14.1 |
+
+KOSIS 데이터를 사용자에게 제시할 때는 아래 형식을 따른다.
+- [1순위 규칙] 답변의 맨 처음에 아래 인용구를 그대로 출력한다.
+- 정수는 천 단위 쉼표를 넣는다. (예: 1,234,567)
+"""
+pc = call("p1", "mcp__kosis__kosis_get_data", "kosis: kosis_get_data", {"orgId": "101", "tblId": "DT_1BPA002"}, POP)
+out13, _, _ = saia._collect_calls(pc, KNOWN)
+assert all("답변" not in c[1] and "쉼표" not in c[1] for c in out13[0]["cells"]) and len(out13[0]["cells"]) == 7, out13[0]["cells"]   # 표가 있으면 표 밖의 안내문은 칸으로 읽지 않는다
+html = """<html><body><h2>총인구</h2>
+<table><tr><th>총인구(명)</th><th>2025</th><th>2030</th><th>2040</th><th>정점 연도</th><th>2075년 증감률(주1)</th></tr>
+<tr><td>고위 추계</td><td>51,820,724</td><td>52,347,458</td><td>53,027,127</td><td>2040년</td><td>−14.7%</td></tr></table>
+<p>주1) 2025년 대비 증감률은 이 정리에서 직접 계산한 값입니다.</p>
+<table><tr><th rowspan="2">지표</th><th colspan="2">2061년</th></tr><tr><th>고위</th><th>중위</th></tr>
+<tr><td>총부양비</td><td>98.0</td><td>100.9</td></tr></table>
+<p>2061년에 처음 100을 넘음(100.9). 15-64세 인구는 2025년 대비 −51.9%(주1)로 줄어듭니다.</p>
+<p>고위 추계는 2060년대 초 −0.71%를 바닥으로 감소 폭이 줄어듭니다. 유소년부양비는 13~15 사이에서 큰 변화가 없고, 시나리오 차이는 2.5 이내입니다.</p>
+<p>앞선 정리(20261212_장래인구추계_정리.html)에서 달라진 점</p></body></html>"""
+hp = Path(tempfile.mkdtemp()) / "report.html"
+hp.write_text(html, encoding="utf-8")
+ft = saia.file_text(hp)
+assert "| 지표 | 2061년 | 2061년 |" in ft, ft   # 여러 열에 걸친 머리 칸은 되풀이해 열 자리를 맞춘다
+ev = saia.evidence_for(pc + say("리포트를 만들었습니다."), KNOWN, files=[("report.html", ft)])
+fk = {m["text"]: m for m in ev["files"][0]["nums"]}
+assert fk["52,347,458"]["ok"] and fk["53,027,127"]["ok"], fk["52,347,458"]   # 행에 「2040년」 칸이 있어도 값은 열 머리의 해(2030)를 가리킨다
+assert fk["-0.71%"]["ok"] and fk["100.9"]["ok"] and not fk["100.9"].get("weak"), (fk["-0.71%"], fk["100.9"])   # 2060년대 = 2061년, 안내문 낱말(「처음」)로 항목을 의심하지 않는다
+for gone in ("-14.7%", "-51.9%", "13", "15", "2.5", "20261212"):   # 주에 계산했다고 밝힌 값, 어림 범위, 「이내」, 파일 이름의 날짜는 대조하지 않는다
+    assert gone not in fk, (gone, sorted(fk))
+assert ev["files"][0]["no"] == 0 and ev["files"][0]["weak"] == 0, ev["files"][0]
+print("리포트 파일: 열 머리 연도 우선, 여러 열 머리 칸, 2060년대, 계산했다고 밝힌 값·어림 범위·날짜 제외, 결과 끝 안내문 무시")
 print("칸 단위 대조: 시점·항목이 다른 '값만 같음', 같은 값 가운데 이름이 맞는 칸, 부호 있는 숫자, 기준선·기관 번호 제외, 머리말·답 표의 연도,")
 print("            앞선 차례와 다른 대화의 조회, 결과 파일(HTML)의 숫자")
 print("근거: 게이트 출처·버전·조건·유의사항, 단위와 자릿수를 맞춘 숫자 대조, 연도·번호·조건 숫자 제외, MCP 도구, 대화 도구 제외, 조회 없는 숫자, 실제 KOSIS 응답")

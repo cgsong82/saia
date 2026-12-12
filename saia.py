@@ -38,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.9"
+APP_VERSION = "0.6.10"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -2348,6 +2348,7 @@ class Chat:
         self.late_at = 0           # 그 일이 시작된 기록 위치
         self.open_calls = set()    # 아직 끝나지 않은 도구 호출(답을 기다리는 get_reply 등)
         self.bg_count = 0          # 에이전트가 하위 에이전트에 맡겨 두고 아직 끝나지 않은 일의 수(Claude의 백그라운드 작업 등)
+        self.compact_ids = set()   # 에이전트가 대화를 요약해 줄이는 호출(쉬는 동안 저절로 하기도 한다): 일로 보지 않는다
         self.bg_timer = None
         self.last_update = 0.0
         self.proc = None
@@ -2731,6 +2732,13 @@ class Chat:
                                     self._ref_warned.add((tid, loc["path"]))
                                     (CHATS.get(self.family()) or self).emit("ref_touch", path=loc["path"], by=self.title)
                 self.emit("update", update=u)
+                tid = str(u.get("toolCallId", ""))
+                if tid and (tid in self.compact_ids or _is_compact(u)):   # 대화 요약(Claude Code의 compact): 차례 밖에서 해도 '일하는 중'으로 돌리지 않는다
+                    self.compact_ids.add(tid)
+                    out = u.get("rawOutput") if isinstance(u.get("rawOutput"), dict) else {}
+                    if out.get("preTokens") and out.get("postTokens"):
+                        self.emit("compacted", pre=out["preTokens"], post=out["postTokens"], trigger=out.get("trigger") or "")
+                    return
                 late = u.get("sessionUpdate") in LATE_KINDS and not str(u.get("toolCallId", "")).startswith("mcp_startup")
                 if late:
                     self.last_update = time.time()
@@ -3529,7 +3537,7 @@ def save_upload(project_id, name, data):
 # 출처·조회 시각·버전·조건·유의사항을 정리하고, 답에 쓴 숫자가 조회 결과에 있는지 대조한다. 결과는 "evidence" 사건으로 남긴다.
 NUM_UNITS = {"조": 1e12, "억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4, "천": 1e3}
 # 숫자. 바로 앞의 「-」「−」「+」는 그 앞이 글자·숫자가 아닐 때만 부호로 본다(「-14.7%」는 음수, 「15-64」「g3-0.5」「DT-1」의 뒤 숫자는 숫자로 보지 않는다)
-NUM_RX = re.compile(r"(?<![A-Za-z0-9_.,/:=?&#])(?<![A-Za-z0-9_.,)\]%][-−–+])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9])(?![-:/]\d)"
+NUM_RX = re.compile(r"(?<![A-Za-z0-9_.,/:=?&#])(?<![A-Za-z0-9_.,)\]%][-−–+])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9_])(?![-:/]\d)"
                     r"(?:\s*(조|억|천만|백만|만|천))?(?:\s*(%p|%))?")
 NUM_STRIP = [re.compile(p, re.M | re.S) for p in (
     r"```.*?```", r"`[^`\n]*`",                                   # 코드
@@ -3547,10 +3555,11 @@ RANGE_TO_AGE_RX = re.compile(r"\s*[~∼〜–-]\s*\d+\s*(?:세|살)")      # 「
 RANGE_FROM_RX = re.compile(r"\d\s*[~∼〜–-]\s*$")                       # 「15~64세」의 64(앞쪽)
 AGE_UNIT_RX = re.compile(r"\s*(?:세|살)")
 PER_BASE_RX = re.compile(r"\s*(?:명|인|가구|세대)?\s*당")             # 「100명당」 같은 비율의 기준
-THRESHOLD_RX = re.compile(r"\s*(?:명|세|개|건|가구|원)?\s*(?:(?:을|를|이|가)?\s*(?:넘|웃돌|밑돌|상회|하회)|이상|이하|미만|초과"
+THRESHOLD_RX = re.compile(r"\s*(?:명|세|개|건|가구|원)?\s*(?:(?:을|를|이|가)?\s*(?:넘|웃돌|밑돌|상회|하회)|이상|이하|미만|초과|이내|안팎|내외|남짓"
                           r"|아래|밑으로|밑에|밑을|위로|위에|위를)")   # 「40%를 넘는다」「5,000만 명 아래로」 같은 기준선
 ID_BEFORE_RX = re.compile(r"(?i)(?:기관|코드|번호|분류|항목|org\s*id|tbl\s*id|itm\s*id|obj\s*l\d|\bid)\s*[:=]?\s*[\"'(]?\s*$")   # 「기관 101」「orgId 101」
-YEAR_RX = re.compile(r"(?<![\d,.])((?:19|20)\d{2})(?![\d,]|\.\d)")
+YEAR_RX = re.compile(r"(?<![\d,.])((?:19|20)\d{2})(?![\d,]|\.\d|\s*년대)")
+DECADE_RX = re.compile(r"(?<![\d,.])((?:19|20)\d)0\s*년대")   # 「2060년대」: 시점을 2060~2069년으로 본다(「206x」)
 YEAR_CELL_RX = re.compile(r"^\s*((?:19|20)\d{2})\s*(?:년)?(?:\s*[./\-]?\s*\d{1,2}\s*(?:월|분기|/\s*4|반기)?)?\s*$")
 PERIOD_KEY_RX = re.compile(r"(?i)^\s*(?:시점|연도|년도|기간|기준\s*연도|기준\s*시점|year|period|time|prd_?de|yr)\s*$")
 COND_KEY_RX = re.compile(r"(?i)^(?:조건|condition|conditions|filter|filters)$")
@@ -3612,6 +3621,7 @@ def _text_cells(clean, per0=""):
     for rx in NUM_STRIP[:2]:
         t = rx.sub(" ", t)
     cells, sec, lines, i = [], [], t.splitlines(), 0
+    loose = []   # 표 밖의 줄에서 읽은 칸: 표가 있는 결과에서는 버린다(KOSIS가 결과 끝에 붙이는 「답변 형식」 안내문의 숫자·낱말이 대조에 섞이지 않게)
     while i < len(lines):
         s = lines[i].strip()
         if s.startswith("|"):
@@ -3626,9 +3636,9 @@ def _text_cells(clean, per0=""):
         elif re.match(r"^[-*]\s+\*\*[^*]+\*\*\s*[:：]", s):
             sec.append(_md_plain(s[1:].strip()))
         elif s:
-            cells += _line_cells(s, " ".join(sec), per0)
+            loose += _line_cells(s, " ".join(sec), per0)
         i += 1
-    return cells
+    return cells or loose
 
 
 def _line_cells(s, sec, per0):
@@ -3660,7 +3670,7 @@ def _table_cells(block, sec, per0):
             if j == pcol or j in labs or YEAR_CELL_RX.match(c):
                 continue
             h = head[j] if j < len(head) else ""
-            p = per or (_year(h) if YEAR_CELL_RX.match(h) else "") or per0
+            p = (_year(h) if YEAR_CELL_RX.match(h) else "") or per or per0
             rl = " · ".join(lab + ([h] if h and h.lower() not in GENERIC_KEYS and not YEAR_CELL_RX.match(h) else []))
             out += [(_plain_num(c, m), rl, sec, p) for m in NUM_RX.finditer(c)]
     return out
@@ -3741,7 +3751,8 @@ def _num_context(t, m):
         row = [_md_plain(c) for c in _cells(line)]
         col = line[:m.start() - ls].count("|") - (1 if line.lstrip().startswith("|") else 0)
         h = head[col] if 0 <= col < len(head) else ""
-        per = next((_year(c) for c in row if YEAR_CELL_RX.match(c)), "") or (_year(h) if YEAR_CELL_RX.match(h) else "")
+        # 열 머리의 연도를 먼저 본다. 행에 연도 칸이 있어도(「정점 연도 2040년」) 그 열의 값은 열 머리의 해를 가리킨다
+        per = (_year(h) if YEAR_CELL_RX.match(h) else "") or next((_year(c) for c in row if YEAR_CELL_RX.match(c)), "")
         hy, htext = _heading_year(t, top)
         names = " ".join([c for c in row if c and not NUMERIC_STR_RX.match(c) and not YEAR_CELL_RX.match(c)] + [h])
         return per or hy, names, names + " " + htext
@@ -3749,6 +3760,8 @@ def _num_context(t, m):
     seg = re.split(r"(?<=[.?!。])\s+", pre)[-1]
     years = YEAR_RX.findall(seg)
     per = years[-1] if years else ""
+    if not per and DECADE_RX.findall(seg):
+        per = DECADE_RX.findall(seg)[-1] + "x"
     if not per:
         a = re.match(r"\s*(?:명|%p|%|세|배|원|가구)?\s*[(（]\s*((?:19|20)\d{2})\s*년?\s*[)）]", t[m.end():m.end() + 16])
         per = a.group(1) if a else ""
@@ -3772,12 +3785,20 @@ def answer_numbers(text, skip_values=()):
     for m in NUM_RX.finditer(light):
         places.setdefault(("-" if _neg(light, m.start()) else "") + re.sub(r"\s+", "", m.group(0)), []).append(m.start())
     out, first = [], {}
+    orig = str(text or "")   # 주 표시는 위에서 지웠으므로 원래 글에서 찾는다(지운 자리는 빈칸이라 위치가 같다)
+    calc = _calc_notes(orig)
     for m in NUM_RX.finditer(t):
         whole, dec, unit, pct = m.group(1), m.group(2), m.group(3), m.group(4)
         n = float(whole.replace(",", ""))
         plain = not dec and not unit and not pct
         if plain and "," not in whole and 1900 <= n <= 2100:   # 연도
             continue
+        if plain and DATE8_RX.fullmatch(whole):   # 「20261212」 같은 날짜
+            continue
+        if RANGE_APPROX_RX.match(t, m.end()) or (RANGE_HEAD_RX.search(t[max(0, m.start() - 12):m.start()]) and RANGE_TAIL_RX.match(t, m.end())):
+            continue   # 「13~15 사이」처럼 어림으로 말한 범위
+        if calc and _is_calc(orig, m, calc):
+            continue   # 「−51.9%(주1)」처럼 주에 직접 계산했다고 밝힌 값(주가 붙은 열의 값 포함)
         if plain and n < 10:   # 가지 수, 사람 수 같은 작은 정수
             continue
         after = t[m.end():m.end() + 1]
@@ -4043,6 +4064,8 @@ def file_text(path):
     ext = p.suffix.lower()
     if ext in (".html", ".htm"):
         s = re.sub(r"(?is)<(script|style|svg\b[^>]*>\s*<defs)[^>]*>.*?</\1>|<!--.*?-->", " ", raw)
+        s = re.sub(r"(?is)<t([dh])\b([^>]*?)\bcolspan\s*=\s*[\"']?(\d+)[\"']?([^>]*)>(.*?)</t\1\s*>",   # 여러 열에 걸친 칸은 그 수만큼 되풀이해 열 자리를 맞춘다
+                   lambda x: f"<t{x[1]}{x[2]}{x[4]}>{x[5]}</t{x[1]}>" * max(1, min(int(x[3]), 20)), s)
         s = re.sub(r"(?is)<tr\b[^>]*>", "\n| ", s)
         s = re.sub(r"(?is)</t[dh]\s*>", " | ", s)
         s = re.sub(r"(?is)<h[1-6]\b[^>]*>", "\n## ", s)
@@ -4093,7 +4116,7 @@ def _judge(n, calls, pool, names):
                 continue
             c = calls[ci]
             _, row, sec, per = c["cells"][k]
-            pconf = 1 if n.get("period") and per and n["period"] != per else 0
+            pconf = 1 if n.get("period") and per and not _per_match(n["period"], per) else 0
             rt = _tokens(row)
             over = 2 * len(rt & wide) + len(_tokens(sec) & wide)
             key = (pconf, -over, c.get("meta", False), c.get("prior", False), m != 1.0, d, ci, k)
@@ -4106,6 +4129,46 @@ def _judge(n, calls, pool, names):
     named = ctx & names
     weak = "시점" if pconf else ("항목" if named and not (rt & named) and not (_tokens(sec) & named) else "")
     return {"ci": ci, "from": _fmt_num(v), "ref": " · ".join(x for x in (row, per) if x), "weak": weak}
+
+
+def _per_match(a, b):
+    """답이 가리키는 시점 a와 칸의 시점 b가 맞는가. a가 「206x」(2060년대)면 그 10년 안의 해와 맞는다."""
+    return a == b or (a.endswith("x") and str(b).startswith(a[:-1]))
+
+
+DATE8_RX = re.compile(r"(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])")
+RANGE_WORDS = r"(?:사이|안팎|정도|수준|내외|범위)"
+RANGE_APPROX_RX = re.compile(r"\s*(?:%p|%|명|세)?\s*[~∼]\s*[\d.,]+\s*(?:%p|%|명|세)?\s*(?:의|에서)?\s*" + RANGE_WORDS)   # 범위의 앞 숫자
+RANGE_HEAD_RX = re.compile(r"[\d.,]\s*(?:%p|%|명|세)?\s*[~∼]\s*$")
+RANGE_TAIL_RX = re.compile(r"\s*(?:%p|%|명|세)?\s*(?:의|에서)?\s*" + RANGE_WORDS)   # 범위의 뒤 숫자
+CALC_NOTE_RX = re.compile(r"(?m)^\s*(?:\*\s*)?주\s*(\d*)\s*[):：]\s*(.*)$")
+
+
+def _calc_notes(t):
+    """「주1) 이 정리에서 직접 계산한 값입니다」처럼 직접 계산했다고 밝힌 주의 번호들. 번호 없는 「주:」는 ""."""
+    return {m.group(1) for m in CALC_NOTE_RX.finditer(t) if re.search(r"직접\s*계산|계산한\s*값|계산해\s*구한|계산식", m.group(2))}
+
+
+def _is_calc(t, m, calc):
+    """숫자 바로 뒤에 계산을 밝힌 주 표시(「(주1)」)가 있거나, 표에서 그 열의 머리에 그런 주 표시가 있는가."""
+    a = re.match(r"\s*(?:%p|%|명|세|배)?\s*[(（]?\s*주\s*(\d*)\s*[)）]", t[m.end():m.end() + 14])
+    if a and a.group(1) in calc:
+        return True
+    ls = t.rfind("\n", 0, m.start()) + 1
+    line = t[ls:t.find("\n", m.end()) if t.find("\n", m.end()) >= 0 else len(t)]
+    if not line.lstrip().startswith("|"):
+        return False
+    top = ls
+    while top > 0:
+        p = t.rfind("\n", 0, top - 1) + 1
+        if not t[p:top].lstrip().startswith("|"):
+            break
+        top = p
+    head = _cells(t[top:t.find("\n", top) if t.find("\n", top) >= 0 else len(t)])
+    col = line[:m.start() - ls].count("|") - 1
+    h = head[col] if 0 <= col < len(head) else ""
+    b = re.search(r"[(（]?\s*주\s*(\d*)\s*[)）]", h)
+    return bool(b and b.group(1) in calc)
 
 
 COUNTER_RX = re.compile(r"\s*(개월|개국|개|건|종|가지|명|세|회|곳|배|가구|원)")
@@ -4967,6 +5030,12 @@ def talk_log(project, head, body):
 
 
 LATE_KINDS = {"agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"}
+
+
+def _is_compact(u):
+    """에이전트가 대화를 요약해 줄이는 도구 호출인가(Claude Code는 쉬는 동안에도 저절로 한다)."""
+    meta = ((u.get("_meta") or {}).get("claudeCode") or {}) if isinstance(u.get("_meta"), dict) else {}
+    return meta.get("toolName") == "compact" or str(u.get("title") or "") == "Compact conversation"
 # 도구가 일을 하위 에이전트(백그라운드)에 넘기고 먼저 끝났다는 알림(예: Claude의 Workflow·Task·Bash 백그라운드 실행)
 BG_RE = re.compile(r"(launched|running|started) in (the )?background|async agent launched", re.I)
 

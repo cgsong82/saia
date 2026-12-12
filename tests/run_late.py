@@ -77,6 +77,18 @@ try:
     end2 = wait_for(lambda e: e["chat"] == c["id"] and e["kind"] == "turn_end" and e.get("stop") == "late")
     wait_for(lambda e: e["chat"] == c["id"] and e["kind"] == "status" and e["status"] == "idle" and e["t"] >= end2["t"])
     print(f"늦은 글: 첫 끝 뒤 '일하는 중'으로 돌렸다가 {end2['t'] - end1['t']:.1f}초 뒤 마무리하고 쉬는 상태로 돌아옴")
+
+    # 쉬는 동안 에이전트가 대화를 요약해 줄이면(0.6.10): '일하는 중'으로 돌리지 않고, 늦은 차례도 만들지 않으며, 한 줄 기록만 남긴다
+    call("/api/chat/prompt", {"id": c["id"], "text": "요약 시험"})
+    end3 = wait_for(lambda e: e["chat"] == c["id"] and e["kind"] == "turn_end" and e["t"] > end2["t"])
+    cmp = wait_for(lambda e: e["chat"] == c["id"] and e["kind"] == "compacted")
+    assert cmp["pre"] == 214833 and cmp["post"] == 13439 and cmp["trigger"] == "idle", cmp
+    time.sleep(3)   # 조용한 시간(2초)보다 오래 기다린다
+    after = [e for e in events if e["chat"] == c["id"] and e["t"] > end3["t"]]
+    assert not [e for e in after if e["kind"] in ("late_start", "turn_end") or (e["kind"] == "status" and e["status"] != "idle")], after
+    st = [x for x in call("/api/state")["chats"] if x["id"] == c["id"]][0]["status"]
+    assert st == "idle", st
+    print("쉬는 동안의 대화 요약: 일하는 중으로 돌리지 않고 요약 기록만 남김")
     print("모든 시험 통과")
 finally:
     srv.terminate()

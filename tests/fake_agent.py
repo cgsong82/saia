@@ -216,6 +216,13 @@ def late_tail(sid, text=""):
     """차례를 마쳤다고 알린 뒤에 뒤늦게 글과 도구를 더 보낸다(Claude Code가 뒤에서 검증을 돌릴 때처럼).
     '늦은 파일'을 받으면 그 사이 결과 파일을 하나 만든다."""
     time.sleep(1)
+    if "요약 시험" in text:   # 쉬는 동안 대화를 저절로 요약해 줄인다(Claude Code의 compact, trigger idle)
+        meta = {"claudeCode": {"toolName": "compact"}}
+        update(sid, {"sessionUpdate": "tool_call", "toolCallId": "cmp1", "title": "Compact conversation", "kind": "think", "status": "in_progress", "_meta": meta})
+        time.sleep(0.5)
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "cmp1", "status": "completed", "_meta": meta})
+        update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": "cmp1", "rawOutput": {"trigger": "idle", "preTokens": 214833, "postTokens": 13439, "durationMs": 48155}, "_meta": meta})
+        return
     update(sid, {"sessionUpdate": "tool_call", "toolCallId": "late1", "title": "뒤에서 검증", "kind": "other", "status": "completed"})
     if "늦은 파일" in text:
         os.makedirs("results", exist_ok=True)

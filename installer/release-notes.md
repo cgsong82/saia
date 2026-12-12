@@ -1,13 +1,22 @@
 ## What's new in {version}
 
+- When Claude Code summarizes a long conversation on its own while the chat is idle, the chat no longer switches to "still working", gets no new-result dot, and does not show the summary as a tool row. One line records it instead, with the token counts before and after.
+- Number check of result files and answers:
+  - In a table, a value takes its period from its column header first. A year in another cell of the row, such as a "peak year" column, no longer changes it.
+  - Header cells that span several columns in an HTML table are repeated, so each value lines up with its header.
+  - "2060년대" (the 2060s) is read as any year from 2060 to 2069, not as 2060.
+  - Values that a note says were computed, such as "−51.9%(주1)" with "주1) … 직접 계산한 값", and the values in a column whose header carries that note, are not checked.
+  - Rough ranges such as "13~15 사이", limits such as "2.5 이내", and dates such as "20261212" in a file name are not checked.
+- When a lookup result has a table, the text outside it (for example the answer-format instructions KOSIS adds at the end) is no longer read as data. Words from it could make a correct number look like a different item.
+
+### Earlier in 0.6
+
 - The box of changed lines under "the data definitions were changed" has a Copy button. When lines were removed, the copy keeps the + and - marks.
 - When a project's `definitions.md` is empty or missing, each chat gets the template once, so an agent asked to write the definitions uses the "Data and versions" table that SAIA reads. This is not shown in the chat.
 - When the definitions have no "Data and versions" table, for example after an agent wrote them in its own layout, the change notice and the Data pane say that SAIA cannot use them to check sources. "Ask to put it in the table" puts a request in the input box.
 - A number in a sentence without a year takes the year from an earlier sentence in the same list item or paragraph. In "the total dependency ratio passes 100 in 2061 (100.9). From then on, 100 working-age people support more than 100 people", the second and third 100 are no longer matched to the sex ratio of 2032.
 - Results of tools that give descriptions, lists or table information (statistical descriptions, table checks and similar) are no longer matched cell by cell. A number with a unit is looked for in their text instead, such as "31 scenarios" (31개); counting words such as 개, 건 and 종 count as the same. These numbers are shown as found in the descriptions.
 - A general chat moved into a project brings its lookups into the project's lookup record, so other chats in the project use them in the check.
-
-### Earlier in 0.6
 
 - Deleted chats can be restored or deleted permanently several at a time. In the Deleted chats window, tick the chats (click a row, Shift-click for a range, or Select all) and use "Restore selected" or "Delete selected permanently". Permanent deletion asks once for all of them.
 - The dot for a chat with a result you have not looked at yet is now green, and it sits at the right end of the row in the sidebar. Hovering the row shows the delete button in its place.

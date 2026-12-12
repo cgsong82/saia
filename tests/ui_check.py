@@ -149,6 +149,16 @@ try:
         assert "100명당" in ans.inner_text() and ans.locator(".enum.no").evaluate("el=>el.nextSibling.textContent.startsWith('입니다')"), ans.inner_html()
         print("같은 숫자: 대조한 자리만 표시")
 
+        # 5-2) 쉬는 동안의 대화 요약(0.6.10): 도구 줄 대신 한 줄 기록만 보인다(기록을 넣어 화면만 본다)
+        cur = pg.evaluate("S.tab[S.cur]")
+        pg.evaluate("""cid=>{const c=S.chats[cid],m={claudeCode:{toolName:'compact'}};
+          c.events.push({kind:'update',chat:cid,t:Date.now()/1000,update:{sessionUpdate:'tool_call',toolCallId:'cmpX',title:'Compact conversation',kind:'think',status:'in_progress',_meta:m}},
+                        {kind:'update',chat:cid,t:Date.now()/1000,update:{sessionUpdate:'tool_call_update',toolCallId:'cmpX',status:'completed',rawOutput:{trigger:'idle',preTokens:214833,postTokens:13439},_meta:m}},
+                        {kind:'compacted',chat:cid,t:Date.now()/1000,pre:214833,post:13439,trigger:'idle'});render()}""", cur)
+        col = pg.inner_text("#col")
+        assert "대화가 길어 에이전트가 앞의 내용을 요약해 줄였습니다 · 214,833 → 13,439 토큰" in col and "Compact conversation" not in col, col[-400:]
+        print("대화 요약: 도구 줄 없이 한 줄 기록")
+
         # 6) 영어 화면
         pg.evaluate("I18N.set('en')")
         pg.wait_for_load_state()

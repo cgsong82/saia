@@ -664,6 +664,7 @@ window.I18N_RX = [
   [String.raw`지운 채팅 (\d+)개`, "Deleted chats ($1)"],
   [String.raw`지운 대화 (\d+)개`, "Deleted chats ($1)"],
   [String.raw`(\d+)개 선택`, "$1 selected"],
+  [String.raw`대화가 길어 에이전트가 앞의 내용을 요약해 줄였습니다 · (.+) → (.+) 토큰`, "The conversation got long, so the agent summarized the earlier part · $1 → $2 tokens"],
   [String.raw`설명 자료의 글에 있음: (\S+)(?: \(호출 (\d+)\))? 「(.+)」`, m => `In the description text: ${m[1]}${m[2] ? ` (call ${m[2]})` : ""} “${m[3]}”`],
   [String.raw`(\d+)개를 되살렸습니다`, "Restored $1"],
   [String.raw`(\d+)개를 완전히 지웠습니다`, "Deleted $1 permanently"],

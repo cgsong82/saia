@@ -644,8 +644,9 @@ function versionView(c){   // 서버의 visible_events와 같은 규칙. 고른 
     vis=vis.slice(0,pos).concat(list[v]);list[v].forEach(e=>old.add(e))}
   return {vis,alts,old};
 }
+function isCompact(u){const m=(u._meta||{}).claudeCode||{};return m.toolName==="compact"||u.title==="Compact conversation"}
 function chatModel(c){
-  const items=[];let turnText=[],uat=-1;
+  const items=[];let turnText=[],uat=-1;const cmpIds=new Set();
   const push=it=>items.push(it);
   const V=versionView(c);
   for(const e of V.vis){
@@ -661,12 +662,14 @@ function chatModel(c){
     else if(e.kind==="conflict") push({k:"sys",warn:true,t:`같은 파일을 ${e.other} 대화도 고쳤습니다${e.by?` (이 대화가 맡긴 ${e.by} 대화와 겹침)`:""}: ${e.path}. 서로 덮어쓰지 않았는지 확인하세요`,go:e.other_id});
     else if(e.kind==="opened"&&e.parent){const m=S.chats[e.parent];push({k:"sys",t:`${m?m.title:"메인"} 대화가 연 ${S.roleNames[e.role]||"작업자"} 대화입니다. 메인이 맡긴 일만 처리합니다`,go:e.parent})}
     else if(e.kind==="relay_reply") push({k:"sys",t:`답을 ${e.to} 대화에 보냈습니다`});
+    else if(e.kind==="compacted") push({k:"sys",keep:true,t:`대화가 길어 에이전트가 앞의 내용을 요약해 줄였습니다 · ${Number(e.pre).toLocaleString("ko-KR")} → ${Number(e.post).toLocaleString("ko-KR")} 토큰`});
     else if(e.kind==="memory") push({k:"mem",act:e.act,id:e.id,t:e.text});
     else if(e.kind==="defs_note"){if(!e.empty)push({k:"dnote"})}   // 비어 있는 정의의 틀만 보낸 것은 대화에 알리지 않는다
     else if(e.kind==="defs_change"){items.forEach(x=>{if(x.k==="dchg")x.last=false});push({k:"dchg",added:e.added||[],removed:e.removed||[],more:e.more||0,noTable:!!e.no_table,last:true})}
     else if(e.kind==="evidence"){let lu=-1;items.forEach((x,j)=>{if(x.k==="user")lu=j});items.slice(lu+1).forEach(x=>{if(x.k==="text")x.ev=e});push({k:"ev",ev:e})}
     else if(e.kind==="ref_block") push({k:"sys",warn:true,t:`참고 폴더의 파일을 고치려는 요청을 거절했습니다: ${e.path}`});
     else if(e.kind==="ref_touch") push({k:"sys",warn:true,t:`${e.by} 대화가 참고 폴더의 파일을 고쳤습니다: ${e.path}. 원본이 바뀌지 않았는지 확인하세요`});
+    else if(e.kind==="update"&&(e.update||{}).toolCallId&&(cmpIds.has(e.update.toolCallId)||isCompact(e.update))){cmpIds.add(e.update.toolCallId)}   // 대화 요약 호출은 도구 줄로 보이지 않는다(요약이 끝나면 한 줄로 알린다)
     else if(e.kind==="update"){
       const u=e.update||{},t=u.sessionUpdate,last=items[items.length-1];
       const txt=u.content&&u.content.type==="text"?u.content.text:"";
@@ -1406,7 +1409,7 @@ function patchList(col,parts){   // 항목마다 칸을 두고, 글이 바뀐 �
 }
 function dur(sec){return sec<60?sec+"초":sec<3600?Math.round(sec/60)+"분":Math.floor(sec/3600)+"시간 "+Math.round(sec%3600/60)+"분"}
 function foldTurns(c,items,open){   // 한 차례의 작업 과정(중간 글, 생각, 도구)을 한 줄로 접는다. 끝난 차례는 최종 답만, 일하는 차례는 최근 3단계만 보인다
-  const keep=it=>it.k==="user"||it.k==="end"||it.k==="files"||it.k==="err"||it.k==="auth"||it.k==="gates"||(it.k==="perm"&&!it.ans)||(it.k==="sys"&&(it.go||it.warn));
+  const keep=it=>it.k==="user"||it.k==="end"||it.k==="files"||it.k==="err"||it.k==="auth"||it.k==="gates"||(it.k==="perm"&&!it.ans)||(it.k==="sys"&&(it.go||it.warn||it.keep));
   const proc=it=>!keep(it)&&["text","think","tool","plan","perm","sys"].includes(it.k);
   const fold={},hide=new Set(),starts=[];items.forEach((x,j)=>{if(x.k==="user")starts.push(j)});
   const busy=["working","waiting","starting"].includes(c.status);
