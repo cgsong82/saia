@@ -168,6 +168,20 @@ def evidence_prompt(rid, sid):
 CWD = {}   # session/new에서 받은 과제 폴더
 
 
+def say(sid, text):
+    update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+
+
+def kosis_call(sid, cid):
+    """실제 KOSIS 자료 조회 응답(tests/data/kosis_get_data.md) 하나를 돌려준다."""
+    data = Path(__file__).resolve().parent / "data"
+    raw = {"orgId": "101", "tblId": "DT_1BPA002", "itmId": "T10", "objL1": "1", "objL2": "33+32+31+42+60", "prdSe": "Y", "startPrdDe": "2025", "endPrdDe": "2030"}
+    update(sid, {"sessionUpdate": "tool_call", "toolCallId": cid, "name": "mcp__kosis__kosis_get_data", "title": "kosis: kosis_get_data", "kind": "other",
+                 "status": "in_progress", "rawInput": raw})
+    update(sid, {"sessionUpdate": "tool_call_update", "toolCallId": cid, "status": "completed",
+                 "content": [{"type": "content", "content": {"type": "text", "text": (data / "kosis_get_data.md").read_text(encoding="utf-8")}}]})
+
+
 def kosis_prompt(rid, sid):
     """실제 KOSIS MCP 응답(표 구조 조회, 자료 조회)을 받아 답을 쓴다. 안내문, 분류 코드, 나이 구간, 계산한 값이 섞인 답."""
     data = Path(__file__).resolve().parent / "data"
@@ -271,6 +285,25 @@ def run_prompt(rid, params):
         return evidence_prompt(rid, sid)
     if text.split("\n")[-1].startswith("KOSIS 시험"):   # 실제 KOSIS 응답 두 개로 쓴 답
         return kosis_prompt(rid, sid)
+    if text.split("\n")[-1].startswith("값만 같음 시험"):   # 값은 결과에 있지만 답이 가리키는 시점·항목과 다른 칸의 값(0.6.7 칸 단위 대조)
+        kosis_call(sid, "kv1")
+        say(sid, "2030년 65세 이상 구성비는 25.1%이고, 총인구는 2025년보다 8.7% 적습니다. 노년부양비는 69.4입니다.")
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
+    if text.split("\n")[-1].startswith("앞선 조회 시험"):   # 도구를 부르지 않고 앞선 차례(또는 다른 대화)의 조회 값을 쓴다
+        say(sid, "2030년 노년부양비는 38.0입니다.")
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
+    if text.split("\n")[-1].startswith("파일 시험"):   # 조회한 값으로 결과 파일(HTML)을 만든다. 하나는 조회 결과에 없는 값
+        kosis_call(sid, "kf1")
+        os.makedirs(os.path.join(CWD.get("dir") or os.getcwd(), "results"), exist_ok=True)
+        with open(os.path.join(CWD.get("dir") or os.getcwd(), "results", "파일시험.html"), "w", encoding="utf-8") as f:
+            f.write("<!doctype html><meta charset=utf-8><style>td{padding:4px 8px}</style><h2>2025~2030년 인구 지표</h2><table>"
+                    "<tr><th>구분</th><th>2025</th><th>2030</th></tr><tr><td>65세 이상 구성비</td><td>20.3</td><td>25.1</td></tr>"
+                    "<tr><td>노년부양비</td><td>29.3</td><td>99.9</td></tr></table><script>const w=[640,480]</script>")
+        say(sid, "결과를 results/파일시험.html에 정리했습니다.")
+        send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
+        return
     if text.split("\n")[-1].startswith("정의 받았나"):   # 이번 글 앞에 과제 자료 정의가 함께 왔는지 답한다
         got = "[과제 자료 정의: definitions.md]" in text
         m = re.search(r"\b(g\d-\d[\d.]*)", text.split("[자료 정의 끝]")[0])

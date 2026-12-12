@@ -36,6 +36,15 @@ window.I18N_EN = {
   "유의사항": "Notes",
   "일치": "Match",
   "찾지 못함": "Not found",
+  "값만 같음": "Value only",
+  "새 결과가 있습니다": "New result",
+  "파일 숫자 대조": "Numbers in the file",
+  "이 대화의 앞선 차례": "Earlier turn of this chat",
+  "앞선 조회": "Earlier lookup",
+  "조회 결과에 없는 숫자(직접 계산했거나 써 넣은 값)": "Not in the lookup results (calculated or written by the agent)",
+  "찾지 못한 숫자는 조회 결과에 그대로 있는 값이 아닙니다. 직접 계산했거나 써 넣은 값일 수 있습니다.": "Numbers not found are not values in the lookup results as written. They may have been calculated or written by the agent.",
+  "조회 결과에 같은 값은 있지만, 답이 가리키는 시점이나 항목과 다른 칸의 값입니다. 우연히 같거나 직접 계산한 값일 수 있습니다.": "The same value is in the lookup results, but in a cell for a different period or item than the answer refers to. It may be a coincidence or a calculated value.",
+  "이전 대화를 이어 받지 못해, 앞의 대화를 다음 질문과 함께 글로 넘깁니다": "Could not continue the earlier session. The earlier conversation will be passed as text with the next question",
   "기록 원문 보기": "View raw record",
   "근거 복사": "Copy source",
   "보고서의 출처 줄 모양으로 복사합니다": "Copy as a source line for a report",
@@ -553,7 +562,22 @@ window.I18N_EN = {
 const DUR = s => s.replace(/(\d+)일/g, "$1d ").replace(/(\d+)시간/g, "$1h ").replace(/(\d+)분/g, "$1m ").replace(/(\d+)초/g, "$1s ").replace(/\s+$/, "").replace(/\s+/g, " ");
 window.I18N_POST = s => s.replace(/ · (주 모델|내부 작업|검토)/g, (_, r) => " · " + ({"주 모델": "Main", "내부 작업": "Worker", "검토": "Review"}[r]));   // 대화 이름 안의 역할 이름
 window.I18N_RX = [
-  [String.raw`출처: (.+) · 조회 (.+) · 호출 (\d+)건`, "Source: $1 · retrieved $2 · $3 call(s)"],   // 근거 한 줄
+  [String.raw`출처: (.+?)(?: · 조회 ([^·]+?))?(?: · 호출 (\d+)건)?(?: · 앞선 조회: (.+?))?( · 앞선 조회)?(?: · 파일 (\d+)개 대조)?`,   // 근거 한 줄
+    m => `Source: ${m[1]}${m[2] ? " · retrieved " + m[2] : ""}${m[3] ? ` · ${m[3]} call(s)` : ""}${m[4] ? " · earlier lookups: " + m[4] : ""}${m[5] ? " · earlier lookup" : ""}${m[6] ? ` · ${m[6]} file(s) checked` : ""}`],
+  [String.raw`이번 답에는 자료 조회가 없습니다(?: · 파일 (\d+)개 대조)?`, m => `No data lookup in this answer${m[1] ? ` · ${m[1]} file(s) checked` : ""}`],
+  [String.raw`이 표의 숫자 (\d+)개: (.+)`, m => `${m[1]} numbers in this table: ` + m[2].replace(/일치 (\d+)\((.+?)\)/, (_, n, c) => `${n} match (${c.replace(/앞선 조회/g, "earlier lookup").replace(/호출/g, "call")})`)
+    .replace(/값만 같음 (\d+)/, "$1 value only").replace(/찾지 못함 (\d+)/, "$1 not found")],
+  [String.raw`값만 같음: (호출|앞선 조회) (\d+): (.+) \((답이 가리키는 시점과 다름|답이 가리키는 항목과 다름)\)`,
+    m => `Value only: ${m[1] === "호출" ? "call" : "earlier lookup"} ${m[2]}: ${m[3]} (${m[4].includes("시점") ? "a different period than the answer refers to" : "a different item than the answer refers to"})`],
+  [String.raw`앞선 조회 (\d+): (.+)`, "Earlier lookup $1: $2"],
+  [String.raw`호출 (\d+): (.+)`, "Call $1: $2"],
+  [String.raw`앞선 조회 (\d+) · (.+) · (.+)`, "Earlier lookup $1 · $2 · $3"],
+  [String.raw`앞선 조회 (\d+) · (.+)`, "Earlier lookup $1 · $2"],
+  [String.raw`앞(\d+)`, "E$1"],
+  [String.raw`다른 대화: (.+)`, "Other chat: $1"],
+  [String.raw`값만 같음 (\d+)`, "Value only: $1"],
+  [String.raw`파일에서 확인할 숫자 (\d+)`, "Numbers to check in files: $1"],
+  [String.raw`· 일치 (\d+) · 값만 같음 (\d+) · 찾지 못함 (\d+)`, "· $1 match · $2 value only · $3 not found"],
   [String.raw`출처: (.+) · 호출 (\d+)건`, "Source: $1 · $2 call(s)"],
   [String.raw`이 표의 숫자 (\d+)개가 호출 (.+)의 결과와 일치합니다`, "All $1 numbers in this table match the results of call $2"],
   [String.raw`이 표의 숫자 (\d+)개를 이번 조회 결과에서 찾지 못했습니다`, "None of the $1 numbers in this table were found in this lookup's results"],

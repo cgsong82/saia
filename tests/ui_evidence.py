@@ -60,7 +60,7 @@ try:
         ok = pg.locator("#col .a.md .enum.ok").all_inner_texts()
         no = pg.locator("#col .a.md .enum.no").all_inner_texts()
         assert ok == ["1,737,745", "174만"] and no == ["150만"], (ok, no)
-        assert pg.get_attribute("#col .enum.ok >> nth=1", "title") == "호출 1의 1,737,745"
+        assert pg.get_attribute("#col .enum.ok >> nth=1", "title") == "호출 1: 1인 · 가구 수 · 2020 = 1,737,745", pg.get_attribute("#col .enum.ok >> nth=1", "title")   # 맞은 칸(행 이름 · 시점)과 값
         under = "el=>getComputedStyle(el).borderBottomStyle"
         assert pg.eval_on_selector("#col .enum.ok", under) == "none"     # 일치한 숫자는 근거를 펼치기 전에는 밑줄이 없다
         assert pg.eval_on_selector("#col .enum.no", "el=>getComputedStyle(el).backgroundColor") != "rgba(0, 0, 0, 0)"   # 찾지 못한 숫자는 늘 보인다
@@ -127,7 +127,7 @@ try:
         ask("KOSIS 시험", 3)
         pg.wait_for_function("()=>document.querySelectorAll('#col .evid').length===3", timeout=8000)
         last = pg.locator("#col .evid").last
-        assert pg.locator("#col .a.md").last.locator(".etab").inner_text() == "이 표의 숫자 6개가 호출 2의 결과와 일치합니다"
+        assert pg.locator("#col .a.md").last.locator(".etab").inner_text() == "이 표의 숫자 6개: 일치 6(호출 2)", pg.locator("#col .a.md").last.locator(".etab").inner_text()
         assert pg.locator("#col .a.md").last.locator(".enum.ok").first.evaluate(under) == "none"
         last.scroll_into_view_if_needed()
         pg.screenshot(path="/tmp/ui_evidence_kosis_closed.png")
@@ -146,7 +146,7 @@ try:
         pg.evaluate("I18N.set('en')")
         pg.wait_for_load_state()
         pg.wait_for_selector("#col .etab", timeout=10000)
-        assert pg.locator("#col .etab").last.inner_text() == "All 6 numbers in this table match the results of call 2", pg.locator("#col .etab").last.inner_text()
+        assert pg.locator("#col .etab").last.inner_text() == "6 numbers in this table: 6 match (call 2)", pg.locator("#col .etab").last.inner_text()
         assert not errors, errors
         print("KOSIS 응답: 출처 이름과 표 번호, 안내문 없는 결과 요약, 표 아래 요약, 찾지 못한 숫자 먼저, 호출별 일치")
         print("모든 시험 통과")

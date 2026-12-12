@@ -1,29 +1,33 @@
 ## What's new in {version}
 
-- Data definitions now list data sources in a table under "Data and releases", with the columns Data, Release and Tables. New definition files start with this table, and "Edit" adds it to files made in 0.6.5. SAIA checks lookups against the rows of this table only; notes and terms can be written freely around it. Lines written in the 0.6.5 form are still read.
-- Agents may edit `definitions.md` when you ask them to, writing data as table rows. When the file changes during a turn, the chat shows a line with the number of lines added and removed; click it to see them. Agents are told not to change the definitions on their own to fit an answer.
-- "Recheck against the definitions" now appears only when something differs. "Add this data to the project" appears when an answer used data or tables that are not in the list.
-- A release written for a source whose results carry no release information, such as KOSIS, is shown as not checked instead of as different.
-- Lookups whose results do not name a source are no longer added to the list under the server's name (such as "kosis").
-- In a general chat, the source details say that data definitions work in projects.
-- Code blocks in answers and in md files have a Copy button.
-- "Instructions" is no longer on the right of a chat or project. Open your instructions from "My instructions and memory" at the bottom left.
+- Numbers are now checked cell by cell. For each matched number, SAIA finds the row and period it came from in the lookup results and compares them with what the answer says around the number: the year in the same sentence (or in a table header or heading above it) and the item named. If the value is in the results but only for a different period or item, it is marked "Value only" instead of as a match. This catches a calculated rate that happens to equal another cell, such as a decline of 6.5% that equals the share of ages 0 to 14 in 2063.
+- "Value only" numbers are marked in the answer with a dashed underline that is always visible, and hovering shows the cell they equal and why they were not counted as a match. Hovering a matched number shows the row, period and value it matches.
+- Numbers looked up earlier in the same chat, and lookups made in other chats of the same project, are used for the check. An answer that repeats values from an earlier lookup no longer shows them as written without a lookup; the source line says "earlier lookup", and the details list those lookups. Lookups are kept in the project's internal folder for this.
+- Files made or changed in a turn (HTML, Markdown, CSV and text) are checked too. The source line says how many files were checked, and the details list for each file the numbers that match, the value-only ones and those not found. Scripts and styles in HTML are skipped.
+- Numbers with a sign, such as -14.7%, are checked. Before, they were skipped, in answers and in results.
+- Not checked as data values: thresholds written as "below" or "above" (such as below 50 million) and institution codes (such as orgId 101).
+- Agents are asked to put a source note under each table and chart in result files, and to say in a note how calculated values were made.
+- The sidebar and tabs no longer show a green dot for chats that are simply on. They show a dot only for working, waiting for permission, sign-in needed or stopped, and a new dot when a chat has a result you have not looked at yet; it goes away when you open the chat.
+- A chat that is switched back on and continues its earlier session no longer shows a notice. A notice appears only when the earlier session could not be continued and the conversation is passed on as text.
+- Switching to another chat while a view in an answer is still loading no longer shows an error.
 
 ### Earlier in 0.6
 
 - Data definitions for a project. "Data" at the top of a project opens its data definitions on the right: the data sources and releases the project uses, its terms, and its units and notation. They are kept in `definitions.md` in the project folder, and you can edit them there or in your default app.
+- Data sources are listed in a table under "Data and releases", with the columns Data, Release and Tables. SAIA checks lookups against the rows of this table only; notes and terms can be written freely around it. Lines written in the 0.6.5 form are still read, and "Edit" adds the table to older files.
 - The definitions go to every chat in the project with the next message, whichever agent it uses, and again whenever they change. A short notice in the chat shows when they were sent.
-- The source details under an answer compare the lookups with the definitions: a release that differs from the one fixed for the project, a statistical table that is not in the list, or a data source that is not in the list. The source line shows how many differ.
-- "Add this data to the project" in the source details adds the data and tables an answer used, and creates the file if needed. "Recheck against the definitions" puts a request in the input box for you to send.
+- Agents may edit `definitions.md` when you ask them to. When the file changes during a turn, the chat shows a line with the number of lines added and removed; click it to see them. Agents are told not to change the definitions on their own to fit an answer.
+- The source details under an answer compare the lookups with the definitions: a release that differs from the one fixed for the project, a statistical table that is not in the list, or a data source that is not in the list. The source line shows how many differ. A release for a source whose results carry no release information, such as KOSIS, is shown as not checked.
+- "Add this data to the project" appears when an answer used data or tables that are not in the list, and creates the file if needed. "Recheck against the definitions" appears when something differs and puts a request in the input box for you to send. In a general chat, the source details say that data definitions work in projects.
+- Code blocks in answers and in md files have a Copy button.
+- Instructions are opened from "My instructions and memory" at the bottom left, not from the right of a chat.
 
-- A zero in the answer, such as a growth rate of 0.00, now matches a zero in the lookup results. Before, zeros were never matched and showed as not found.
-
-- Source line under answers. When an agent answers with numbers from a data gate or from an MCP server added in My tools (KOSIS, for example), a line under the answer gives the source in the form of a source note in a report, with the statistical table numbers used, the retrieval time and the number of calls. Two counts follow: numbers found in the lookup results and numbers not found.
-- In the answer, only numbers not found are marked (amber). Matched numbers are underlined only while the details are open, and hovering a number shows which call it matches. A match means the same number appears in the results, not that it sits in the right row or column.
-- A table in an answer gets one summary line under it, such as "All 6 numbers in this table match the results of call 2", or how many were not found.
-- Numbers are matched within half of the last digit written, across units and percentages: a value written in units of ten thousand matches the full value, and a percentage matches a share. A whole number written without a word for "about" must match exactly.
+- Source line under answers. When an agent answers with numbers from a data gate or from an MCP server added in My tools (KOSIS, for example), a line under the answer gives the source in the form of a source note in a report, with the statistical table numbers used, the retrieval time and the number of calls, followed by counts of numbers that match, value-only numbers and numbers not found.
+- In the answer, numbers not found are marked (amber) and value-only numbers are underlined with dashes. Matched numbers are underlined only while the details are open.
+- A table in an answer gets one summary line under it, such as "6 numbers in this table: 6 match (call 2)".
+- Numbers are matched within half of the last digit written, across units and percentages: a value written in units of ten thousand matches the full value, and a percentage matches a share. A whole number written without a word for "about" must match exactly. A zero matches a zero.
 - Numbers that are not data values are not checked: years, dates, list and note numbers, numbers used in the lookup conditions, codes in the results, age ranges, the base of a rate (such as per 100 people) and thresholds (such as more than 40%).
-- Click the line to open the details: each call with its conditions, result summary, data release and retrieval time; the number check, with numbers not found first and matched numbers grouped by call; and the notes the gate attached. "View raw record" shows what each tool returned, and "Copy source" copies the source line for a report.
+- Click the line to open the details: each call with its conditions, result summary, data release and retrieval time; the number check, with numbers not found first, then value-only numbers, and matched numbers grouped by call; and the notes the gate attached. "View raw record" shows what each tool returned, and "Copy source" copies the source line for a report.
 - For an MCP server that is not a gate, the source name comes from the source line in its result, and notices the server puts at the top are left out of the result summary.
 - An answer with numbers but no data lookup gets a faint line that counts them.
 

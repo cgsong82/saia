@@ -112,14 +112,15 @@ try:
             br.close()
 
     ans = ask(a["id"], "둘째 질문")
-    ready = [e for e in events if e["chat"] == a["id"] and e["kind"] == "ready"][-1]
-    assert "이어서" in ready["note"], ready
+    readies = [e for e in events if e["chat"] == a["id"] and e["kind"] == "ready"]
+    ready, first_session = readies[-1], readies[0]["session"]
+    assert ready["session"] == first_session and not ready["note"], ready   # 지난 세션을 불러왔고, 그때는 따로 알리지 않는다
     assert "(지난 대화 다시 보내기)" not in ans, ans
-    print("세션 불러오기 지원:", ready["note"], "/ 답:", ans.splitlines()[0])
+    print("세션 불러오기 지원: 같은 세션을 이어서 켬(알림 없음) / 답:", ans.splitlines()[0])
 
     ans = ask(b["id"], "둘째 질문")
     ready = [e for e in events if e["chat"] == b["id"] and e["kind"] == "ready"][-1]
-    assert "새로 켰습니다" in ready["note"] and ans.startswith("[이전 대화 받음]"), (ready, ans)
+    assert "이어 받지 못해" in ready["note"] and ans.startswith("[이전 대화 받음]"), (ready, ans)
     print("세션 불러오기 미지원:", ready["note"], "/ 답:", ans.splitlines()[0])
 
     call("/api/chat/close", {"id": b["id"]})
@@ -142,7 +143,7 @@ try:
     ready = [e for e in events[n:] if e["chat"] == a["id"] and e["kind"] == "ready"][-1]
     log = next((app / "runtime" / "logs").glob(f"local_{a['id']}.stderr.log")).read_text(encoding="utf-8")
     last = [l[8:-2] for l in log.splitlines() if l.startswith("PROMPT<<")][-1]
-    assert "이어서" in ready["note"] and last.startswith("[다시 시도]") and "[이전 대화]" not in last and last.endswith("둘째 질문"), (ready, last)
+    assert ready["session"] == first_session and last.startswith("[다시 시도]") and "[이전 대화]" not in last and last.endswith("둘째 질문"), (ready, last)
     print("꺼진 대화에서 마지막 질문 다시 시도: 지난 세션을 불러와 같은 세션에서 다시 함")
     print("모든 시험 통과")
 finally:

@@ -13,6 +13,7 @@
   python saia.py --install  Claude·Codex 연결 프로그램(ACP 어댑터)과 OpenCode 설치 후 점검
 """
 import base64
+import bisect
 import difflib
 import hashlib
 import json
@@ -37,7 +38,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.6.6"
+APP_VERSION = "0.6.7"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -2599,8 +2600,7 @@ class Chat:
             try:
                 res = self.request("session/load", {"sessionId": self.resume_from, "cwd": cwd, "mcpServers": servers}, timeout=180)
                 self.session_id = self.resume_from
-                self._read_options(res)
-                note = "이전 대화를 이어서 다시 켰습니다"
+                self._read_options(res)   # 이어 켜기에 성공하면 사람에게 달라지는 것이 없으므로 알리지 않는다
             except AcpError as e:
                 log(f"[{self.id}] 세션 불러오기 실패: {e}")
             finally:
@@ -2614,7 +2614,7 @@ class Chat:
                 self.fresh_note = ""
             elif resume:
                 self.context = self.transcript(events=self.events[:self.turn_at])
-                note = "새로 켰습니다. 이전 대화는 다음 질문과 함께 넘깁니다" if self.context else "새로 켰습니다"
+                note = "이전 대화를 이어 받지 못해, 앞의 대화를 다음 질문과 함께 글로 넘깁니다" if self.context else ""
         self.had_session = True
         self._apply_choices(new_chat=not resume)
         if made and self.project.get("kind") != "chats":   # 일반 대화는 폴더를 함께 쓰므로 가상환경을 만들었다고 따로 알리지 않는다
@@ -3076,10 +3076,21 @@ class Chat:
                                                       "prompt": [{"type": "text", "text": body}] + self.attach_blocks(files)})
                 stop = (res or {}).get("stopReason", "end_turn")
                 self.open_calls.clear()
-                try:   # 답 아래 근거 한 줄: 이 차례에 부른 자료 도구와 답에 쓴 숫자를 대조해 남긴다
-                    ev = evidence_for(self.events[start_at:], defs=defs_for_chat(self))
+                try:   # 답 아래 근거 한 줄: 이 차례에 부른 자료 도구와 답(과 이번에 만든 파일)에 쓴 숫자를 대조해 남긴다
+                    general = self.project.get("kind") == "chats"
+                    others = [] if general else load_lookups(self.project, self.id)   # 같은 과제의 다른 대화가 한 조회
+                    fl = []
+                    for f in self.own_files(changed_files(self.project, t0), start_at, t0):
+                        tx = file_text(Path(self.project["path"]) / f["path"])
+                        if tx:
+                            fl.append((f["path"], tx))
+                    ev = evidence_for(self.events[start_at:], defs=defs_for_chat(self), before=self.events[:start_at],
+                                      others=others, files=fl)
+                    cache = ev.pop("_cache", []) if ev else []
                     if ev:
                         self.emit("evidence", **ev)
+                    if cache and not general:
+                        save_lookups(self.project, self.id, self.title, cache)
                 except Exception as e:  # noqa: BLE001
                     log(f"근거를 정리하지 못했습니다: {e}")
                 try:   # 이번 차례에 자료 정의가 바뀌었으면(에이전트가 요청을 받아 고친 경우 등) 바뀐 줄을 남긴다
@@ -3517,7 +3528,8 @@ def save_upload(project_id, name, data):
 # 한 차례(사람의 글 하나와 그 답)가 끝나면, 그 사이에 부른 자료 도구(게이트와 내 도구의 MCP 서버)의 결과를 모아
 # 출처·조회 시각·판·조건·유의사항을 정리하고, 답에 쓴 숫자가 조회 결과에 있는지 대조한다. 결과는 "evidence" 사건으로 남긴다.
 NUM_UNITS = {"조": 1e12, "억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4, "천": 1e3}
-NUM_RX = re.compile(r"(?<![A-Za-z0-9_.,/:=?&#+\-])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9])(?![-:/]\d)"
+# 숫자. 바로 앞의 「-」「−」「+」는 그 앞이 글자·숫자가 아닐 때만 부호로 본다(「-14.7%」는 음수, 「15-64」「g3-0.5」「DT-1」의 뒤 숫자는 숫자로 보지 않는다)
+NUM_RX = re.compile(r"(?<![A-Za-z0-9_.,/:=?&#])(?<![A-Za-z0-9_.,)\]%][-−–+])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9])(?![-:/]\d)"
                     r"(?:\s*(조|억|천만|백만|만|천))?(?:\s*(%p|%))?")
 NUM_STRIP = [re.compile(p, re.M | re.S) for p in (
     r"```.*?```", r"`[^`\n]*`",                                   # 코드
@@ -3535,22 +3547,221 @@ RANGE_TO_AGE_RX = re.compile(r"\s*[~∼〜–-]\s*\d+\s*(?:세|살)")      # 「
 RANGE_FROM_RX = re.compile(r"\d\s*[~∼〜–-]\s*$")                       # 「15~64세」의 64(앞쪽)
 AGE_UNIT_RX = re.compile(r"\s*(?:세|살)")
 PER_BASE_RX = re.compile(r"\s*(?:명|인|가구|세대)?\s*당")             # 「100명당」 같은 비율의 기준
-THRESHOLD_RX = re.compile(r"\s*(?:명|세|개|건|가구)?\s*(?:(?:을|를|이|가)?\s*(?:넘|웃돌|밑돌|상회|하회)|이상|이하|미만|초과)")   # 「40%를 넘는다」 같은 기준선
+THRESHOLD_RX = re.compile(r"\s*(?:명|세|개|건|가구|원)?\s*(?:(?:을|를|이|가)?\s*(?:넘|웃돌|밑돌|상회|하회)|이상|이하|미만|초과"
+                          r"|아래|밑으로|밑에|밑을|위로|위에|위를)")   # 「40%를 넘는다」「5,000만 명 아래로」 같은 기준선
+ID_BEFORE_RX = re.compile(r"(?i)(?:기관|코드|번호|분류|항목|org\s*id|tbl\s*id|itm\s*id|obj\s*l\d|\bid)\s*[:=]?\s*[\"'(]?\s*$")   # 「기관 101」「orgId 101」
+YEAR_RX = re.compile(r"(?<![\d,.])((?:19|20)\d{2})(?![\d,]|\.\d)")
+YEAR_CELL_RX = re.compile(r"^\s*((?:19|20)\d{2})\s*(?:년)?(?:\s*[./\-]?\s*\d{1,2}\s*(?:월|분기|/\s*4|반기)?)?\s*$")
+PERIOD_KEY_RX = re.compile(r"(?i)^\s*(?:시점|연도|년도|기간|기준\s*연도|기준\s*시점|year|period|time|prd_?de|yr)\s*$")
+COND_KEY_RX = re.compile(r"(?i)^(?:조건|condition|conditions|filter|filters)$")
+NUMERIC_STR_RX = re.compile(r"^\s*[-−+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%p|%)?\s*$")
+GENERIC_KEYS = {"값", "표", "value", "values", "data", "rows", "items", "결과", "result", "results", "셀", "수치", "n"}
+UNIT_PAREN_RX = re.compile(r"[(（]\s*(?:명|%|세|원|천\s*원|백만\s*원|억\s*원|조\s*원|가구|개|건|천\s*명|만\s*명)\s*[)）]")
+PARTICLE_RX = re.compile(r"(?:에서는|에서|에는|에도|으로|부터|까지|보다|이며|이고|입니다|이다|은|는|이|가|을|를|의|에|로|와|과|도|만)$")
+PRIOR_MAX = 60          # 앞선 조회(같은 대화의 앞 차례, 같은 과제의 다른 대화)에서 대조에 쓰는 호출 수
+LOOKUPS_NAME = "lookups.jsonl"   # 과제 폴더의 내부 기록 폴더에 남기는 조회 결과(값과 행 이름, 시점). 다른 대화의 답과 파일을 대조할 때 쓴다
+FILE_EXTS = {".html", ".htm", ".md", ".markdown", ".txt", ".csv", ".tsv", ".json"}
+FILE_MAX = 3 * 1024 * 1024
 
 
-def _num_value(m):
+def _neg(t, start):
+    """숫자 바로 앞에 부호(-, −)가 있으면 음수다(NUM_RX가 그 앞이 글자·숫자가 아닌 경우만 받는다)."""
+    return start > 0 and t[start - 1] in "-−"
+
+
+def _num_value(m, t=""):
     """정규식 맞춤에서 (값, 자릿수 단위, 퍼센트인가)를 낸다."""
     whole, dec, unit, pct = m.group(1), m.group(2) or "", m.group(3) or "", m.group(4) or ""
     v = float(whole.replace(",", "") + ("." + dec if dec else ""))
     mult = NUM_UNITS.get(unit, 1.0)
-    return v * mult, (10 ** -len(dec)) * mult, bool(pct)
+    return (-v if t and _neg(t, m.start()) else v) * mult, (10 ** -len(dec)) * mult, bool(pct)
+
+
+def _plain_num(t, m):
+    """결과 글의 숫자: 단위(만·억)는 곱하지 않고 적힌 값 그대로, 부호는 붙인다."""
+    v = float(m.group(1).replace(",", "") + ("." + m.group(2) if m.group(2) else ""))
+    return -v if _neg(t, m.start()) else v
+
+
+def _year(s):
+    m = YEAR_RX.search(str(s or ""))
+    return m.group(1) if m else ""
+
+
+def _tokens(s):
+    """항목 이름을 비교하려고 글을 낱말로 나눈다. 나이 구간(15~64세)을 맞춰 적고, 단위 괄호와 조사를 뗀다."""
+    s = UNIT_PAREN_RX.sub(" ", str(s or ""))
+    s = re.sub(r"(\d+)\s*[~∼〜–-]\s*(\d+)", r"\1-\2", s)
+    out = set()
+    for t in re.findall(r"\d+-\d+세|\d+세|[가-힣A-Za-z][가-힣A-Za-z0-9]*", s):
+        if re.match(r"[가-힣]", t):
+            t2 = PARTICLE_RX.sub("", t)
+            t = t2 if len(t2) >= 2 else t
+        else:
+            t = t.lower()
+        if len(t) >= 2 or re.search(r"\d", t):
+            out.add(t)
+    return out
+
+
+# ---- 조회 결과를 칸(값, 행 이름, 표의 조건, 시점)으로 나눈다
+def _text_cells(clean, per0=""):
+    """글 결과(마크다운)의 숫자를 칸으로: 표는 행의 이름과 열 머리, 「시점」 열을 함께 적고, 그 밖의 줄은 줄 자체를 이름으로 쓴다.
+    머리말과 「- **분류1**: 중위 추계」 같은 줄은 그 아래 표 전체의 조건으로 둔다."""
+    t = clean
+    for rx in NUM_STRIP[:2]:
+        t = rx.sub(" ", t)
+    cells, sec, lines, i = [], [], t.splitlines(), 0
+    while i < len(lines):
+        s = lines[i].strip()
+        if s.startswith("|"):
+            j = i
+            while j < len(lines) and lines[j].strip().startswith("|"):
+                j += 1
+            cells += _table_cells([x.strip() for x in lines[i:j]], " ".join(sec), per0)
+            i = j
+            continue
+        if s.startswith("#"):
+            sec = [_md_plain(s.lstrip("#").strip())]
+        elif re.match(r"^[-*]\s+\*\*[^*]+\*\*\s*[:：]", s):
+            sec.append(_md_plain(s[1:].strip()))
+        elif s:
+            cells += _line_cells(s, " ".join(sec), per0)
+        i += 1
+    return cells
+
+
+def _line_cells(s, sec, per0):
+    u = s
+    for rx in NUM_STRIP[2:]:
+        u = rx.sub(" ", u)
+    label = re.sub(r"\s+", " ", _md_plain(NUM_RX.sub(" ", u))).strip()[:80]
+    out = []
+    for m in NUM_RX.finditer(u):
+        years = YEAR_RX.findall(u[:m.start()])
+        out.append((_plain_num(u, m), label, sec, years[-1] if years else per0))
+    return out
+
+
+def _table_cells(block, sec, per0):
+    rows = [[_md_plain(c) for c in _cells(x)] for x in block]
+    if not rows:
+        return []
+    head, body = rows[0], [r for r in rows[1:] if not _is_sep(r)]
+    pcol = next((j for j, h in enumerate(head) if PERIOD_KEY_RX.match(h)), None)
+    out = []
+    for r in body:
+        per = _year(r[pcol]) if pcol is not None and pcol < len(r) else ""
+        if not per:
+            per = next((_year(c) for j, c in enumerate(r) if YEAR_CELL_RX.match(c)), "")
+        labs = {j for j, c in enumerate(r) if j != pcol and c and not NUMERIC_STR_RX.match(c) and not YEAR_CELL_RX.match(c)}
+        lab = [r[j] for j in sorted(labs)]
+        for j, c in enumerate(r):
+            if j == pcol or j in labs or YEAR_CELL_RX.match(c):
+                continue
+            h = head[j] if j < len(head) else ""
+            p = per or (_year(h) if YEAR_CELL_RX.match(h) else "") or per0
+            rl = " · ".join(lab + ([h] if h and h.lower() not in GENERIC_KEYS and not YEAR_CELL_RX.match(h) else []))
+            out += [(_plain_num(c, m), rl, sec, p) for m in NUM_RX.finditer(c)]
+    return out
+
+
+def _json_cells(obj, row=(), sec="", per="", skip=GATE_SKIP_KEYS, key_rx=None, depth=0):
+    """JSON 결과의 숫자를 칸으로: 같은 묶음의 글 값(「가구원 수: 1인」)을 행 이름으로, 연도·시점 열쇠를 시점으로, 「조건」을 표의 조건으로 둔다."""
+    if depth > 10 or obj is None or isinstance(obj, bool):
+        return []
+    lab = " · ".join(row[-4:])
+    if isinstance(obj, (int, float)):
+        return [(float(obj), lab, sec, per)]
+    if isinstance(obj, str):
+        return [(_plain_num(obj, m), lab, sec, per) for m in NUM_RX.finditer(obj)]
+    if isinstance(obj, list):
+        return [c for x in obj for c in _json_cells(x, row, sec, per, skip, key_rx, depth + 1)]
+    if not isinstance(obj, dict):
+        return []
+    items = [(str(k), v) for k, v in obj.items() if str(k) not in skip and not (key_rx and key_rx.search(str(k)))]
+    p, s2 = per, sec
+    for k, v in ((str(k), v) for k, v in obj.items()):   # 시점은 대조에서 빼는 열쇠(「시점」「prd_de」)에서도 읽는다
+        if PERIOD_KEY_RX.match(k) and isinstance(v, (str, int)) and _year(v):
+            p = _year(v)
+        elif COND_KEY_RX.match(k) and isinstance(v, str):
+            s2 = (s2 + " " + v).strip()
+    names = [v.strip() for k, v in items if isinstance(v, str) and not NUMERIC_STR_RX.match(v) and len(v) <= 40
+             and not PERIOD_KEY_RX.match(k) and not COND_KEY_RX.match(k)]
+    out = []
+    for k, v in items:
+        if PERIOD_KEY_RX.match(k) or COND_KEY_RX.match(k) or (isinstance(v, str) and not NUMERIC_STR_RX.match(v) and len(v) <= 40):
+            continue
+        kp = _year(k) if YEAR_CELL_RX.match(k) else p
+        kl = list(row) + names + ([] if k.lower() in GENERIC_KEYS or YEAR_CELL_RX.match(k) else [k])
+        out += _json_cells(v, tuple(kl), s2, kp, skip, key_rx, depth + 1)
+    return out
+
+
+def _nums_in(obj, skip=GATE_SKIP_KEYS, key_rx=None):
+    """JSON 값 안의 숫자(조회 조건에 쓴 숫자를 빼는 데 쓴다)."""
+    return [c[0] for c in _json_cells(obj, skip=skip, key_rx=key_rx)]
+
+
+def _args_period(ri):
+    """조회 인자에 한 해만 적혀 있으면(year=2020, startPrdDe=endPrdDe=2025) 그 해를 결과 전체의 시점으로 쓴다."""
+    if not isinstance(ri, dict):
+        return ""
+    years = {_year(v) for k, v in ri.items() if re.search(r"(?i)year|연도|prd_?de|기준", str(k)) and isinstance(v, (str, int)) and _year(v)}
+    return years.pop() if len(years) == 1 else ""
+
+
+# ---- 답(과 파일)의 숫자: 대조할 숫자와 그 숫자의 시점·항목 이름
+def _heading_year(t, ls):
+    """숫자 위의 가장 가까운 머리말(# 또는 굵은 글씨만 있는 줄)에 연도가 하나만 있으면 그 해를 낸다."""
+    lines = t[:ls].splitlines()
+    for ln in reversed(lines[-40:]):
+        s = ln.strip()
+        if re.match(r"^(?:#{1,6}\s+\S|\*\*[^*]+\*\*\s*[:：]?$)", s):
+            ys = set(YEAR_RX.findall(s))
+            return (ys.pop() if len(ys) == 1 else ""), _md_plain(s.lstrip("#").strip())
+    return "", ""
+
+
+def _num_context(t, m):
+    """숫자가 가리키는 시점과 항목 이름을 답에서 찾는다. 답의 표면 행 이름·열 머리를, 글이면 같은 문장의 앞부분을 본다."""
+    ls = t.rfind("\n", 0, m.start()) + 1
+    le = t.find("\n", m.end())
+    le = len(t) if le < 0 else le
+    line = t[ls:le]
+    if line.lstrip().startswith("|"):
+        top = ls
+        while top > 0:
+            p = t.rfind("\n", 0, top - 1) + 1
+            if not t[p:top].lstrip().startswith("|"):
+                break
+            top = p
+        hend = t.find("\n", top)
+        head = [_md_plain(c) for c in _cells(t[top:hend if hend >= 0 else len(t)])]
+        row = [_md_plain(c) for c in _cells(line)]
+        col = line[:m.start() - ls].count("|") - (1 if line.lstrip().startswith("|") else 0)
+        h = head[col] if 0 <= col < len(head) else ""
+        per = next((_year(c) for c in row if YEAR_CELL_RX.match(c)), "") or (_year(h) if YEAR_CELL_RX.match(h) else "")
+        hy, htext = _heading_year(t, top)
+        names = " ".join([c for c in row if c and not NUMERIC_STR_RX.match(c) and not YEAR_CELL_RX.match(c)] + [h])
+        return per or hy, names, names + " " + htext
+    pre = t[ls:m.start()]
+    seg = re.split(r"(?<=[.?!。])\s+", pre)[-1]
+    years = YEAR_RX.findall(seg)
+    per = years[-1] if years else ""
+    if not per:
+        a = re.match(r"\s*(?:명|%p|%|세|배|원|가구)?\s*[(（]\s*((?:19|20)\d{2})\s*년?\s*[)）]", t[m.end():m.end() + 16])
+        per = a.group(1) if a else ""
+    hy, htext = _heading_year(t, ls)
+    return per or hy, seg, seg + " " + htext
 
 
 def answer_numbers(text, skip_values=()):
-    """답에서 대조할 숫자를 고른다. 연도·날짜·번호·조건에 쓴 숫자·작은 정수는 결과가 아니므로 뺀다."""
+    """답에서 대조할 숫자를 고른다. 연도·날짜·번호·조건에 쓴 숫자·작은 정수·기준선은 결과가 아니므로 뺀다.
+    숫자마다 시점(period)과 항목 이름을 찾을 글(ctx: 같은 문장, wide: 머리말까지)을 함께 낸다."""
     t = str(text or "")
     for rx in NUM_STRIP:
-        t = rx.sub(" ", t)
+        t = rx.sub(lambda x: re.sub(r"[^\n]", " ", x.group(0)), t)   # 지운 자리를 빈칸으로 채워 줄과 위치를 지킨다
     out, seen = [], set()
     for m in NUM_RX.finditer(t):
         whole, dec, unit, pct = m.group(1), m.group(2), m.group(3), m.group(4)
@@ -3563,22 +3774,26 @@ def answer_numbers(text, skip_values=()):
         after = t[m.end():m.end() + 1]
         if plain and after in ("년", "월", "일", "시", "분", "차", "위", "번", "회", "장", "절"):
             continue
-        if plain and n in skip_values:   # 조회 조건에 쓴 숫자(나이, 연도, 가구원 수 등)
+        if plain and n in skip_values:   # 조회 조건에 쓴 숫자(나이, 연도, 가구원 수, 기관 번호 등)
+            continue
+        if plain and ID_BEFORE_RX.search(t[max(0, m.start() - 14):m.start()]):   # 「기관 101」 같은 번호
             continue
         if plain and AGE_LABEL_RX.match(t, m.end()):   # 「65세 이상」 같은 나이 구간
             continue
         if plain and (RANGE_TO_AGE_RX.match(t, m.end()) or (RANGE_FROM_RX.search(t[max(0, m.start() - 8):m.start()]) and AGE_UNIT_RX.match(t, m.end()))):
             continue   # 「0~14세」「15~64세」 같은 나이 구간
         if PER_BASE_RX.match(t, m.end()) or THRESHOLD_RX.match(t, m.end()):
-            continue   # 「100명당」의 기준 수, 「40%를 넘는다」의 기준선은 자료의 값이 아니다
-        key = re.sub(r"\s+", "", m.group(0))
+            continue   # 「100명당」의 기준 수, 「40%를 넘는다」「5,000만 명 아래로」의 기준선은 자료의 값이 아니다
+        key = ("-" if _neg(t, m.start()) else "") + re.sub(r"\s+", "", m.group(0))
         if key in seen:
             continue
         seen.add(key)
-        v, step, is_pct = _num_value(m)
+        v, step, is_pct = _num_value(m, t)
         # 단위도 소수점도 없는 정수는 결과의 값과 그대로 같아야 한다. 「약 99명」처럼 어림을 밝힌 것만 반올림으로 본다
         exact = plain and not APPROX_RX.search(t[max(0, m.start() - 6):m.start()]) and t[m.end():m.end() + 1] != "여"
-        out.append({"text": m.group(0).strip(), "key": key, "v": v, "step": step, "pct": is_pct, "exact": exact})
+        per, ctx, wide = _num_context(t, m)
+        out.append({"text": ("-" if _neg(t, m.start()) else "") + m.group(0).strip(), "key": key, "v": v, "step": step,
+                    "pct": is_pct, "exact": exact, "period": per, "ctx": ctx, "wide": wide})
     return out
 
 
@@ -3596,14 +3811,6 @@ def _clean_tool_text(body):
 def _md_plain(s):
     s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", str(s))
     return re.sub(r"`[^`]*`|\*\*|__", "", s).strip()
-
-
-def _text_nums(clean):
-    """글 결과의 숫자. 코드 칸(`31`), 주소, 날짜·시각, 목록 번호는 값이 아니므로 뺀다."""
-    t = clean
-    for rx in NUM_STRIP:
-        t = rx.sub(" ", t)
-    return [float(m.group(1).replace(",", "") + ("." + m.group(2) if m.group(2) else "")) for m in NUM_RX.finditer(t)]
 
 
 def _text_summary(clean):
@@ -3624,38 +3831,6 @@ def _text_source(clean):
         return ""
     src = re.split(r"\s+[—–|]\s+", _md_plain(m.group(1)))[0].strip(" ,·")
     return src[:80]
-
-
-def _nums_in(obj, skip=GATE_SKIP_KEYS, key_rx=None):
-    """JSON 값 안의 숫자(문자열로 적힌 '1,737,745'와 '21.82' 포함)를 모두 꺼낸다."""
-    out = []
-    if isinstance(obj, bool):
-        return out
-    if isinstance(obj, (int, float)):
-        return [float(obj)]
-    if isinstance(obj, str):
-        return [float(m.group(1).replace(",", "") + ("." + m.group(2) if m.group(2) else "")) for m in NUM_RX.finditer(obj)]
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if k not in skip and not (key_rx and key_rx.search(str(k))):
-                out += _nums_in(v, skip, key_rx)
-    elif isinstance(obj, list):
-        for v in obj:
-            out += _nums_in(v, skip, key_rx)
-    return out
-
-
-def _match(num, values):
-    """답의 숫자가 조회 결과의 어떤 값을 적힌 자릿수로 반올림한 것과 같으면 ((단위를 바꿨나, 차이), 값)을 낸다. 가장 가까운 값을 고른다."""
-    mults = (1.0, 100.0) if num["pct"] else (1.0, 1e3, 1e4, 1e6, 1e8, 1e12)
-    tol = 1e-9 * max(1.0, abs(num["v"])) if num.get("exact") else num["step"] / 2 * (1 + 1e-9)
-    best = None
-    for t in values:
-        for m in mults:
-            d = abs(t * m - num["v"]) if (t or m == 1.0) else None   # 0은 단위를 바꾸지 않고만 맞춘다(인구성장률 0.00 등)
-            if d is not None and d <= tol and (best is None or (m != 1.0, d) < best[0]):
-                best = ((m != 1.0, d), t)
-    return best
 
 
 def _fmt_num(t):
@@ -3700,8 +3875,8 @@ def _call_server(call, known):
     return server, tool
 
 
-def _gate_call(data):
-    """게이트 공통 형식(답에 쓸 것·기록)의 결과에서 출처·조회 시각·판·조건·유의사항·대조할 값을 꺼낸다."""
+def _gate_call(data, per0=""):
+    """게이트 공통 형식(답에 쓸 것·기록)의 결과에서 출처·조회 시각·판·조건·유의사항·대조할 칸을 꺼낸다."""
     ans, rec = data.get("답에 쓸 것") or {}, (data.get("기록") or {}).get("입력과 계산") or {}
     raw = rec.get("원_응답") if isinstance(rec.get("원_응답"), dict) else {}
     src = str(ans.get("출처") or "")
@@ -3721,14 +3896,14 @@ def _gate_call(data):
     else:
         result = json.dumps(val, ensure_ascii=False)[:120] if val is not None else ""
     notes = ans.get("유의사항") or []
+    per = per0 or _args_period(rec.get("인자"))
     return {"gate": True, "source": name.strip() or src, "time": when, "version": " · ".join(ver[:6]), "cond": str(cond)[:200],
             "result": result[:160], "notes": [str(x) for x in (notes if isinstance(notes, list) else [notes])][:5],
-            "values": _nums_in(val) + _nums_in(raw)}
+            "cells": _json_cells(val, per=per) + _json_cells(raw, per=per)}
 
 
-def evidence_for(events, known=None, defs=None):
-    """한 차례의 사건에서 근거 묶음을 만든다. 자료 도구도 숫자도 없으면 None."""
-    known = _known_servers() if known is None else known
+def _collect_calls(events, known):
+    """사건에서 자료 도구 호출을 모아 정리한다(출처·조회 시각·판·조건·유의사항·대조할 칸). 글 조각도 함께 낸다."""
     calls, order, text = {}, [], []
     for e in events:
         if e.get("kind") != "update":
@@ -3760,56 +3935,240 @@ def evidence_for(events, known=None, defs=None):
         if not sv and not (isinstance(data, dict) and "답에 쓸 것" in data):
             continue
         server, tool = sv or ("", str(c.get("title") or ""))
+        ri = c.get("rawInput") if isinstance(c.get("rawInput"), dict) else {}
+        per0 = _args_period(ri)
         if isinstance(data, dict) and "답에 쓸 것" in data:
-            info = _gate_call(data)
+            info = _gate_call(data, per0)
             if not info["time"] and c.get("t"):
                 info["time"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(c["t"]))
         else:
-            ri = c.get("rawInput") if isinstance(c.get("rawInput"), dict) else {}
             clean = body if data is not None else _clean_tool_text(body)
             named = "" if data is not None else _text_source(clean)
             info = {"gate": False, "source": named or server, "named": bool(named),
                     "time": time.strftime("%Y-%m-%d %H:%M", time.localtime(c.get("t") or time.time())),
                     "version": "", "cond": ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in ri.items())[:200],
                     "result": (" ".join(body.split()) if data is not None else _text_summary(clean))[:160], "notes": [],
-                    "values": _nums_in(data, set(), ID_KEY_RX) if data is not None else _text_nums(clean)}
-        if isinstance(c.get("rawInput"), dict):
-            skip |= set(_nums_in(c["rawInput"], set()))
+                    "cells": _json_cells(data, skip=set(), key_rx=ID_KEY_RX, per=per0) if data is not None else _text_cells(clean, per0)}
+        if ri:
+            skip |= set(_nums_in(ri, set()))
         info.update(id=cid, server=server, tool=tool, status=c.get("status") or "", meta=bool(META_TOOL_RX.search(tool or "")))
-        ri = c.get("rawInput") if isinstance(c.get("rawInput"), dict) else {}
         info["table"] = next((str(v) for k, v in ri.items() if TABLE_KEY_RX.match(str(k)) and isinstance(v, (str, int))), "")
         out.append(info)
-    answer = "".join(text)
-    nums = answer_numbers(answer, skip)
-    if not out and not nums:
+    return out, skip, "".join(text)
+
+
+# ---- 같은 과제의 앞선 조회(다른 대화 포함): 차례가 끝날 때 값을 준 호출의 칸을 남기고, 다음 답과 파일을 대조할 때 쓴다
+def lookups_file(project):
+    return Path(project["path"]) / STATE / LOOKUPS_NAME
+
+
+def save_lookups(project, chat_id, title, calls):
+    """이번 차례의 자료 호출(목록·설명을 주는 호출 제외)을 과제의 조회 기록에 더한다. 커지면 최근 것만 남긴다."""
+    rows = []
+    for c in calls:
+        if c.get("meta") or not c.get("cells"):
+            continue
+        labels, idx, cells = [], {}, []
+        for v, row, sec, per in c["cells"][:6000]:
+            key = (row, sec)
+            if key not in idx:
+                idx[key] = len(labels)
+                labels.append([row, sec])
+            cells.append([v, idx[key], per])
+        rows.append({"chat": chat_id, "title": title, "server": c["server"], "tool": c["tool"], "source": c["source"],
+                     "named": bool(c.get("gate") or c.get("named")), "table": c.get("table") or "", "time": c.get("time") or "",
+                     "cond": c.get("cond") or "", "labels": labels, "cells": cells})
+    if not rows:
+        return
+    f = lookups_file(project)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with f.open("a", encoding="utf-8") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+    if f.stat().st_size > 30 * 1024 * 1024:   # 오래된 기록은 정리한다
+        keep = f.read_text(encoding="utf-8").splitlines()[-300:]
+        f.write_text("\n".join(keep) + "\n", encoding="utf-8")
+
+
+def load_lookups(project, exclude_chat, limit=PRIOR_MAX):
+    """과제의 조회 기록에서 다른 대화가 한 조회를 최근 것부터 limit개 읽는다."""
+    f = lookups_file(project)
+    if not f.exists():
+        return []
+    out = []
+    for ln in reversed(f.read_text(encoding="utf-8").splitlines()):
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            continue
+        if r.get("chat") == exclude_chat:
+            continue
+        labels = r.get("labels") or []
+        cells = [(float(v), labels[i][0], labels[i][1], per) for v, i, per in r.get("cells") or [] if 0 <= i < len(labels)]
+        out.append({"gate": False, "named": r.get("named"), "server": r.get("server") or "", "tool": r.get("tool") or "",
+                    "source": r.get("source") or "", "table": r.get("table") or "", "time": r.get("time") or "",
+                    "cond": r.get("cond") or "", "chat": r.get("title") or "", "meta": False, "cells": cells})
+        if len(out) >= limit:
+            break
+    return out
+
+
+# ---- 파일(이번 차례에 만들거나 고친 결과물)의 글
+def file_text(path):
+    """결과 파일에서 사람이 읽는 글을 꺼낸다. HTML은 스크립트·스타일을 빼고 표는 마크다운 표 꼴로, CSV는 표 꼴로 바꾼다."""
+    p = Path(path)
+    if p.suffix.lower() not in FILE_EXTS or not p.is_file() or p.stat().st_size > FILE_MAX:
+        return ""
+    raw = p.read_text(encoding="utf-8", errors="replace")
+    ext = p.suffix.lower()
+    if ext in (".html", ".htm"):
+        s = re.sub(r"(?is)<(script|style|svg\b[^>]*>\s*<defs)[^>]*>.*?</\1>|<!--.*?-->", " ", raw)
+        s = re.sub(r"(?is)<tr\b[^>]*>", "\n| ", s)
+        s = re.sub(r"(?is)</t[dh]\s*>", " | ", s)
+        s = re.sub(r"(?is)<h[1-6]\b[^>]*>", "\n## ", s)
+        s = re.sub(r"(?is)<(?:br|/p|/div|/li|/h[1-6]|/tr|/table|/caption|/figcaption|/section)\b[^>]*>", "\n", s)
+        s = html_lib.unescape(re.sub(r"(?s)<[^>]+>", " ", s))
+        return "\n".join(re.sub(r"[ \t]+", " ", ln).strip() for ln in s.splitlines() if ln.strip())
+    if ext in (".csv", ".tsv"):
+        sep = "\t" if ext == ".tsv" else ","
+        import csv
+        rows = list(csv.reader(raw.splitlines(), delimiter=sep))
+        return "\n".join("| " + " | ".join(c.replace("|", "/") for c in r) + " |" for r in rows if r)
+    return raw
+
+
+# ---- 대조
+def _pool(calls):
+    """모든 호출의 칸을 값 순서로 늘어놓는다(찾기를 빠르게)."""
+    items = sorted((cell[0], ci, k) for ci, c in enumerate(calls) for k, cell in enumerate(c.get("cells") or []))
+    return [x[0] for x in items], items
+
+
+def _label_tokens(calls):
+    """행 이름에 나오는 낱말 가운데 많은 행에 두루 쓰이지 않는 것(항목을 가리키는 낱말)."""
+    labels = {cell[1] for c in calls for cell in c.get("cells") or [] if cell[1]}
+    df = {}
+    for lab in labels:
+        for tk in _tokens(lab):
+            df[tk] = df.get(tk, 0) + 1
+    lim = max(2, 0.4 * len(labels))
+    return {tk for tk, n in df.items() if n <= lim}
+
+
+def _judge(n, calls, pool, names):
+    """숫자 하나를 대조한다. 같은 값이 있는 칸 가운데 시점과 항목 이름이 답과 맞는 칸을 고른다.
+    맞는 칸이 있으면 ok, 값은 같지만 시점이나 항목이 답과 다르면 weak(우연히 같거나 계산한 값일 수 있음), 없으면 찾지 못함."""
+    keys, items = pool
+    mults = (1.0, 100.0) if n["pct"] else (1.0, 1e3, 1e4, 1e6, 1e8, 1e12)
+    tol = 1e-9 * max(1.0, abs(n["v"])) if n.get("exact") else n["step"] / 2 * (1 + 1e-9)
+    ctx, wide = _tokens(n.get("ctx")), _tokens(n.get("wide"))
+    best = None
+    for m in mults:
+        a, b = bisect.bisect_left(keys, (n["v"] - tol) / m - 1e-12), bisect.bisect_right(keys, (n["v"] + tol) / m + 1e-12)
+        for v, ci, k in items[a:b]:
+            if m != 1.0 and v == 0:   # 0은 단위를 바꾸지 않고만 맞춘다(인구성장률 0.00 등)
+                continue
+            d = abs(v * m - n["v"])
+            if d > tol:
+                continue
+            c = calls[ci]
+            _, row, sec, per = c["cells"][k]
+            pconf = 1 if n.get("period") and per and n["period"] != per else 0
+            rt = _tokens(row)
+            over = 2 * len(rt & wide) + len(_tokens(sec) & wide)
+            key = (pconf, -over, c.get("meta", False), c.get("prior", False), m != 1.0, d, ci, k)
+            if best is None or key < best[0]:
+                best = (key, ci, k, v, rt)
+    if not best:
         return None
-    marks = []
+    (pconf, _o, *_), ci, k, v, rt = best
+    _, row, sec, per = calls[ci]["cells"][k]
+    named = ctx & names
+    weak = "시점" if pconf else ("항목" if named and not (rt & named) and not (_tokens(sec) & named) else "")
+    return {"ci": ci, "from": _fmt_num(v), "ref": " · ".join(x for x in (row, per) if x), "weak": weak}
+
+
+def _marks(nums, calls, pool, names, cur_n):
+    """숫자마다 대조 결과를 낸다. 이번 차례의 호출은 call, 앞선 조회는 prior(앞선 조회 목록의 순번)로 가리킨다."""
+    out = []
     for n in nums:
-        # 값을 주는 호출을 표 구조·목록·설명을 주는 호출보다 먼저 보고, 그 안에서는 단위를 바꾸지 않고 가장 가까운 값을 고른다
-        cands = [(c["meta"], r[0], i, r[1]) for i, c in enumerate(out) for r in [_match(n, c["values"])] if r]
-        hit = None
-        if cands:
-            _, _, i, t = min(cands)
-            hit = {"call": i, "from": _fmt_num(t)}
-        marks.append({"text": n["text"], "key": n["key"], "ok": bool(hit), **(hit or {})})
+        r = _judge(n, calls, pool, names)
+        mk = {"text": n["text"], "key": n["key"], "ok": bool(r) and not r["weak"]}
+        if r:
+            mk.update({"from": r["from"], "ref": r["ref"]})
+            if r["weak"]:
+                mk["weak"] = r["weak"]
+            if r["ci"] < cur_n:
+                mk["call"] = r["ci"]
+            else:
+                mk["prior"] = r["ci"] - cur_n
+        out.append(mk)
+    return out
+
+
+def evidence_for(events, known=None, defs=None, before=None, others=None, files=None):
+    """한 차례의 사건에서 근거 묶음을 만든다. 자료 도구도 숫자도 없으면 None.
+    before: 같은 대화의 앞 차례 사건, others: 같은 과제의 다른 대화가 한 조회(load_lookups), files: [(경로 이름, 글)] 이번 차례의 결과 파일."""
+    known = _known_servers() if known is None else known
+    out, skip, answer = _collect_calls(events, known)
+    prior = []
+    if before:
+        pc, ps, _ = _collect_calls(before, known)
+        prior += [dict(c, chat="") for c in pc if not c["meta"] and c.get("cells")][-PRIOR_MAX:]
+        skip |= ps
+    prior += [c for c in (others or []) if c.get("cells")]
+    for c in prior:
+        c["prior"] = True
+    calls = out + prior
+    pool = _pool(calls)
+    names = _label_tokens(calls)
+    nums = answer_numbers(answer, skip)
+    fchecks = []
+    for name, text in files or []:
+        fn = answer_numbers(text, skip)
+        if fn:
+            fchecks.append((name, _marks(fn, calls, pool, names, len(out))))
+    if not out and not nums and not fchecks:
+        return None
+    marks = _marks(nums, calls, pool, names, len(out))
+    # 앞선 조회는 실제로 맞춘 것만 근거에 남긴다(순번을 다시 매긴다)
+    used = sorted({m["prior"] for _, ms in fchecks for m in ms if "prior" in m} | {m["prior"] for m in marks if "prior" in m})
+    remap = {j: i for i, j in enumerate(used)}
+    for m in marks + [m for _, ms in fchecks for m in ms]:
+        if "prior" in m:
+            m["prior"] = remap[m["prior"]]
+    prior_used = [{k: prior[j].get(k, "") for k in ("server", "tool", "source", "table", "time", "cond", "chat")}
+                  | {"named": bool(prior[j].get("gate") or prior[j].get("named"))} for j in used]
+    cache = [dict(c) for c in out]
     for c in out:
-        c.pop("values", None)
+        c.pop("cells", None)
     proj = defs_checks(out, defs) if defs is not None and out else None
-    # 출처는 보고서의 출처 줄처럼: 출처 이름마다 자료를 가져온 통계표 번호를 괄호로 붙인다(표 구조·목록을 본 호출의 표 번호는 넣지 않는다)
-    named = {c["server"] for c in out if c.get("gate") or c.get("named")}
-    tables = {}
-    for c in out:
-        if c["source"] and (c.get("gate") or c.get("named") or c["server"] not in named):
-            ids = tables.setdefault(c["source"], [])
-            if c.get("table") and not c["meta"] and c["table"] not in ids:
-                ids.append(c["table"])
-    srcs = [name + (f"({', '.join(ids)})" if ids else "") for name, ids in tables.items()]
-    times = sorted(c["time"] for c in out if c["time"])
-    ev = {"calls": out, "nums": marks, "sources": srcs, "time": times[-1] if times else "",
-          "matched": sum(1 for m in marks if m["ok"]), "unmatched": sum(1 for m in marks if not m["ok"])}
+    ev = {"calls": out, "nums": marks, "sources": _sources(out), "time": max((c["time"] for c in out if c["time"]), default=""),
+          "matched": sum(1 for m in marks if m["ok"]), "weak": sum(1 for m in marks if m.get("weak")),
+          "unmatched": sum(1 for m in marks if not m["ok"] and not m.get("weak"))}
+    if prior_used:
+        ev["prior"] = prior_used
+        ev["psources"] = [s for s in _sources(prior_used) if s not in ev["sources"]]
+    if fchecks:
+        ev["files"] = [{"path": name, "ok": sum(1 for m in ms if m["ok"]), "weak": sum(1 for m in ms if m.get("weak")),
+                        "no": sum(1 for m in ms if not m["ok"] and not m.get("weak")),
+                        "nums": sorted(ms, key=lambda m: (m["ok"], not m.get("weak")))[:200]} for name, ms in fchecks]
     if proj is not None:
         ev["defs"] = proj
+    ev["_cache"] = cache   # 부른 쪽이 과제의 조회 기록에 남기고 지운다
     return ev
+
+
+def _sources(calls):
+    """출처는 보고서의 출처 줄처럼: 출처 이름마다 자료를 가져온 통계표 번호를 괄호로 붙인다(표 구조·목록을 본 호출의 표 번호는 넣지 않는다)."""
+    named = {c["server"] for c in calls if c.get("gate") or c.get("named")}
+    tables = {}
+    for c in calls:
+        if c["source"] and (c.get("gate") or c.get("named") or c["server"] not in named):
+            ids = tables.setdefault(c["source"], [])
+            if c.get("table") and not c.get("meta") and c["table"] not in ids:
+                ids.append(c["table"])
+    return [name + (f"({', '.join(ids)})" if ids else "") for name, ids in tables.items()]
 
 
 # ------------------------------------------------------------------------------------------ 자료 정의(과제마다 하나)
@@ -4769,6 +5128,8 @@ def chat_instructions(chat):
         text += (" 이 대화는 과제 밖의 일반 대화다. 과제 목적 파일 없이 사람의 질문에 바로 답한다. "
                  "이 폴더는 여러 일반 대화가 함께 쓰므로 다른 대화가 만든 파일은 고치지 않고, 작업기록(add_worklog)은 남기지 않는다.")
     if chat.project.get("kind") != "chats":
+        text += (" 자료를 조회해 결과 파일(보고서, HTML 등)을 만들면 표와 그림마다 보고서처럼 아래에 출처 줄(자료 이름, 통계표 번호, 조회 날짜)을 적고, "
+                 "직접 계산한 값은 무엇을 어떻게 계산했는지 주에 밝힌다.")
         text += (f" 과제 폴더에 {DEFS_NAME}(자료 정의)가 있으면 쓰는 자료와 판, 용어, 단위와 표기는 그 파일을 따르고, "
                  "정의와 다르게 조회하거나 계산해야 하면 답에서 밝힌다. 자료 정의는 사람이 정한다. 사람이 고쳐 달라고 할 때만 고치고, "
                  "그때 「쓰는 자료와 판」의 자료는 그 아래 표(머리 줄 「| 자료 | 판 | 표 |」, 영어 과제는 「| Data | Release | Tables |」)에 한 줄씩 적는다. 답에 맞추려고 스스로 고치지 않는다.")
