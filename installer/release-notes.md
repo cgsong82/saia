@@ -1,10 +1,12 @@
 ## What's new in {version}
 
+- Deleted chats can be restored or deleted permanently several at a time. In the Deleted chats window, tick the chats (click a row, Shift-click for a range, or Select all) and use "Restore selected" or "Delete selected permanently". Permanent deletion asks once for all of them.
 - The dot for a chat with a result you have not looked at yet is now green, and it sits at the right end of the row in the sidebar. Hovering the row shows the delete button in its place.
 - The icon on the notice that the data definitions were sent (or changed) is drawn as an outline. It was shown as a black shape.
 - When the same number appears more than once in an answer, only the places that were checked are marked. Before, "100" in "per 100 people" was marked as not found whenever the same number was not found elsewhere in the answer.
 - Numbers in a calculation, such as "× 100", are not checked as data values.
 - The summary under a table lists the calls in order.
+- The Korean screens now say 버전 (version) everywhere they said 판: in the data definitions, the source details and the update messages. In English, the data definitions section is now "Data and versions" with the columns Data, Version and Tables.
 
 ### Earlier in 0.6
 
@@ -19,11 +21,11 @@
 - A chat that is switched back on and continues its earlier session no longer shows a notice. A notice appears only when the earlier session could not be continued and the conversation is passed on as text.
 - Switching to another chat while a view in an answer is still loading no longer shows an error.
 
-- Data definitions for a project. "Data" at the top of a project opens its data definitions on the right: the data sources and releases the project uses, its terms, and its units and notation. They are kept in `definitions.md` in the project folder, and you can edit them there or in your default app.
-- Data sources are listed in a table under "Data and releases", with the columns Data, Release and Tables. SAIA checks lookups against the rows of this table only; notes and terms can be written freely around it. Lines written in the 0.6.5 form are still read, and "Edit" adds the table to older files.
+- Data definitions for a project. "Data" at the top of a project opens its data definitions on the right: the data sources and versions the project uses, its terms, and its units and notation. They are kept in `definitions.md` in the project folder, and you can edit them there or in your default app.
+- Data sources are listed in a table under "Data and versions", with the columns Data, Version and Tables. SAIA checks lookups against the rows of this table only; notes and terms can be written freely around it. "Edit" adds the table if the file has none.
 - The definitions go to every chat in the project with the next message, whichever agent it uses, and again whenever they change. A short notice in the chat shows when they were sent.
 - Agents may edit `definitions.md` when you ask them to. When the file changes during a turn, the chat shows a line with the number of lines added and removed; click it to see them. Agents are told not to change the definitions on their own to fit an answer.
-- The source details under an answer compare the lookups with the definitions: a release that differs from the one fixed for the project, a statistical table that is not in the list, or a data source that is not in the list. The source line shows how many differ. A release for a source whose results carry no release information, such as KOSIS, is shown as not checked.
+- The source details under an answer compare the lookups with the definitions: a version that differs from the one fixed for the project, a statistical table that is not in the list, or a data source that is not in the list. The source line shows how many differ. A version for a source whose results carry no version information, such as KOSIS, is shown as not checked.
 - "Add this data to the project" appears when an answer used data or tables that are not in the list, and creates the file if needed. "Recheck against the definitions" appears when something differs and puts a request in the input box for you to send. In a general chat, the source details say that data definitions work in projects.
 - Code blocks in answers and in md files have a Copy button.
 - Instructions are opened from "My instructions and memory" at the bottom left, not from the right of a chat.
@@ -33,7 +35,7 @@
 - A table in an answer gets one summary line under it, such as "6 numbers in this table: 6 match (call 2)".
 - Numbers are matched within half of the last digit written, across units and percentages: a value written in units of ten thousand matches the full value, and a percentage matches a share. A whole number written without a word for "about" must match exactly. A zero matches a zero.
 - Numbers that are not data values are not checked: years, dates, list and note numbers, numbers used in the lookup conditions, codes in the results, age ranges, the base of a rate (such as per 100 people) and thresholds (such as more than 40%).
-- Click the line to open the details: each call with its conditions, result summary, data release and retrieval time; the number check, with numbers not found first, then value-only numbers, and matched numbers grouped by call; and the notes the gate attached. "View raw record" shows what each tool returned, and "Copy source" copies the source line for a report.
+- Click the line to open the details: each call with its conditions, result summary, data version and retrieval time; the number check, with numbers not found first, then value-only numbers, and matched numbers grouped by call; and the notes the gate attached. "View raw record" shows what each tool returned, and "Copy source" copies the source line for a report.
 - For an MCP server that is not a gate, the source name comes from the source line in its result, and notices the server puts at the top are left out of the result summary.
 - An answer with numbers but no data lookup gets a faint line that counts them.
 

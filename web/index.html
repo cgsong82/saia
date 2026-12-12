@@ -141,6 +141,10 @@ button.sm{font-size:11.5px;padding:2px 8px;height:auto}
 .mrow{display:grid;grid-template-columns:18px 104px 1fr auto;gap:8px;align-items:center;padding:7px 4px;border-top:1px solid var(--line);font-size:12.5px}
 .mrow:first-child{border-top:none}
 .mrow .purge{padding:3px 8px;color:var(--muted)}.mrow .purge:hover{color:var(--bad);border-color:currentColor}
+.tbar{display:flex;align-items:center;gap:8px;padding:2px 4px 8px;border-bottom:1px solid var(--line);font-size:12.5px}.tbar .sp{flex:1}
+.dlg .tbar label{display:flex;align-items:center;gap:6px;margin:0;font-size:12.5px;color:var(--text);cursor:pointer}.dlg .tbar input,.dlg .mrow.tsel input{width:auto}
+.tbar button{font-size:12px;padding:2px 8px}.tbar .purge:not(:disabled):hover{color:var(--bad);border-color:currentColor}.tbar button:disabled{opacity:.45;cursor:default}
+.mrow.tsel{cursor:pointer;user-select:none}.mrow.tsel.on{background:var(--accent-soft)}.mrow.tsel input,.tbar input{margin:0;accent-color:var(--accent);cursor:pointer}
 button.primary.danger{background:var(--bad);border-color:var(--bad);color:#fff}
 .mrow .nm{font-weight:600}.mrow .sub{color:var(--muted);font-size:12px;line-height:1.45}
 .mrow .sub b{font-weight:500;color:var(--text)}
@@ -503,10 +507,10 @@ function ouiFrame(key){   // 화면 하나를 그리는 격리된 창
   f.style.height=(rec.h||120)+"px";f.src="/view-frame.html?v="+encodeURIComponent(S.version||"")+"&t="+ouiTheme();
   return f;
 }
-function ouiBar(key){   // 화면 아래의 단추: 복사(그림·표·코드), 아티팩트로 보내기(결과 폴더에 HTML로 저장하고 오른쪽 판에 연다)
+function ouiBar(key){   // 화면 아래의 단추: 복사(그림·표·코드), 아티팩트로 보내기(결과 폴더에 HTML로 저장하고 오른쪽 창에 연다)
   const bar=document.createElement("div");bar.className="ouibar";bar._key=key;
   bar.innerHTML=`<button class="ib" data-k="copy" title="복사(그림·표·코드)">${IC.copy}</button>`+
-    `<button class="ib txt" data-k="art" title="결과 폴더에 HTML로 저장하고 오른쪽 판에서 봅니다">${IC.panel}<span>아티팩트로 보내기</span></button>`;
+    `<button class="ib txt" data-k="art" title="결과 폴더에 HTML로 저장하고 오른쪽 창에서 봅니다">${IC.panel}<span>아티팩트로 보내기</span></button>`;
   bar.querySelector("[data-k=copy]").onclick=ev=>{ev.stopPropagation();ouiCopyMenu(key,ev.currentTarget)};
   bar.querySelector("[data-k=art]").onclick=()=>ouiToArt(key);
   return bar;
@@ -564,12 +568,12 @@ function ouiCopyMenu(key,btn){
     ["코드 복사",()=>ouiCopyCode(key)]]);
 }
 function ouiProject(key){const rec=OUI.get(key),c=rec&&S.chats[rec.chat];return c&&S.projects.find(x=>x.id===c.project)}
-async function ouiToArt(key){   // 결과 폴더에 HTML로 저장하고 오른쪽 판에 연다. 같은 화면을 이미 저장했으면 그 파일을 연다
+async function ouiToArt(key){   // 결과 폴더에 HTML로 저장하고 오른쪽 창에 연다. 같은 화면을 이미 저장했으면 그 파일을 연다
   const rec=OUI.get(key),p=ouiProject(key);if(!rec||!p)return;
   try{const r=await api("/api/project/view_save",{id:p.id,code:rec.code});toast((r.existing?"이미 저장한 화면입니다: ":"결과 폴더에 저장했습니다: ")+r.path);openArt(p,r.path)}
   catch(e){toast(e.message)}
 }
-function ouiArtTools(p,f,path){   // 오른쪽 판에 연 저장된 화면: 그 화면이 알려 오면 머리에 복사·그림 저장 단추를 단다
+function ouiArtTools(p,f,path){   // 오른쪽 창에 연 저장된 화면: 그 화면이 알려 오면 머리에 복사·그림 저장 단추를 단다
   const box=$("#aViewTools");if(!box)return;
   const key=f._key;
   box.innerHTML=`<button class="ib" data-k="copy" title="복사(그림·표·코드)">${IC.copy}</button><button class="ib txt" data-k="png" title="이 화면을 그림 파일(PNG)로 결과 폴더에 저장합니다">${IC.image}<span>그림 저장</span></button>`;
@@ -600,7 +604,7 @@ function ouiAction(cid,a){
 }
 addEventListener("message",e=>{
   const d=e.data;if(!d||!d.oui)return;
-  if(d.type==="ready"&&d.saved){   // 오른쪽 판에 연 저장된 화면(결과 폴더의 HTML)
+  if(d.type==="ready"&&d.saved){   // 오른쪽 창에 연 저장된 화면(결과 폴더의 HTML)
     const f=[...document.querySelectorAll("#abody iframe")].find(x=>x.contentWindow===e.source),p=curProject();
     if(f&&p&&S.art[p.id]){f._key="art:"+p.id+":"+S.art[p.id];f._ready=true;f.contentWindow.postMessage({oui:1,theme:ouiTheme()},"*");ouiArtTools(p,f,S.art[p.id])}
     return;
@@ -896,18 +900,18 @@ function dlgAddRule(text){
   d.querySelector("#artext").value=text||"";
   d.querySelector("#aropen").onclick=()=>{d.remove();dlgRules()};
 }
-const SIDE_ART=x=>x==="__data__";   // 작업 현황이 아닌 오른쪽 판(자료 정의). 지침은 왼쪽 '내 지침과 기억'에서 연다
+const SIDE_ART=x=>x==="__data__";   // 작업 현황이 아닌 오른쪽 창(자료 정의). 지침은 왼쪽 '내 지침과 기억'에서 연다
 function dataToggleMark(p){document.querySelectorAll("[data-dataart]").forEach(b=>b.classList.toggle("on",S.art[p.id]==="__data__"))}
 function toggleDataArt(p){S.art[p.id]=S.art[p.id]==="__data__"?null:"__data__";renderArt(p);artToggleMark(p);dataToggleMark(p)}
-async function renderDataArt(p){   // 과제의 자료 정의(definitions.md)를 오른쪽 판에서 보고 고친다
+async function renderDataArt(p){   // 과제의 자료 정의(definitions.md)를 오른쪽 창에서 보고 고친다
   const el=$("#art");el.hidden=false;el._board=null;let d;
   try{d=await api("/api/defs",{project:p.id})}catch(e){toast(e.message);S.art[p.id]=null;renderArt(p);artToggleMark(p);return}
   el.innerHTML=`<div class="ares" title="끌어서 폭 조절"></div><div class="ahead"><span class="an">자료 정의</span><span class="sp" style="flex:1"></span>
     <button class="ghost" id="dEdit">고치기</button><button class="ghost" id="dOpen" title="이 PC의 기본 프로그램(메모장, VS Code 등)으로 엽니다. 고친 내용은 다음에 보내는 글부터 반영됩니다">기본 프로그램으로 열기</button><button class="ghost" id="aClose" title="닫기">✕</button></div><div class="abody" id="abody"></div>`;
   const body=$("#abody"),filled=()=>d.exists&&!!(d.parsed||{}).count;
-  const view=()=>{body.innerHTML=`<div class="dview">${filled()?`<div class="md rview">${md(d.text)}</div>`:`<p class="hint">이 과제에는 아직 자료 정의가 없습니다. '고치기'를 눌러 쓰는 자료와 판, 용어, 단위와 표기를 적거나, 답 아래 근거에서 '이 자료를 과제 자료에 더하기'를 누르세요.</p>`}
+  const view=()=>{body.innerHTML=`<div class="dview">${filled()?`<div class="md rview">${md(d.text)}</div>`:`<p class="hint">이 과제에는 아직 자료 정의가 없습니다. '고치기'를 눌러 쓰는 자료와 버전, 용어, 단위와 표기를 적거나, 답 아래 근거에서 '이 자료를 과제 자료에 더하기'를 누르세요.</p>`}
       <p class="hint dfoot">definitions.md · 이 과제의 모든 대화에 함께 보냅니다. 바뀌면 다음에 보내는 글에 다시 보냅니다</p></div>`;$("#dEdit").hidden=false};
-  const edit=()=>{body.innerHTML=`<div class="redit"><textarea id="dpane" spellcheck="false"></textarea><div class="rrow"><span class="hint">「쓰는 자료와 판」의 표에 자료를 한 줄씩 적습니다(자료 | 판 | 표). 표 밖의 설명과 용어, 단위와 표기는 자유롭게 적습니다</span><span class="sp"></span><button id="dCancel">취소</button><button class="primary" id="dSave">저장</button></div></div>`;
+  const edit=()=>{body.innerHTML=`<div class="redit"><textarea id="dpane" spellcheck="false"></textarea><div class="rrow"><span class="hint">「쓰는 자료와 버전」의 표에 자료를 한 줄씩 적습니다(자료 | 버전 | 표). 표 밖의 설명과 용어, 단위와 표기는 자유롭게 적습니다</span><span class="sp"></span><button id="dCancel">취소</button><button class="primary" id="dSave">저장</button></div></div>`;
     const t=$("#dpane");t.value=d.edit||d.text;t.focus();$("#dEdit").hidden=true;$("#dCancel").onclick=view;
     $("#dSave").onclick=async()=>{try{d=await api("/api/defs/save",{project:p.id,text:t.value});toast("자료 정의를 저장했습니다");view()}catch(e){toast(e.message)}}};
   view();
@@ -1117,17 +1121,41 @@ function dlgTrash(p){
   const list=S.trash[p.id]||[];
   const d=dialog((p.kind==="chats"?`<h4>지운 대화</h4><div class="hint" style="margin:0 0 8px">되살리면 최근 대화로 돌아오고, 누르면 이전 대화를 이어서 엽니다.</div>`
     :`<h4>지운 대화</h4><div class="hint" style="margin:0 0 8px">되살리면 과제 아래 목록으로 돌아오고, 누르면 이전 대화를 이어서 엽니다.</div>`)+`
-    <div class="mrows">${list.map(x=>`<div class="mrow" style="grid-template-columns:18px 1fr auto auto">${markOf(x.agent)}<span class="sub" style="color:var(--text)">${esc(x.first)}<br><span class="muted">${esc(x.last)} · 질문 ${x.turns}개</span></span><button class="ghost" data-restore="${esc(x.file)}">되살리기</button><button class="ghost purge" data-purge="${esc(x.file)}" title="완전히 지우기(되살릴 수 없습니다)">✕</button></div>`).join("")}</div>
+    <div class="tbar"><label><input type="checkbox" data-tall>모두 선택</label><span class="muted" data-tcnt></span><span class="sp"></span><button class="ghost" data-brestore disabled>선택한 대화 되살리기</button><button class="ghost purge" data-bpurge disabled>선택한 대화 완전히 지우기</button></div>
+    <div class="mrows">${list.map(x=>`<div class="mrow tsel" style="grid-template-columns:16px 18px 1fr auto auto" data-tfile="${esc(x.file)}"><input type="checkbox" data-tchk>${markOf(x.agent)}<span class="sub" style="color:var(--text)">${esc(x.first)}<br><span class="muted">${esc(x.last)} · 질문 ${x.turns}개</span></span><button class="ghost" data-restore="${esc(x.file)}">되살리기</button><button class="ghost purge" data-purge="${esc(x.file)}" title="완전히 지우기(되살릴 수 없습니다)">✕</button></div>`).join("")}</div>
     <div class="foot"><button data-cancel>닫기</button><button data-ok hidden></button></div>`,async()=>{});
   d.querySelector(".dlg").classList.add("wide");
+  // 여러 개를 골라 한꺼번에: 줄을 누르면 고르고, Shift를 누른 채 누르면 앞서 누른 줄까지 고른다
+  const rows=()=>[...d.querySelectorAll(".mrow[data-tfile]")],picked=()=>rows().filter(r=>r.querySelector("[data-tchk]").checked);
+  const sync=()=>{const n=picked().length,all=rows().length;d.querySelector("[data-tcnt]").textContent=n?`${n}개 선택`:"";
+    d.querySelector("[data-tall]").checked=!!all&&n===all;d.querySelector("[data-tall]").indeterminate=n>0&&n<all;
+    d.querySelector("[data-brestore]").disabled=d.querySelector("[data-bpurge]").disabled=!n;
+    rows().forEach(r=>r.classList.toggle("on",r.querySelector("[data-tchk]").checked))};
+  const after=async()=>{await loadPast(p.id);if(p.kind==="chats")loadRecent();if(!rows().length)d.remove();else sync()};
+  let last=-1;
+  rows().forEach((r,i)=>r.onclick=e=>{if(e.target.closest("button"))return;const c=r.querySelector("[data-tchk]");
+    if(e.target!==c)c.checked=!c.checked;
+    if(e.shiftKey&&last>=0){const [a,b]=[Math.min(last,i),Math.max(last,i)];rows().slice(a,b+1).forEach(x=>x.querySelector("[data-tchk]").checked=c.checked)}
+    last=i;sync()});
+  d.querySelector("[data-tall]").onchange=e=>{rows().forEach(r=>r.querySelector("[data-tchk]").checked=e.target.checked);sync()};
+  const many=async(url,files)=>{const r=await api(url,{project:p.id,files});r.done.forEach(f=>{const x=d.querySelector(`.mrow[data-tfile="${CSS.escape(f)}"]`);if(x)x.remove()});
+    if(r.failed.length)toast(`${r.failed.length}개는 처리하지 못했습니다: ${r.failed[0].error}`);return r};
+  d.querySelector("[data-brestore]").onclick=async()=>{try{const r=await many("/api/chat/restore",picked().map(x=>x.dataset.tfile));
+    if(r.done.length)toast(`${r.done.length}개를 되살렸습니다`);await after()}catch(e){toast(e.message)}};
+  d.querySelector("[data-bpurge]").onclick=()=>{const fs=picked().map(x=>x.dataset.tfile);
+    dialog(`<h4>완전히 지우기</h4><div style="font-size:13px">선택한 대화 ${fs.length}개의 기록을 완전히 지웁니다. 지운 뒤에는 되살릴 수 없습니다.</div>
+      <div class="hint">이 대화들에서 만든 결과 파일과 붙인 파일은 폴더에 그대로 남습니다.</div>
+      <div class="foot"><button data-cancel>취소</button><button class="primary danger" data-ok>완전히 지우기</button></div>`,
+      async()=>{const r=await many("/api/chat/purge",fs);if(r.done.length)toast(`${r.done.length}개를 완전히 지웠습니다`);await after()})};
+  sync();
   d.querySelectorAll("[data-restore]").forEach(b=>b.onclick=async()=>{try{await api("/api/chat/restore",{project:p.id,file:b.dataset.restore});toast("되살렸습니다");
-    b.closest(".mrow").remove();await loadPast(p.id);if(!(S.trash[p.id]||[]).length)d.remove()}catch(e){toast(e.message)}});
+    b.closest(".mrow").remove();await after()}catch(e){toast(e.message)}});
   d.querySelectorAll("[data-purge]").forEach(b=>b.onclick=()=>{const x=list.find(y=>y.file===b.dataset.purge)||{};
     dialog(`<h4>완전히 지우기</h4><div style="font-size:13px">「${esc(x.first||"")}」 대화의 기록을 완전히 지웁니다. 지운 뒤에는 되살릴 수 없습니다.</div>
       <div class="hint">이 대화에서 만든 결과 파일과 붙인 파일은 폴더에 그대로 남습니다.</div>
       <div class="foot"><button data-cancel>취소</button><button class="primary danger" data-ok>완전히 지우기</button></div>`,
       async()=>{await api("/api/chat/purge",{project:p.id,file:b.dataset.purge});toast("완전히 지웠습니다");
-        b.closest(".mrow").remove();await loadPast(p.id);if(p.kind==="chats")loadRecent();if(!(S.trash[p.id]||[]).length)d.remove()})});
+        b.closest(".mrow").remove();await after()})});
 }
 function render(){renderSide();renderMain()}
 function renderGeneral(p){   // 일반 대화(대화 공간): 탭 줄과 작업 현황 없이 대화 하나만 크게
@@ -1245,7 +1273,7 @@ function renderMain(){
       return `<div class="tab ${tab===c.id?"on":""} ${x.fam?"fam":""}" data-tab="${c.id}" data-main="${c.id}" draggable="true" title="끌어서 순서를 바꿀 수 있습니다">
         ${chatDot({id:c.id,status:c.status})}<span class="tn" title="두 번 누르면 제목을 바꿉니다">${esc(c.title)}</span>${x.nk?`<span class="kc" data-kc="${c.id}" title="맡긴 대화 ${x.nk}개 ${x.hidden?"펴기":"접기"}">${x.hidden?"+"+x.hidden:"−"}</span>`:""}<span class="x" data-close="${c.id}" title="대화 닫기(왼쪽 목록에서 다시 열 수 있습니다. 맡긴 대화도 함께 닫힙니다)">✕</span></div>`}).join("")}
       <div class="tab ${tab==="home"?"on":""}" data-tab="home" title="새 대화">＋ 대화</div>
-      <div class="sp"></div><div class="tab ${S.art[p.id]==="__data__"?"on":""}" data-dataart="1" title="이 과제가 쓰는 자료와 판, 용어, 단위와 표기를 오른쪽에 열어 보고 고칩니다">자료</div><div class="tab ${S.art[p.id]&&!SIDE_ART(S.art[p.id])?"on":""}" data-arttoggle="1" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</div></div>
+      <div class="sp"></div><div class="tab ${S.art[p.id]==="__data__"?"on":""}" data-dataart="1" title="이 과제가 쓰는 자료와 버전, 용어, 단위와 표기를 오른쪽에 열어 보고 고칩니다">자료</div><div class="tab ${S.art[p.id]&&!SIDE_ART(S.art[p.id])?"on":""}" data-arttoggle="1" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</div></div>
     <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
   $("#ppath").onclick=()=>api("/api/open-folder",{id:p.id}).catch(()=>{});
   document.querySelectorAll(".tab").forEach(t=>t.onclick=ev=>{
@@ -1569,7 +1597,7 @@ function projRel(p,href){   // 에이전트가 적은 파일 경로를 과제 �
   if(/^[A-Za-z]:\//.test(h)){if(!h.toLowerCase().startsWith(root.toLowerCase()+"/"))return null;h=h.slice(root.length+1)}
   return h.includes("..")?null:h}
 function artToggleMark(p){const tg=document.querySelector("[data-arttoggle]");if(tg)tg.classList.toggle("on",!!S.art[p.id]&&!SIDE_ART(S.art[p.id]));dataToggleMark(p)}
-function openArt(p,path){S.art[p.id]=path;renderArt(p);artToggleMark(p)}   // 대화 화면은 그대로 두고 오른쪽 판만 바꾼다
+function openArt(p,path){S.art[p.id]=path;renderArt(p);artToggleMark(p)}   // 대화 화면은 그대로 두고 오른쪽 창만 바꾼다
 function artLabel(path){return {"worklog.md":"작업기록","purpose.md":"목적",[talkPath()]:"대화기록"}[path]||String(path).split("/").pop()}
 async function toggleArt(p){
   if(S.art[p.id]&&!SIDE_ART(S.art[p.id])){S.art[p.id]=null;renderArt(p);artToggleMark(p);return}
@@ -1770,13 +1798,13 @@ function evBody(ev,gen){
   const nums=ev.nums.length?`<div class="esec"><b>숫자 대조</b>${evNumGroups(ev.nums,ev)}</div>`:"";
   const files=fl.map(f=>`<div class="esec efile"><b>파일 숫자 대조</b> <span class="mono">${esc(f.path)}</span> <span class="muted">· 일치 ${f.ok} · 값만 같음 ${f.weak} · 찾지 못함 ${f.no}</span>${evNumGroups(f.nums,ev)}</div>`).join("");
   const notes=[...new Set(ev.calls.flatMap(c=>c.notes||[]))],dv=ev.defs;
-  // 과제 자료와 대조: ✓ 맞음, ! 다름, · 확인하지 못함(조회 결과에 판 정보가 없음). 더하기는 목록에 없는 자료나 표가 있을 때, 다시 확인은 다른 곳이 있을 때만 보인다
+  // 과제 자료와 대조: ✓ 맞음, ! 다름, · 확인하지 못함(조회 결과에 버전 정보가 없음). 더하기는 목록에 없는 자료나 표가 있을 때, 다시 확인은 다른 곳이 있을 때만 보인다
   const dif=dv?dv.checks.some(k=>k.ok===false):false,canAdd=dv&&dv.add.length&&!dv._added;
   const defs=dv?`<div class="esec"><b>과제 자료와 대조</b>${dv.checks.map(k=>`<div class="edc ${k.ok===true?"ok":k.ok===false?"no":"na"}"><span class="eic">${k.ok===true?"✓":k.ok===false?"!":"·"}</span><span>${esc(k.text)}</span></div>`).join("")}
     ${!dv.has?`<div class="muted">이 과제에는 아직 자료 정의가 없습니다</div>`:""}
     ${canAdd||dif?`<div class="eact" style="margin-top:4px">${canAdd?`<button class="ghost sm" data-defadd="1" title="${esc(dv.add.map(a=>a.name+(a.tables.length?" ("+a.tables.join(", ")+")":"")).join(", "))}">이 자료를 과제 자료에 더하기</button>`:""}${dif?`<button class="ghost sm" data-defre="1" title="입력 칸에 요청을 넣습니다. 보내기 전에 고칠 수 있습니다">정의대로 다시 확인</button>`:""}</div>`:""}</div>`
     :gen?`<div class="esec muted">자료 정의는 과제에서 쓸 수 있습니다. 이 대화를 과제로 옮기면 쓸 수 있습니다</div>`:"";
-  return `<div class="ebox"><div class="erow eh"><span></span><span>호출과 조건</span><span>결과</span><span>판</span></div>${rows}${nums}${files}
+  return `<div class="ebox"><div class="erow eh"><span></span><span>호출과 조건</span><span>결과</span><span>버전</span></div>${rows}${nums}${files}
     ${notes.length?`<div class="esec"><b>유의사항</b><br>${notes.map(n=>esc(n)).join("<br>")}</div>`:""}${defs}
     <div class="esec eact"><button class="ghost sm" data-evraw="1">기록 원문 보기</button><button class="ghost sm" data-evcopy="1" title="보고서의 출처 줄 모양으로 복사합니다">근거 복사</button></div></div>`;
 }

@@ -1,5 +1,5 @@
 """근거 한 줄 화면 시험: 게이트(수요 DB) 결과로 답하면 답 아래에 근거 줄이 붙고 답의 숫자에 일치·찾지 못함 표시가 붙는지,
-줄을 누르면 호출별 조건·결과·판·유의사항·숫자 대조가 펼쳐지는지, 자료 조회 없이 숫자를 쓴 답에는 흐린 줄만 붙는지,
+줄을 누르면 호출별 조건·결과·버전·유의사항·숫자 대조가 펼쳐지는지, 자료 조회 없이 숫자를 쓴 답에는 흐린 줄만 붙는지,
 다시 열어도 근거가 남는지, 영어 화면도 본다. 사진은 /tmp/ui_evidence_*.png."""
 import json
 import os
@@ -69,7 +69,7 @@ try:
         pg.screenshot(path="/tmp/ui_evidence_line.png")
         print("근거 줄: 출처·조회 시각·호출 수, 일치 2·찾지 못함 1, 숫자 표시와 툴팁")
 
-        # 2) 펼치기: 호출별 조건·결과·판, 유의사항, 숫자 대조, 원문 보기, 근거 복사
+        # 2) 펼치기: 호출별 조건·결과·버전, 유의사항, 숫자 대조, 원문 보기, 근거 복사
         pg.locator("#col .evid .evl").click()
         pg.wait_for_selector("#col .ebox", timeout=5000)
         assert pg.eval_on_selector("#col .enum.ok", under) == "solid"    # 펼치면 일치한 숫자에 밑줄이 보인다
@@ -85,7 +85,7 @@ try:
         pg.wait_for_selector("pre.evraw", timeout=5000)
         assert "답에 쓸 것" in pg.inner_text("pre.evraw")
         pg.locator(".dlg [data-cancel]").click()
-        print("펼친 근거: 조건·결과·판·유의사항·숫자 대조, 출처 줄 복사, 기록 원문")
+        print("펼친 근거: 조건·결과·버전·유의사항·숫자 대조, 출처 줄 복사, 기록 원문")
 
         # 3) 자료 조회 없이 숫자만 쓴 답: 흐린 줄, 숫자 표시 없음
         ask("숫자만 써", 2)

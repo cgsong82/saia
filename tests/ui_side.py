@@ -77,7 +77,7 @@ try:
         assert pg.evaluate("()=>curProject().kind") == "chats" and pg.locator("#main .tabs").count() == 0
         print("앱을 켜면 새 대화 시작 화면")
 
-        # 1) 맨 위 줄과 구역 머리, 판 번호가 붙은 번역 사전(업데이트 뒤 옛 사본을 쓰지 않게)
+        # 1) 맨 위 줄과 구역 머리, 버전 번호가 붙은 번역 사전(업데이트 뒤 옛 사본을 쓰지 않게)
         assert pg.locator("#btnCreate svg").count() == 1 and pg.locator("#btnSearch svg").count() == 1
         heads = pg.locator("aside .ssec").all_inner_texts()
         assert heads[0].startswith("과제") and "최근 대화" in heads[1] and pg.locator("#btnNew").count() == 0, heads
@@ -324,6 +324,44 @@ try:
         home = next(x for x in call("/api/state")["projects"] if x.get("kind") == "chats")
         assert call("/api/project/trash?id=" + home["id"]) == [] and pg.locator(".dim").count() == 0
         print("지운 대화를 완전히 지움(확인 창, 기록 삭제, 지운 대화 목록에서도 사라짐)")
+
+        # 8b) 여러 개를 골라 한꺼번에 되살리기와 완전히 지우기: 줄을 누르면 고르고, Shift로 범위를 고르며, 모두 선택도 된다
+        def drop_two():
+            n0 = pg.locator("#rlist .rci").count()
+            assert n0 >= 2, n0
+            for k in range(2):
+                pg.locator("#rlist .rci").first.hover()
+                pg.locator("#rlist .rci").first.locator("[data-rdel]").click()
+                pg.locator(".dlg [data-ok]").click()
+                pg.wait_for_function("n=>document.querySelectorAll('#rlist .rci').length===n", arg=n0 - k - 1, timeout=8000)
+            pg.wait_for_function("()=>(document.querySelector('#rlist [data-rtrash]')||{}).textContent==='지운 대화 2개'", timeout=8000)
+            pg.locator("#rlist [data-rtrash]").click()
+            pg.wait_for_selector(".dlg .tbar", timeout=5000)
+            return n0
+        n0 = drop_two()
+        rows, cnt = pg.locator(".dlg .mrow[data-tfile]"), pg.locator(".dlg [data-tcnt]")
+        assert rows.count() == 2 and pg.locator(".dlg [data-brestore]").is_disabled() and pg.locator(".dlg [data-bpurge]").is_disabled()
+        rows.nth(0).locator(".sub").click()
+        assert cnt.inner_text() == "1개 선택" and not pg.locator(".dlg [data-brestore]").is_disabled()
+        pg.locator(".dlg [data-tall]").check()
+        assert cnt.inner_text() == "2개 선택"
+        pg.locator(".dlg [data-tall]").uncheck()
+        assert cnt.inner_text() == "" and pg.locator(".dlg [data-bpurge]").is_disabled()
+        rows.nth(0).locator(".sub").click()
+        rows.nth(1).locator(".sub").click(modifiers=["Shift"])
+        assert cnt.inner_text() == "2개 선택" and pg.locator(".dlg [data-tall]").is_checked()
+        pg.screenshot(path=str(OUT / "side_trash_pick.png"))
+        pg.locator(".dlg [data-brestore]").click()
+        pg.wait_for_function("n=>document.querySelectorAll('#rlist .rci').length===n&&!document.querySelector('#rlist [data-rtrash]')&&!document.querySelector('.dim')", arg=n0, timeout=8000)
+        print("여러 개를 골라 되살림(줄 누르기, Shift 범위, 모두 선택)")
+        n0 = drop_two()
+        pg.locator(".dlg [data-tall]").check()
+        pg.locator(".dlg [data-bpurge]").click()
+        assert "선택한 대화 2개의 기록을 완전히 지웁니다" in pg.locator(".dim:last-child .dlg").inner_text()
+        pg.locator(".dim:last-child [data-ok]").click()
+        pg.wait_for_function("()=>!document.querySelector('#rlist [data-rtrash]')&&!document.querySelector('.dim')", timeout=8000)
+        assert call("/api/project/trash?id=" + home["id"]) == [] and pg.locator("#rlist .rci").count() == n0 - 2
+        print("여러 개를 골라 완전히 지움(확인 창 한 번)")
         b.close()
     print("사이드바 시험 통과")
 finally:

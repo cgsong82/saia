@@ -1,7 +1,7 @@
-"""기관 판(설정 묶음으로 이름을 바꾼 앱)의 기본값 시험.
+"""기관용 앱(설정 묶음으로 이름을 바꾼 앱)의 기본값 시험.
 - 새 과제의 기본 위치는 도구 이름 앞부분을 따른다(SAIA는 saia-work, KIRA는 kira-work).
 - 개인 설정 파일 이름과 포트 안내 문구는 앱 이름을 따른다(kira.json).
-- 업데이트 주소를 비운 앱은 새 판을 묻지 않고 안내만 한다.
+- 업데이트 주소를 비운 앱은 새 버전을 묻지 않고 안내만 한다.
 - 업데이트 주소가 SAIA 릴리스를 가리켜도 다른 이름의 앱은 SAIA 설치 파일을 받지 않는다."""
 import io
 import json
@@ -60,11 +60,11 @@ kira = probe("kira", {"brand": {"name": "KIRA"}, "tool_prefix": "kira", "state_d
                       "update_check": False, "update_url": ""})
 assert kira["app"] == "KIRA" and kira["config"] == "kira.json", kira
 assert Path(kira["work_root"]) == home / "kira-work", kira["work_root"]
-assert kira["no_url"].startswith("새 판을 확인할 주소가 없습니다") and "배포하는 곳" in kira["no_url"], kira["no_url"]
+assert kira["no_url"].startswith("새 버전을 확인할 주소가 없습니다") and "배포하는 곳" in kira["no_url"], kira["no_url"]
 assert kira["setup"] is None and kira["exe"] is None, kira   # SAIA 릴리스를 보더라도 SAIA 설치 파일을 고르지 않는다
 print("KIRA: 기본 과제 위치 kira-work, 설정 파일 kira.json, 업데이트 주소가 없으면 안내만 하고 SAIA 설치 파일은 고르지 않음")
 
 text = (SRC / "saia.py").read_text(encoding="utf-8")
 assert "설정 파일(saia.json)" not in text and "SAIA를 다시 켜고" not in text
-print("기관 판 기본값 시험 통과")
+print("기관용 앱 기본값 시험 통과")
 shutil.rmtree(work, ignore_errors=True)

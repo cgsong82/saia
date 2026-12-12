@@ -1,5 +1,5 @@
-"""자료 정의 화면 시험: 과제 대화의 근거에서 '이 자료를 과제 자료에 더하기'로 definitions.md를 만들고(자료 표에 한 줄), 머리의 '자료' 판에서 보고 고친다.
-고친 정의는 다음 글에 함께 가고(대화에 알림), 판이 다르면 근거 줄에 '과제 자료와 다름'이 붙는다. 에이전트가 요청을 받아 정의를 고치면
+"""자료 정의 화면 시험: 과제 대화의 근거에서 '이 자료를 과제 자료에 더하기'로 definitions.md를 만들고(자료 표에 한 줄), 머리의 '자료' 창에서 보고 고친다.
+고친 정의는 다음 글에 함께 가고(대화에 알림), 버전이 다르면 근거 줄에 '과제 자료와 다름'이 붙는다. 에이전트가 요청을 받아 정의를 고치면
 그 차례에 바뀐 줄이 보이고, 답의 코드 칸에는 복사 단추가 있다. 영어 화면도 본다. 사진은 /tmp/ui_defs_*.png."""
 import json
 import os
@@ -66,29 +66,29 @@ try:
         box.locator("[data-defadd]").click()
         pg.wait_for_selector(".toast:has-text('과제 자료에 더했습니다')", timeout=5000)
         txt = (folder / "definitions.md").read_text(encoding="utf-8")
-        assert "| 자료 | 판 | 표 |\n|---|---|---|\n| 수요 DB(인구·가구 v3) | g3-0.5 |  |\n" in txt and txt.startswith("# 자료 정의"), txt
+        assert "| 자료 | 버전 | 표 |\n|---|---|---|\n| 수요 DB(인구·가구 v3) | g3-0.5 |  |\n" in txt and txt.startswith("# 자료 정의"), txt
         assert pg.locator("#col [data-defadd]").count() == 0   # 더한 뒤에는 단추가 없어진다
-        ask("근거 시험", 2)   # 목록에 든 자료이고 판도 같으면 더하기와 다시 확인 단추가 없다
+        ask("근거 시험", 2)   # 목록에 든 자료이고 버전도 같으면 더하기와 다시 확인 단추가 없다
         pg.locator("#col .evid .evl").last.click()
         pg.wait_for_function("()=>[...document.querySelectorAll('#col .evid')].pop().querySelector('.ebox')", timeout=5000)
         eb2 = pg.locator("#col .evid").last.locator(".ebox")
-        assert "판 g3-0.5: 과제에 고정한 판과 같습니다" in eb2.inner_text() and eb2.locator("[data-defadd]").count() == 0 and eb2.locator("[data-defre]").count() == 0, eb2.inner_text()
-        print("근거에서 더하기: definitions.md를 만들고 자료 표에 자료와 판을 적음, 같으면 단추 없음")
+        assert "버전 g3-0.5: 과제에 고정한 버전과 같습니다" in eb2.inner_text() and eb2.locator("[data-defadd]").count() == 0 and eb2.locator("[data-defre]").count() == 0, eb2.inner_text()
+        print("근거에서 더하기: definitions.md를 만들고 자료 표에 자료와 버전을 적음, 같으면 단추 없음")
 
-        # 2) 머리의 '자료' 판에서 보고 고친다
+        # 2) 머리의 '자료' 창에서 보고 고친다
         pg.click(".tab[data-dataart]")
         pg.wait_for_selector("#art .dview", timeout=5000)
         dv = pg.inner_text("#art .dview")
         assert pg.inner_text("#art .an") == "자료 정의" and "수요 DB(인구·가구 v3)" in dv and "g3-0.5" in dv and pg.locator("#art .dview table").count() == 1, dv
         assert "on" in pg.get_attribute(".tab[data-dataart]", "class") and "on" not in pg.get_attribute(".tab[data-arttoggle]", "class")
         pg.click("#dEdit")
-        assert "자료 | 판 | 표" in pg.inner_text("#art .redit .hint")
+        assert "자료 | 버전 | 표" in pg.inner_text("#art .redit .hint")
         pg.fill("#dpane", txt.replace("g3-0.5", "g3-0.6").replace("## 용어\n", "## 용어\n- 빈곤율: 처분가능소득 중위 50% 미만\n"))
         pg.click("#dSave")
         pg.wait_for_selector(".toast:has-text('자료 정의를 저장했습니다')", timeout=5000)
         assert "빈곤율: 처분가능소득 중위 50% 미만" in pg.inner_text("#art .dview")
         pg.screenshot(path="/tmp/ui_defs_panel.png")
-        print("자료 판: 보기, 고치기, 저장")
+        print("자료 창: 보기, 고치기, 저장")
 
         # 3) 다음 글에 정의가 함께 가고, 대화에 알림이 붙는다(같은 정의는 다시 보내지 않는다)
         ask("정의 받았나", 3)
@@ -99,21 +99,21 @@ try:
         assert pg.locator("#col .dnote").count() == 2
         print("정의를 다음 글에 함께 보냄(한 번), 대화에 알림")
 
-        # 4) 판이 다르면 근거 줄에 '과제 자료와 다름'
+        # 4) 버전이 다르면 근거 줄에 '과제 자료와 다름'
         pg.wait_for_function("()=>{const l=[...document.querySelectorAll('#col .evid')].pop();return l&&l.innerText.includes('과제 자료와 다름')}", timeout=8000)
         last = pg.locator("#col .evid").last
         assert "과제 자료와 다름 1" in last.locator(".evl").inner_text(), last.locator(".evl").inner_text()
         last.locator(".evl").click()
         pg.wait_for_function("()=>[...document.querySelectorAll('#col .evid')].pop().querySelector('.ebox')", timeout=5000)
         ebox = last.locator(".ebox")
-        assert "판: 과제는 g3-0.6, 이번 조회는 g3-0.5" in ebox.inner_text(), ebox.inner_text()
+        assert "버전: 과제는 g3-0.6, 이번 조회는 g3-0.5" in ebox.inner_text(), ebox.inner_text()
         ebox.locator("[data-defre]").click()
         assert pg.input_value("#view textarea").startswith("과제 자료 정의(definitions.md)에 맞게 방금 답을 다시 확인해 주세요")
         last.scroll_into_view_if_needed()
         pg.screenshot(path="/tmp/ui_defs_check.png")
-        print("판이 다르면 근거 줄에 알림, 정의대로 다시 확인 요청을 입력 칸에 넣음")
+        print("버전이 다르면 근거 줄에 알림, 정의대로 다시 확인 요청을 입력 칸에 넣음")
 
-        # 4-1) 에이전트가 요청을 받아 정의를 고치면 그 차례에 바뀐 줄이 보이고, 열어 둔 자료 판도 새로 읽는다. 다음 글에는 정의를 다시 보내지 않는다
+        # 4-1) 에이전트가 요청을 받아 정의를 고치면 그 차례에 바뀐 줄이 보이고, 열어 둔 자료 창도 새로 읽는다. 다음 글에는 정의를 다시 보내지 않는다
         pg.fill("#view textarea", "")
         ask("정의 고쳐", 5)
         pg.wait_for_selector("#col .dchg", timeout=8000)
@@ -135,8 +135,8 @@ try:
         ask("정의 받았나", 6)
         pg.wait_for_function("()=>[...document.querySelectorAll('#col .a.md')].pop().innerText.includes('정의 받음')", timeout=8000)
         assert "정의 받음: 아니오" in pg.locator("#col .a.md").last.inner_text()
-        assert pg.locator("[data-rulesart]").count() == 0   # 지침은 오른쪽 판에 열지 않는다
-        print("에이전트가 고친 정의: 바뀐 줄 표시, 자료 판 새로 읽음, 다음 글에 다시 보내지 않음, 코드 칸 복사")
+        assert pg.locator("[data-rulesart]").count() == 0   # 지침은 오른쪽 창에 열지 않는다
+        print("에이전트가 고친 정의: 바뀐 줄 표시, 자료 창 새로 읽음, 다음 글에 다시 보내지 않음, 코드 칸 복사")
 
         # 5) 영어 화면
         pg.fill("#view textarea", "")
@@ -147,19 +147,19 @@ try:
         assert pg.inner_text(".tab[data-dataart]") == "Data", pg.inner_text(".tab[data-dataart]")
         pg.wait_for_selector("#art .an", timeout=5000)
         assert pg.inner_text("#art .an") == "Data definitions"
-        ev4 = pg.locator("#col .evid", has_text="Differs from project data").first   # 판이 달랐던 차례
+        ev4 = pg.locator("#col .evid", has_text="Differs from project data").first   # 버전이 달랐던 차례
         line = ev4.locator(".evl").inner_text()
         assert "Differs from project data: 1" in line, line
         if not ev4.locator(".ebox").count():
             ev4.locator(".evl").click()
         ev4.locator(".ebox").wait_for(timeout=5000)
         eb = ev4.locator(".ebox").inner_text()
-        assert "Release: the project uses g3-0.6, this lookup used g3-0.5" in eb and "Check against project data" in eb, eb
+        assert "Version: the project uses g3-0.6, this lookup used g3-0.5" in eb and "Check against project data" in eb, eb
         assert "Sent the project's data definitions" in pg.inner_text("#col .dnote >> nth=0")
         assert "The data definitions (definitions.md) changed in this turn · 1 line(s) added · 1 removed" in pg.inner_text("#col .dchg")
         assert pg.locator("#col .a.md pre .cpy").last.get_attribute("title") == "Copy"
         assert not errors, errors
-        print("영어 화면: 자료 단추와 판, 대조 줄, 알림")
+        print("영어 화면: 자료 단추와 버전, 대조 줄, 알림")
         print("모든 시험 통과")
 finally:
     srv.terminate()

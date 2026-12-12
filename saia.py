@@ -111,7 +111,7 @@ DEFAULT_CONFIG = {
     "gate_url": "",
     "gates": [],
     "app_window": "auto",   # 앱 창: auto(WebView2가 있으면 SAIA 자체 창, 없으면 브라우저 앱 창), webview, browser
-    "update_check": True,   # 켤 때와 12시간마다 새 판이 나왔는지 본다(GitHub 릴리스)
+    "update_check": True,   # 켤 때와 12시간마다 새 버전이 나왔는지 본다(GitHub 릴리스)
     "update_url": "https://api.github.com/repos/cgsong82/saia/releases/latest",
     "relay_limit": 3,   # 사람 질문 하나에 에이전트가 다른 대화에 일을 맡길 수 있는 횟수
     "roles": {"main": "claude", "worker": "local", "review": "codex"},   # 과제의 기본 역할(과제마다 바꿀 수 있다)
@@ -944,7 +944,7 @@ def parse_mcp(name, text, extra=""):
             cand = [x for x in parts[1:] if not x.startswith("-") and "=" not in x]
             runner = Path(parts[0]).stem.lower() in ("npx", "uvx", "uv", "pipx", "python", "python3", "py", "node", "bunx", "docker", "cmd")
             pkg = next((x for x in cand if "mcp" in x.lower()), cand[0] if (cand and runner) else parts[0])
-            pkg = re.sub(r"(?<=.)@[^/@]*$", "", pkg)   # 판 번호(@1.2.3, @latest)는 뺀다
+            pkg = re.sub(r"(?<=.)@[^/@]*$", "", pkg)   # 버전 번호(@1.2.3, @latest)는 뺀다
             name = Path(re.split(r"[\\/@]", pkg.rstrip("/\\"))[-1]).stem or Path(parts[0]).stem
             name = re.sub(r"^(mcp-server-|server-)", "", name)
         items = [_mcp_entry(name, {"command": parts[0], "args": parts[1:]})]
@@ -1676,8 +1676,8 @@ def chat_home(lang="ko"):
     return p
 
 
-TRASH_DIR = "지운 채팅"   # 지운 대화를 두는 폴더(과제 폴더의 내부 기록 폴더 안 chats 아래). 이전 판과 같은 이름을 쓴다
-CHATS_TPL = "chats-1"   # 일반 대화 폴더 규칙의 판. 바꾸면 이미 있는 대화 폴더의 규칙 파일도 새로 깐다
+TRASH_DIR = "지운 채팅"   # 지운 대화를 두는 폴더(과제 폴더의 내부 기록 폴더 안 chats 아래). 이전 버전과 같은 이름을 쓴다
+CHATS_TPL = "chats-1"   # 일반 대화 폴더 규칙의 버전. 바꾸면 이미 있는 대화 폴더의 규칙 파일도 새로 깐다
 
 
 def refresh_chat_home(p):
@@ -1988,7 +1988,7 @@ TEMPLATE_NAMES = ({f.name for t in (TEMPLATE, TEMPLATE_EN, TEMPLATE_CHATS, TEMPL
 
 
 def project_artifacts(p, limit=150):
-    """오른쪽 판에서 고를 수 있는 파일: 결과, 첨부, 그 밖에 만든 파일, 과제 기록."""
+    """오른쪽 창에서 고를 수 있는 파일: 결과, 첨부, 그 밖에 만든 파일, 과제 기록."""
     root = Path(p["path"])
     groups = {"results": [], "attachments": [], "others": [], "records": []}
     rule = {n.lower() for n in RULE_FILES}
@@ -3526,7 +3526,7 @@ def save_upload(project_id, name, data):
 
 # ------------------------------------------------------------------------------------------ 근거 한 줄
 # 한 차례(사람의 글 하나와 그 답)가 끝나면, 그 사이에 부른 자료 도구(게이트와 내 도구의 MCP 서버)의 결과를 모아
-# 출처·조회 시각·판·조건·유의사항을 정리하고, 답에 쓴 숫자가 조회 결과에 있는지 대조한다. 결과는 "evidence" 사건으로 남긴다.
+# 출처·조회 시각·버전·조건·유의사항을 정리하고, 답에 쓴 숫자가 조회 결과에 있는지 대조한다. 결과는 "evidence" 사건으로 남긴다.
 NUM_UNITS = {"조": 1e12, "억": 1e8, "천만": 1e7, "백만": 1e6, "만": 1e4, "천": 1e3}
 # 숫자. 바로 앞의 「-」「−」「+」는 그 앞이 글자·숫자가 아닐 때만 부호로 본다(「-14.7%」는 음수, 「15-64」「g3-0.5」「DT-1」의 뒤 숫자는 숫자로 보지 않는다)
 NUM_RX = re.compile(r"(?<![A-Za-z0-9_.,/:=?&#])(?<![A-Za-z0-9_.,)\]%][-−–+])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9])(?![-:/]\d)"
@@ -3888,7 +3888,7 @@ def _call_server(call, known):
 
 
 def _gate_call(data, per0=""):
-    """게이트 공통 형식(답에 쓸 것·기록)의 결과에서 출처·조회 시각·판·조건·유의사항·대조할 칸을 꺼낸다."""
+    """게이트 공통 형식(답에 쓸 것·기록)의 결과에서 출처·조회 시각·버전·조건·유의사항·대조할 칸을 꺼낸다."""
     ans, rec = data.get("답에 쓸 것") or {}, (data.get("기록") or {}).get("입력과 계산") or {}
     raw = rec.get("원_응답") if isinstance(rec.get("원_응답"), dict) else {}
     src = str(ans.get("출처") or "")
@@ -3915,7 +3915,7 @@ def _gate_call(data, per0=""):
 
 
 def _collect_calls(events, known):
-    """사건에서 자료 도구 호출을 모아 정리한다(출처·조회 시각·판·조건·유의사항·대조할 칸). 글 조각도 함께 낸다."""
+    """사건에서 자료 도구 호출을 모아 정리한다(출처·조회 시각·버전·조건·유의사항·대조할 칸). 글 조각도 함께 낸다."""
     calls, order, text = {}, [], []
     for e in events:
         if e.get("kind") != "update":
@@ -4184,22 +4184,21 @@ def _sources(calls):
 
 
 # ------------------------------------------------------------------------------------------ 자료 정의(과제마다 하나)
-# 과제 폴더의 definitions.md에 그 과제가 쓰기로 한 자료와 판, 용어, 단위와 표기를 적는다. 연구자가 정하고, 과제의 모든 대화에 함께 보낸다.
+# 과제 폴더의 definitions.md에 그 과제가 쓰기로 한 자료와 버전, 용어, 단위와 표기를 적는다. 연구자가 정하고, 과제의 모든 대화에 함께 보낸다.
 DEFS_NAME = "definitions.md"
 DEFS_MAX = 8000   # 대화에 함께 보내는 글자 수의 상한(넘으면 앞부분만 보내고 나머지는 파일을 읽게 한다)
-DEFS_TEMPLATE = {"ko": "# 자료 정의\n\n## 쓰는 자료와 판\n\n| 자료 | 판 | 표 |\n|---|---|---|\n\n## 용어\n\n## 단위와 표기\n",
-                 "en": "# Data definitions\n\n## Data and releases\n\n| Data | Release | Tables |\n|---|---|---|\n\n## Terms\n\n## Units and notation\n"}
-DEFS_COLS = {"ko": ("자료", "판", "표"), "en": ("Data", "Release", "Tables")}
-DEFS_KEYS = {"ko": ("판", "표"), "en": ("release", "tables")}   # 0.6.5에 적던 자료 줄(「- 이름 | 판: … | 표: …」)의 열쇠
+DEFS_TEMPLATE = {"ko": "# 자료 정의\n\n## 쓰는 자료와 버전\n\n| 자료 | 버전 | 표 |\n|---|---|---|\n\n## 용어\n\n## 단위와 표기\n",
+                 "en": "# Data definitions\n\n## Data and versions\n\n| Data | Version | Tables |\n|---|---|---|\n\n## Terms\n\n## Units and notation\n"}
+DEFS_COLS = {"ko": ("자료", "버전", "표"), "en": ("Data", "Version", "Tables")}
 _COL_NAME = ("자료", "이름", "자료원", "출처", "data", "source", "name")
-_COL_REL = ("판", "release", "version")
+_COL_REL = ("버전", "version")
 _COL_TAB = ("표", "통계표", "tables", "table")
 _BULLET_RX = re.compile(r"^[-*+]\s+")
 
 
 def _defs_sec(head):
     h = head.lower()
-    if "쓰는 자료" in h or "자료와 판" in h or h in ("자료", "data") or h.startswith("data and"):
+    if "쓰는 자료" in h or h in ("자료", "data") or h.startswith("data and"):
         return "data"
     if "용어" in h or h.startswith("term"):
         return "terms"
@@ -4237,7 +4236,7 @@ def _defs_cols(cells):
 
 
 def _defs_scan(lines):
-    """definitions.md를 줄 단위로 읽는다. 「쓰는 자료와 판」의 표 줄(과 0.6.5 꼴의 자료 줄)은 자료로, 그 밖의 줄은 설명으로 둔다.
+    """definitions.md를 줄 단위로 읽는다. 「쓰는 자료와 버전」의 표 줄은 자료로, 그 밖의 줄은 설명으로 둔다.
     pos에는 자료 칸 머리말, 첫 표의 머리 줄과 열, 마지막 줄, 자료 줄마다의 위치를 담는다(add_defs가 쓴다)."""
     out = {"data": [], "terms": [], "notation": [], "notes": [], "count": 0}
     pos = {"head": None, "thead": None, "tcols": None, "tlast": None, "rows": []}
@@ -4265,7 +4264,7 @@ def _defs_scan(lines):
                     d = {"name": get("name"), "release": "" if _blank(get("release")) else get("release"), "tables": _table_ids(get("tables"))}
                     out["data"].append(d)
                     out["count"] += 1
-                    pos["rows"].append({"i": i, "kind": "row", "cols": cols, "d": d})
+                    pos["rows"].append({"i": i, "cols": cols, "d": d})
             if first:
                 pos["tlast"] = i
             continue
@@ -4273,27 +4272,12 @@ def _defs_scan(lines):
         if not sec:
             continue
         item = _BULLET_RX.sub("", t)
-        if sec != "data":
-            out[sec].append(item)
-            continue
-        parts = [x.strip() for x in item.split("|")]
-        keyed = {}
-        for x in parts[1:]:
-            k, sep, v = x.partition(":")
-            if sep:
-                keyed[k.strip().lower()] = v.strip()
-        if _BULLET_RX.match(t) and len(parts) > 1 and any(k in _COL_REL + _COL_TAB for k in keyed):
-            d = {"name": parts[0], "release": next((keyed[k] for k in _COL_REL if k in keyed), ""),
-                 "tables": _table_ids(next((keyed[k] for k in _COL_TAB if k in keyed), ""))}
-            out["data"].append(d)
-            pos["rows"].append({"i": i, "kind": "bullet", "d": d})
-        else:
-            out["notes"].append(item)
+        out["notes" if sec == "data" else sec].append(item)
     return out, pos
 
 
 def parse_defs(text):
-    """definitions.md를 읽는다. 「쓰는 자료와 판」의 자료는 그 아래 표(머리 줄 「| 자료 | 판 | 표 |」, 영어 과제는 「| Data | Release | Tables |」)에 한 줄씩 적는다.
+    """definitions.md를 읽는다. 「쓰는 자료와 버전」의 자료는 그 아래 표(머리 줄 「| 자료 | 버전 | 표 |」, 영어 과제는 「| Data | Version | Tables |」)에 한 줄씩 적는다.
     앱은 이 표만 근거와 대조하고, 표 밖에 적은 설명과 용어, 단위와 표기는 에이전트에게 그대로 보낸다."""
     return _defs_scan(str(text or "").splitlines())[0]
 
@@ -4339,11 +4323,11 @@ def _norm_name(s):
 
 
 def _defs_with_table(lines, lang):
-    """「쓰는 자료와 판」 머리말과 그 아래 자료 표가 없으면 만든다(0.6.5에 만든 파일도 표 꼴로 적게 한다)."""
+    """「쓰는 자료와 버전」 머리말과 그 아래 자료 표가 없으면 만든다."""
     lines = list(lines)
     _, pos = _defs_scan(lines)
     if pos["head"] is None:
-        lines += ["", "## 쓰는 자료와 판" if lang == "ko" else "## Data and releases"]
+        lines += ["", "## 쓰는 자료와 버전" if lang == "ko" else "## Data and versions"]
         pos["head"] = len(lines) - 1
     if pos["thead"] is None:   # 표가 없으면 머리말 바로 아래에 만든다
         at = pos["head"] + 1
@@ -4354,12 +4338,11 @@ def _defs_with_table(lines, lang):
 
 
 def add_defs(pid, items):
-    """근거에서 고른 자료를 「쓰는 자료와 판」의 표에 더한다. 이름이 같은 줄이 있으면 표 번호를 보태고, 판이 비어 있으면 채운다."""
+    """근거에서 고른 자료를 「쓰는 자료와 버전」의 표에 더한다. 이름이 같은 줄이 있으면 표 번호를 보태고, 버전이 비어 있으면 채운다."""
     p = _defs_project(pid)
     f = defs_file(p)
     text = _read(f) if f.exists() else DEFS_TEMPLATE[_defs_lang(p)]
     lang = _defs_lang(p, text)
-    kr, kt = DEFS_KEYS[lang]
     lines = _defs_with_table(text.splitlines(), lang)
     cell = lambda v: str(v or "").replace("|", "/").strip()
 
@@ -4369,9 +4352,6 @@ def add_defs(pid, items):
             if cols.get(k) is not None and cols[k] < len(cs):
                 cs[cols[k]] = cell(v)
         return "| " + " | ".join(cs) + " |"
-
-    def bullet(d):
-        return "- " + d["name"] + (f" | {kr}: {d['release']}" if d["release"] else "") + (f" | {kt}: " + ", ".join(d["tables"]) if d["tables"] else "")
 
     added = 0
     for it in items or []:
@@ -4386,7 +4366,7 @@ def add_defs(pid, items):
             new = {"name": d["name"], "release": d["release"] or rel, "tables": d["tables"] + [x for x in tabs if x not in d["tables"]]}
             if new == d:
                 continue
-            lines[hit["i"]] = row(hit["cols"], new) if hit["kind"] == "row" else bullet(new)
+            lines[hit["i"]] = row(hit["cols"], new)
         else:
             lines.insert(pos["tlast"] + 1, row(pos["tcols"], {"name": name, "release": rel, "tables": tabs}))
         added += 1
@@ -4411,8 +4391,8 @@ def _defs_hash(text):
 
 
 def defs_note(chat):
-    """자료 정의가 있고 이 대화가 아직 받지 못한 판이면, 보낼 글 앞에 붙일 안내를 낸다(바뀌면 다시 보낸다).
-    이 대화의 차례 안에서 바뀐 판(defs_change)은 에이전트가 이미 아는 것으로 본다."""
+    """자료 정의가 있고 이 대화가 아직 받지 못한 내용이면, 보낼 글 앞에 붙일 안내를 낸다(바뀌면 다시 보낸다).
+    이 대화의 차례 안에서 바뀐 내용(defs_change)은 에이전트가 이미 아는 것으로 본다."""
     d = defs_for_chat(chat)
     if not d or not d["exists"] or not d["text"].strip():
         return ""
@@ -4423,9 +4403,9 @@ def defs_note(chat):
     chat.emit("defs_note", hash=h)
     body = d["text"].strip()
     more = len(body) > DEFS_MAX
-    return ("[과제 자료 정의: definitions.md]\n이 과제의 자료 정의다. 자료를 조회하거나 계산할 때 여기 적힌 자료와 판, 용어, 단위와 표기를 따른다. "
+    return ("[과제 자료 정의: definitions.md]\n이 과제의 자료 정의다. 자료를 조회하거나 계산할 때 여기 적힌 자료와 버전, 용어, 단위와 표기를 따른다. "
             "정의와 다르게 조회하거나 계산해야 하면 답에서 그렇게 밝힌다. 이 파일은 사람이 정한다. 사람이 고쳐 달라고 할 때만 고치고, "
-            "그때 「쓰는 자료와 판」의 자료는 그 아래 표(머리 줄 「| 자료 | 판 | 표 |」, 영어 과제는 「| Data | Release | Tables |」)에 한 줄씩 적는다(앱이 이 표를 근거와 대조한다).\n\n" + body[:DEFS_MAX]
+            "그때 「쓰는 자료와 버전」의 자료는 그 아래 표(머리 줄 「| 자료 | 버전 | 표 |」, 영어 과제는 「| Data | Version | Tables |」)에 한 줄씩 적는다(앱이 이 표를 근거와 대조한다).\n\n" + body[:DEFS_MAX]
             + ("\n\n(나머지는 definitions.md 파일에 있다)" if more else "") + "\n[자료 정의 끝]")
 
 
@@ -4467,8 +4447,8 @@ def _defs_entry(c, data):
 
 
 def defs_checks(calls, defs):
-    """이번 조회를 과제의 자료 정의와 맞춰 본다: 목록에 없는 자료, 고정한 판과 다른 판, 목록에 없는 표. 더할 수 있는 자료도 모은다.
-    줄마다 ok는 True(맞음), False(다름), None(조회 결과에 판 정보가 없어 확인하지 못함)이다."""
+    """이번 조회를 과제의 자료 정의와 맞춰 본다: 목록에 없는 자료, 고정한 버전과 다른 버전, 목록에 없는 표. 더할 수 있는 자료도 모은다.
+    줄마다 ok는 True(맞음), False(다름), None(조회 결과에 버전 정보가 없어 확인하지 못함)이다."""
     data = (defs.get("parsed") or {}).get("data") or []
     checks, add = [], {}
 
@@ -4498,11 +4478,11 @@ def defs_checks(calls, defs):
             note(True, f"{d['name']}: 과제 자료 목록에 있습니다")
         if d["release"]:
             if not c.get("version"):
-                note(None, f"판 {d['release']}: 조회 결과에 판 정보가 없어 확인하지 못했습니다")
+                note(None, f"버전 {d['release']}: 조회 결과에 버전 정보가 없어 확인하지 못했습니다")
             elif d["release"] in c["version"]:
-                note(True, f"판 {d['release']}: 과제에 고정한 판과 같습니다")
+                note(True, f"버전 {d['release']}: 과제에 고정한 버전과 같습니다")
             else:
-                note(False, f"판: 과제는 {d['release']}, 이번 조회는 {rel or c['version']}")
+                note(False, f"버전: 과제는 {d['release']}, 이번 조회는 {rel or c['version']}")
         if c.get("table") and d["tables"]:
             if c["table"] in d["tables"]:
                 note(True, f"표 {c['table']}: 과제 자료 목록에 있습니다")
@@ -4524,7 +4504,7 @@ def view_guide():
 
 
 def view_guide_version():
-    """화면 문법 안내의 판. 안내 내용이 바뀌면(업데이트) 달라진다."""
+    """화면 문법 안내의 버전. 안내 내용이 바뀌면(업데이트) 달라진다."""
     try:
         return hashlib.sha256((WEB / "view-guide.md").read_bytes()).hexdigest()[:12]
     except OSError:
@@ -4533,7 +4513,7 @@ def view_guide_version():
 
 def stale_view_guide(events, current):
     """이 대화의 에이전트가 마지막으로 받은 화면 안내가 지금 안내와 다르면 True. 받은 적이 없으면 False.
-    차례마다 본다. 앱이 적어 둔 판(view_guide, view_guide_note)이 있으면 그 판을, 없이 도구만 부른 차례(0.4.0 전)는 옛 판으로 본다."""
+    차례마다 본다. 앱이 적어 둔 버전(view_guide, view_guide_note)이 있으면 그 버전을, 없이 도구만 부른 차례(0.4.0 전)는 옛 버전으로 본다."""
     seen, turn_v, turn_old = None, None, False
     def close():
         nonlocal seen
@@ -4578,7 +4558,7 @@ VIEW_PAGE = """<!doctype html>
   let theme="light",width=0;
   const draw=()=>{{width=el.clientWidth;SaiaView.render(el,res,{{lang,theme,width}})}};
   draw();new ResizeObserver(()=>{{if(Math.abs(el.clientWidth-width)>3)draw()}}).observe(el);
-  // {app} 오른쪽 판에서 열었을 때: 앱이 부탁하면 그림(PNG), 붙여 넣기용 표, 코드를 내주고, 앱의 밝기 설정을 따른다
+  // {app} 오른쪽 창에서 열었을 때: 앱이 부탁하면 그림(PNG), 붙여 넣기용 표, 코드를 내주고, 앱의 밝기 설정을 따른다
   const post=m=>{{if(parent!==window)parent.postMessage(Object.assign({{oui:1}},m),"*")}};
   addEventListener("message",async e=>{{
     if(e.source!==parent||parent===window)return;const d=e.data||{{}};if(!d.oui)return;
@@ -4801,6 +4781,18 @@ def purge_chat(project_id, name):
     for f in [src] + kids:
         f.unlink()
     return {"ok": True, "removed": 1 + len(kids)}
+
+
+def trash_many(fn, project_id, names):
+    """지운 대화 여러 개를 한꺼번에 되살리거나(restore_chat) 완전히 지운다(purge_chat). 하나가 안 되어도 나머지는 하고, 안 된 것은 이유와 함께 알린다."""
+    done, failed = [], []
+    for n in names if isinstance(names, list) else []:
+        try:
+            fn(project_id, n)
+            done.append(n)
+        except (ValueError, OSError) as e:
+            failed.append({"file": str(n), "error": str(e)})
+    return {"ok": not failed, "done": done, "failed": failed}
 
 
 def reopen_chat(project_id, name):
@@ -5142,9 +5134,9 @@ def chat_instructions(chat):
     if chat.project.get("kind") != "chats":
         text += (" 자료를 조회해 결과 파일(보고서, HTML 등)을 만들면 표와 그림마다 보고서처럼 아래에 출처 줄(자료 이름, 통계표 번호, 조회 날짜)을 적고, "
                  "직접 계산한 값은 무엇을 어떻게 계산했는지 주에 밝힌다.")
-        text += (f" 과제 폴더에 {DEFS_NAME}(자료 정의)가 있으면 쓰는 자료와 판, 용어, 단위와 표기는 그 파일을 따르고, "
+        text += (f" 과제 폴더에 {DEFS_NAME}(자료 정의)가 있으면 쓰는 자료와 버전, 용어, 단위와 표기는 그 파일을 따르고, "
                  "정의와 다르게 조회하거나 계산해야 하면 답에서 밝힌다. 자료 정의는 사람이 정한다. 사람이 고쳐 달라고 할 때만 고치고, "
-                 "그때 「쓰는 자료와 판」의 자료는 그 아래 표(머리 줄 「| 자료 | 판 | 표 |」, 영어 과제는 「| Data | Release | Tables |」)에 한 줄씩 적는다. 답에 맞추려고 스스로 고치지 않는다.")
+                 "그때 「쓰는 자료와 버전」의 자료는 그 아래 표(머리 줄 「| 자료 | 버전 | 표 |」, 영어 과제는 「| Data | Version | Tables |」)에 한 줄씩 적는다. 답에 맞추려고 스스로 고치지 않는다.")
     if chat.refs:
         text += (" 참고 폴더: " + ", ".join(chat.refs) + ". 참고 폴더의 파일은 읽기만 하고 고치거나 지우지 않는다. "
                  "만든 결과는 과제 폴더에 저장한다.")
@@ -5418,7 +5410,7 @@ def mcp_handle(chat, m):
             elif name == "chat_view_guide":
                 text = view_guide()
                 if chat is not None:
-                    chat.emit("view_guide", version=view_guide_version())   # 이 대화의 에이전트가 받은 안내의 판
+                    chat.emit("view_guide", version=view_guide_version())   # 이 대화의 에이전트가 받은 안내의 버전
             else:
                 return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"없는 도구: {name}"}}
             return ok({"content": [{"type": "text", "text": text}], "isError": False})
@@ -5471,7 +5463,7 @@ class Handler(BaseHTTPRequestHandler):
             elif re.fullmatch(r"/[\w.-]+\.(svg|png|ico|css|js|html)", u.path) and (WEB / u.path[1:]).is_file():
                 data = (WEB / u.path[1:]).read_bytes()
                 if u.path.endswith(".html"):
-                    data = data.replace(b"__V__", APP_VERSION.encode())   # 화면 창이 부르는 스크립트에 판 번호를 붙여, 새 판에서 옛 사본을 쓰지 않게 한다
+                    data = data.replace(b"__V__", APP_VERSION.encode())   # 화면 창이 부르는 스크립트에 버전 번호를 붙여, 새 버전에서 옛 사본을 쓰지 않게 한다
                 ctype = {"svg": "image/svg+xml", "png": "image/png", "ico": "image/x-icon", "css": "text/css; charset=utf-8",
                          "js": "text/javascript; charset=utf-8", "html": "text/html; charset=utf-8"}[u.path.rsplit(".", 1)[1]]
                 self.send_response(200)
@@ -5717,9 +5709,11 @@ class Handler(BaseHTTPRequestHandler):
                 CHATS[b["id"]].retry(b.get("at"), b.get("text"), b.get("files"))
                 self._json({"ok": True})
             elif u.path == "/api/chat/restore":
-                self._json(restore_chat(b.get("project"), b.get("file")))
+                fs = b.get("files")
+                self._json(trash_many(restore_chat, b.get("project"), fs) if fs is not None else restore_chat(b.get("project"), b.get("file")))
             elif u.path == "/api/chat/purge":
-                self._json(purge_chat(b.get("project"), b.get("file")))
+                fs = b.get("files")
+                self._json(trash_many(purge_chat, b.get("project"), fs) if fs is not None else purge_chat(b.get("project"), b.get("file")))
             elif u.path == "/api/install":
                 open_install_window()
                 self._json({"ok": True})
@@ -6170,7 +6164,7 @@ UPDATE_EXIT = threading.Event()   # 업데이트 설치를 위해 앱을 닫는�
 APP_LOOP = threading.Event()      # 앱 창 모드로 도는 중
 
 
-# ------------------------------------------------------------------------------------------ 새 판 확인과 업데이트
+# ------------------------------------------------------------------------------------------ 새 버전 확인과 업데이트
 UPDATE_FILE = ROOT / "runtime" / "update.json"
 UPDATE_LOCK = threading.Lock()
 
@@ -6188,7 +6182,7 @@ def install_mode():
 
 
 def check_update(force=False):
-    """GitHub 릴리스에서 새 판이 있는지 본다. 결과는 6시간 동안 다시 쓰고, force면 바로 다시 묻는다."""
+    """GitHub 릴리스에서 새 버전이 있는지 본다. 결과는 6시간 동안 다시 쓰고, force면 바로 다시 묻는다."""
     with UPDATE_LOCK:
         try:
             old = json.loads(UPDATE_FILE.read_text(encoding="utf-8"))
@@ -6198,7 +6192,7 @@ def check_update(force=False):
         if old and fresh and not force:
             res = old
         elif not CFG.get("update_url"):
-            res = {"error": "새 판을 확인할 주소가 없습니다. 새 판은 배포하는 곳에서 내려받아 설치해 주세요"}
+            res = {"error": "새 버전을 확인할 주소가 없습니다. 새 버전은 배포하는 곳에서 내려받아 설치해 주세요"}
         else:
             try:
                 req = urllib.request.Request(CFG["update_url"], headers={"Accept": "application/vnd.github+json", "User-Agent": f"{APP}/{APP_VERSION}"})
@@ -6211,9 +6205,9 @@ def check_update(force=False):
                        "published": rel.get("published_at") or "", "setup": assets.get(f"{APP}-Setup-{latest}.exe"),
                        "exe": assets.get(f"{APP}.exe")}
             except urllib.error.HTTPError as e:
-                res = dict(old, error=f"새 판을 확인하지 못했습니다(응답 {e.code})")
+                res = dict(old, error=f"새 버전을 확인하지 못했습니다(응답 {e.code})")
             except Exception as e:  # noqa: BLE001
-                res = dict(old, error=f"새 판을 확인하지 못했습니다({type(e).__name__})")
+                res = dict(old, error=f"새 버전을 확인하지 못했습니다({type(e).__name__})")
             res.update(checked_at=time.time() if "error" not in res else old.get("checked_at", 0), current=APP_VERSION)
             UPDATE_FILE.parent.mkdir(parents=True, exist_ok=True)
             UPDATE_FILE.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
@@ -6223,7 +6217,7 @@ def check_update(force=False):
 
 
 def update_loop():
-    """켤 때 한 번, 그 뒤 12시간마다 새 판을 본다. 새 판이 있으면 화면에 알린다."""
+    """켤 때 한 번, 그 뒤 12시간마다 새 버전을 본다. 새 버전이 있으면 화면에 알린다."""
     time.sleep(5)
     while CFG.get("update_check", True):
         info = check_update(force=True)
@@ -6233,7 +6227,7 @@ def update_loop():
 
 
 def download_update(asset):
-    """새 판 파일을 runtime\\updates에 내려받고, GitHub가 알려 준 SHA-256과 맞는지 확인한다."""
+    """새 버전 파일을 runtime\\updates에 내려받고, GitHub가 알려 준 SHA-256과 맞는지 확인한다."""
     import hashlib
     if not asset or not asset.get("url"):
         raise ValueError("내려받을 파일이 릴리스에 없습니다")
@@ -6259,10 +6253,10 @@ def download_update(asset):
 
 
 def apply_update():
-    """설치판이면 새 설치 프로그램을 내려받아, SAIA가 꺼진 뒤 조용히 설치하고 다시 켜게 한다. 아니면 내려받는 곳을 알려 준다."""
+    """설치한 앱이면 새 설치 프로그램을 내려받아, SAIA가 꺼진 뒤 조용히 설치하고 다시 켜게 한다. 아니면 내려받는 곳을 알려 준다."""
     info = check_update(force=True)
     if not info.get("newer"):
-        return {"ok": False, "detail": "이미 최신 판입니다"}
+        return {"ok": False, "detail": "이미 최신 버전입니다"}
     if info["mode"] != "installer":
         return {"ok": True, "open": info.get("page") or "", "detail": "내려받는 곳을 엽니다"}
     setup = download_update(info.get("setup"))
@@ -6277,9 +6271,9 @@ def apply_update():
         subprocess.Popen(cmd, creationflags=flags | 0x01000000, env=env)   # CREATE_BREAKAWAY_FROM_JOB
     except OSError:
         subprocess.Popen(cmd, creationflags=flags, env=env)
-    log(f"새 판 {info['latest']}을 설치하려고 {APP}를 닫습니다")
+    log(f"새 버전 {info['latest']}을 설치하려고 {APP}를 닫습니다")
     threading.Timer(1.5, quit_for_update).start()
-    return {"ok": True, "detail": f"{info['latest']} 판을 설치합니다. 잠시 뒤 {APP}가 다시 열립니다"}
+    return {"ok": True, "detail": f"{info['latest']} 버전을 설치합니다. 잠시 뒤 {APP}가 다시 열립니다"}
 
 
 UPDATE_THREAD = []
@@ -6293,7 +6287,7 @@ def start_update_loop():
 
 
 def save_update_setting(on):
-    """새 판 확인을 켜고 끈다(개인 설정 파일에 쓴다)."""
+    """새 버전 확인을 켜고 끈다(개인 설정 파일에 쓴다)."""
     try:
         data = json.loads(USER_CONFIG.read_text(encoding="utf-8")) if USER_CONFIG.exists() else {}
     except (OSError, ValueError):

@@ -1,7 +1,7 @@
 """화면 문법 안내가 바뀐 뒤(업데이트)의 알림 시험. 시험용 에이전트에게는 허락을 묻지 않는 질문(파일 알려줘)만 보낸다.
 - 예전 안내를 받은 대화에는 다음 질문 앞에 한 번만 알림을 붙여, 새 안내를 받게 한다.
 - 지금 안내를 받은 대화와 안내를 받은 적이 없는 대화에는 붙이지 않는다.
-- 0.4.0 전의 기록(판을 적지 않고 도구만 부른 차례)은 예전 안내로 본다."""
+- 0.4.0 전의 기록(버전을 적지 않고 도구만 부른 차례)은 예전 안내로 본다."""
 import json
 import os
 import shutil
@@ -24,7 +24,7 @@ assert not saia.stale_view_guide([user, {"kind": "turn_end"}], "v2"), "안내를
 assert saia.stale_view_guide([user, call_old, user], "v2"), "0.4.0 전에 도구만 부른 대화는 예전 안내"
 assert not saia.stale_view_guide([user, call_old, {"kind": "view_guide", "version": "v2"}, user], "v2"), "지금 안내를 받은 대화"
 assert not saia.stale_view_guide([user, {"kind": "view_guide", "version": "v2"}, call_old, user], "v2"), "같은 차례에서 도구 알림이 늦게 와도 지금 안내"
-assert saia.stale_view_guide([user, {"kind": "view_guide", "version": "v1"}, user], "v2"), "판이 바뀐 안내"
+assert saia.stale_view_guide([user, {"kind": "view_guide", "version": "v1"}, user], "v2"), "버전이 바뀐 안내"
 assert not saia.stale_view_guide([user, call_old, user, {"kind": "view_guide_note", "version": "v2"}, user], "v2"), "알림은 한 번만"
 print("기록 규칙: 받은 적 없음, 예전 안내, 지금 안내, 알림 뒤를 가림")
 
@@ -98,7 +98,7 @@ try:
     assert got and got[-1]["version"] == saia.view_guide_version(), got
     ask(cid, "파일 알려줘")
     assert "[앱 알림]" not in last_prompt(cid), "지금 안내를 받았는데 알림을 붙임"
-    print("안내를 받으면 그 판을 기록하고, 같은 판이면 알리지 않음")
+    print("안내를 받으면 그 버전을 기록하고, 같은 버전이면 알리지 않음")
 
     guide = app / "web" / "view-guide.md"
     guide.write_text(guide.read_text(encoding="utf-8") + "\n- 새 규칙(시험)\n", encoding="utf-8")   # 업데이트로 안내가 바뀐 것처럼

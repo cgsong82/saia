@@ -2,7 +2,7 @@
 - 에이전트가 블록을 조금씩 흘려보내는 동안 대화가 같은 창(iframe) 하나로 이어 그린다(글이 들어올 때마다 창을 다시 만들지 않는다).
 - 다 받으면 보고서 모양(그림·표 번호, 단위, 주, 출처)으로 그래프와 표가 그려지고, 복사 단추와 아티팩트로 보내기 단추가 나온다.
 - 화면의 단추(이어 할 일)를 누르면 그 글이 대화의 다음 글로 간다.
-- 아티팩트로 보내면 결과 폴더에 인터넷 없이 열리는 HTML 파일이 생기고 오른쪽 판에 열리며, 그곳에서 그림으로 저장할 수 있다.
+- 아티팩트로 보내면 결과 폴더에 인터넷 없이 열리는 HTML 파일이 생기고 오른쪽 창에 열리며, 그곳에서 그림으로 저장할 수 있다.
 - 그리지 못한 블록은 까닭과 코드 보기, 고쳐 달라고 하기 단추를 보이고, 일부만 그린 블록은 그린 만큼 보인다.
 - 에이전트용 도구 chat_view_guide가 문법 안내를 돌려준다.
 화면 사진을 남긴다(인자로 폴더를 주면 그곳에)."""
@@ -139,7 +139,7 @@ try:
         assert pg.evaluate("navigator.clipboard.readText()").startswith("root = Card(")
         print("복사: 표(그래프 값과 표, 탭으로 나눈 글과 HTML), 그림(PNG), 코드")
 
-        # 5) 아티팩트로 보내기: 결과 폴더에 HTML로 저장하고 오른쪽 판에 연다. 같은 화면은 한 번만 저장한다
+        # 5) 아티팩트로 보내기: 결과 폴더에 HTML로 저장하고 오른쪽 창에 연다. 같은 화면은 한 번만 저장한다
         pg.locator(".oui .ouibar [data-k=art]").first.click()
         pg.frame_locator("#abody iframe").locator("table").wait_for(timeout=10000)
         saved = sorted((Path(p["path"]) / "results").glob("*.html"))
@@ -152,9 +152,9 @@ try:
         assert len(sorted((Path(p["path"]) / "results").glob("*.html"))) == 1, "같은 화면을 두 번 저장함"
         page = saved[0].read_text(encoding="utf-8")
         assert "https://cdn" not in page and "src=\"http" not in page, "저장한 파일이 인터넷에서 무엇을 받으려 함"
-        print("아티팩트로 보내기:", saved[0].name, f"({saved[0].stat().st_size // 1024} KB), 오른쪽 판에 열림, 다시 눌러도 한 번만 저장")
+        print("아티팩트로 보내기:", saved[0].name, f"({saved[0].stat().st_size // 1024} KB), 오른쪽 창에 열림, 다시 눌러도 한 번만 저장")
 
-        # 6) 오른쪽 판의 저장된 화면: 그림(PNG)으로 저장, 표 복사
+        # 6) 오른쪽 창의 저장된 화면: 그림(PNG)으로 저장, 표 복사
         pg.wait_for_selector("#aViewTools [data-k=png]", timeout=10000)
         pg.locator("#aViewTools [data-k=copy]").click()
         pg.locator("#optMenu [data-i='1']").click()
@@ -165,7 +165,7 @@ try:
         pngs = sorted((Path(p["path"]) / "results").glob("*.png"))
         assert len(pngs) == 1 and pngs[0].read_bytes()[:4] == b"\x89PNG" and pngs[0].stat().st_size > 20000, pngs
         shutil.copy(pngs[0], OUT / "view_saved.png")
-        print("오른쪽 판에서 표 복사, 그림으로 저장:", pngs[0].name, f"({pngs[0].stat().st_size // 1024} KB)")
+        print("오른쪽 창에서 표 복사, 그림으로 저장:", pngs[0].name, f"({pngs[0].stat().st_size // 1024} KB)")
         p2 = b.new_page()
         reqs = []
         p2.on("request", lambda r: reqs.append(r.url))

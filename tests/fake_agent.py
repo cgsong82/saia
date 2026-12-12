@@ -320,7 +320,7 @@ def run_prompt(rid, params):
         old_t = open(f, encoding="utf-8").read()
         open(f, "w", encoding="utf-8").write(old_t.replace("g3-0.6", "g3-0.7"))
         row = next((x for x in open(f, encoding="utf-8").read().splitlines() if "g3-0.7" in x), "")
-        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "자료 정의의 판을 고쳤습니다.\n\n```\n" + row + "\n```\n"}})
+        update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "자료 정의의 버전을 고쳤습니다.\n\n```\n" + row + "\n```\n"}})
         send({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
         return
     if text.split("\n")[-1].startswith("숫자만 써"):   # 자료 조회 없이 숫자를 쓴다
