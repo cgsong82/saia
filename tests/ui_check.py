@@ -116,6 +116,12 @@ try:
         pg.wait_for_selector(f".tab[data-tab='{chat_a}'] .dot.new", timeout=5000)   # 탭에도 새 결과 점
         assert pg.locator(f".tab[data-tab='{chat_b}'] .dot").count() == 0   # 보고 있는 대화(대기)는 점이 없다
         pg.screenshot(path="/tmp/ui_check_unread.png")
+        row = pg.locator(f".citem[data-chat='{chat_a}']")
+        x_dot = row.locator(".dot.new").bounding_box()["x"]
+        assert x_dot > row.bounding_box()["x"] + row.bounding_box()["width"] - 24, (x_dot, row.bounding_box())   # 점은 줄의 오른쪽 끝에 있다
+        row.hover()
+        assert not row.locator(".dot.new").is_visible() and row.locator(".del").is_visible()   # 마우스를 올리면 점 자리에 지우기(✕)
+        pg.mouse.move(700, 450)
         print("사이드바: 대기 점 없음, 일하는 중 점, 보지 않은 대화의 새 결과 점")
 
         # 5) 다른 대화의 조회: 새 대화(B)에서 A가 조회한 값을 쓴다

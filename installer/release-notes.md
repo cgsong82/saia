@@ -1,6 +1,6 @@
 ## What's new in {version}
 
-- The dot for a chat with a result you have not looked at yet is now green.
+- The dot for a chat with a result you have not looked at yet is now green, and it sits at the right end of the row in the sidebar. Hovering the row shows the delete button in its place.
 - The icon on the notice that the data definitions were sent (or changed) is drawn as an outline. It was shown as a black shape.
 - When the same number appears more than once in an answer, only the places that were checked are marked. Before, "100" in "per 100 people" was marked as not found whenever the same number was not found elsewhere in the answer.
 - Numbers in a calculation, such as "× 100", are not checked as data values.

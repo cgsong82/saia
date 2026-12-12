@@ -53,7 +53,9 @@ body.resizing{cursor:col-resize;user-select:none}
 .rci{display:flex;align-items:center;gap:8px;padding:5px 8px 5px 33px;border-radius:var(--r);cursor:pointer;font-size:12.5px;color:var(--text)}
 .rci:hover{background:var(--soft)}.rci.on{background:var(--accent-soft)}.rci.blocked{color:var(--muted)}
 .rci .ct{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rci .del{opacity:0;flex:none;font-size:11px;color:var(--muted);padding:0 3px;border-radius:3px}.rci:hover .del{opacity:.7}.rci .del:hover{opacity:1;background:var(--line);color:var(--text)}
+.rci .del{opacity:0;flex:none;font-size:11px;color:var(--muted);padding:0 3px;border-radius:3px}.rci:hover .del{opacity:.7}
+.cend{flex:none;width:16px;display:flex;justify-content:center;align-items:center}.cend .dot{margin:0}.cend .del{display:none}
+.citem:hover .cend .del,.rci:hover .cend .del{display:inline}.citem:hover .cend .dot,.rci:hover .cend .dot{display:none}.rci .del:hover{opacity:1;background:var(--line);color:var(--text)}
 .rcl .cmore{padding-left:33px}
 .sres{max-height:min(60vh,520px);overflow:auto;margin:8px -4px 0}
 .sres .r{padding:8px 10px;border-radius:var(--r);cursor:pointer;display:grid;grid-template-columns:18px 1fr auto;column-gap:8px;row-gap:2px;align-items:center}
@@ -1004,7 +1006,7 @@ function renderRecent(){
   const list=recentList(),n=S.recentAll?list.length:30,tab=S.cur?S.tab[S.cur]:null;
   el.innerHTML=list.length?list.slice(0,n).map(x=>{const busy=x.live&&["working","waiting","starting","auth"].includes(x.status),st=x.live?(STATUS[x.status]||["",""]):null;
     return `<div class="rci ${x.live&&x.id===tab?"on":""} ${x.blocked?"blocked":""}" data-rid="${esc(x.id)}" title="${esc(x.name)} · ${esc(x.project_name||"")}${x.last?" · "+esc(x.last):""}">
-      <span class="ct">${esc(x.name)}</span>${x.live?chatDot(x):""}<span class="del" data-rdel="${esc(x.id)}" title="대화 지우기(지운 대화에서 되살릴 수 있습니다)">✕</span></div>`}).join("")+(list.length>n?`<div class="cmore" data-rmore>${list.length-n}개 더 보기</div>`:"")
+      <span class="ct">${esc(x.name)}</span><span class="cend">${x.live?chatDot(x):""}<span class="del" data-rdel="${esc(x.id)}" title="대화 지우기(지운 대화에서 되살릴 수 있습니다)">✕</span></span></div>`}).join("")+(list.length>n?`<div class="cmore" data-rmore>${list.length-n}개 더 보기</div>`:"")
     :'<div class="muted" style="padding:4px 8px 4px 33px;font-size:12px">아직 대화가 없습니다</div>';
   const home=S.projects.find(p=>p.kind==="chats"),tr=home?(S.trash[home.id]||[]):[];
   if(tr.length)el.insertAdjacentHTML("beforeend",`<div class="cmore" data-rtrash>지운 대화 ${tr.length}개</div>`);
@@ -1071,7 +1073,7 @@ function renderSide(){
     if(ex){const list=sideChats(p),n=S.showAll[p.id]?list.length:12;
       h+=`<div class="clist" data-pid="${p.id}">${list.slice(0,n).map(x=>{const st=x.live?(STATUS[x.status]||["",""]):null;
         return `<div class="citem ${x.live?"live":""} ${x.kid?"kid":""} ${x.live&&x.id===tab?"on":""}" ${x.live?`data-chat="${x.id}"`:`data-file="${esc(x.file)}"`} title="${esc(x.name)}${x.blocked?` · '${esc(gradeName("비공개"))}' 과제에서는 열 수 없음`:""}" style="${x.blocked?"opacity:.45":""}">
-          ${markOf(x.agent)}${x.kid?`<span class="rl">${esc(S.roleNames[x.role]||"작업자")}</span>`:""}<span class="ct">${esc(x.name)}</span>${x.nk?`<span class="kc" data-kids="${x.id}" title="맡긴 대화 ${x.nk}개 ${S.kidsOpen[x.id]?"접기":"펴기"}">+${x.nk}</span>`:""}${x.live?chatDot(x):""}<span class="del" data-delc="${x.id}" data-pid="${p.id}" title="대화 지우기(지운 대화에서 되살릴 수 있습니다)">✕</span></div>`}).join("")||'<div class="cmore" style="cursor:default">아직 대화가 없습니다</div>'}
+          ${markOf(x.agent)}${x.kid?`<span class="rl">${esc(S.roleNames[x.role]||"작업자")}</span>`:""}<span class="ct">${esc(x.name)}</span>${x.nk?`<span class="kc" data-kids="${x.id}" title="맡긴 대화 ${x.nk}개 ${S.kidsOpen[x.id]?"접기":"펴기"}">+${x.nk}</span>`:""}<span class="cend">${x.live?chatDot(x):""}<span class="del" data-delc="${x.id}" data-pid="${p.id}" title="대화 지우기(지운 대화에서 되살릴 수 있습니다)">✕</span></span></div>`}).join("")||'<div class="cmore" style="cursor:default">아직 대화가 없습니다</div>'}
         ${list.length>n?`<div class="cmore" data-more="${p.id}">${list.length-n}개 더 보기</div>`:""}${(S.trash[p.id]||[]).length?`<div class="cmore" data-trash="${p.id}">지운 대화 ${S.trash[p.id].length}개</div>`:""}</div>`}
     return h}).join("")
     :'<div class="muted" style="padding:4px 8px 4px 33px;font-size:12px">아직 과제가 없습니다</div>';
