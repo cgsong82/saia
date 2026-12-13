@@ -111,14 +111,13 @@ body.resizing{cursor:col-resize;user-select:none}
 .chips2{display:flex;flex-wrap:wrap;gap:6px}.chips2 span{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:1px 9px;color:var(--muted)}
 .dlg.wide{width:560px}
 #rdlg .dlg{width:640px}
-.evon .enum.ok{border-bottom:2px solid var(--ok,#3b8a5a)}.etab{margin:-4px 0 8px;font-size:12px;color:var(--muted)}.etab.no{color:var(--wait)}.enum.no{background:color-mix(in srgb,var(--wait) 18%,transparent);border-radius:3px;padding:0 2px}
 .evid{margin:2px 0 6px;font-size:12px;color:var(--muted)}.evid .evl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:pointer;padding:4px 0;border-top:1px solid var(--line)}
-.evid.none .evl{opacity:.75}.evid .evi{display:inline-flex}.evid .evi svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8}.evid .evc{margin-left:2px}
+.evid .evi{display:inline-flex}.evid .evi svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8}.evid .evc{margin-left:2px}
 .epill{border-radius:4px;padding:0 5px;font-size:11.5px;white-space:nowrap}.epill.ok{background:color-mix(in srgb,var(--ok,#3b8a5a) 16%,transparent);color:var(--ok,#3b8a5a)}.epill.no{background:color-mix(in srgb,var(--wait) 18%,transparent);color:var(--wait)}
 .ebox{margin-top:4px;border:1px solid var(--line);border-radius:8px;overflow:hidden;color:var(--text)}
 .erow{display:grid;grid-template-columns:20px minmax(0,1.3fr) minmax(0,1fr) minmax(0,.9fr);gap:8px;padding:6px 10px;border-top:1px solid var(--line);align-items:start;overflow-wrap:anywhere}
-.eng{margin:3px 0;line-height:1.9}.edc{display:flex;gap:6px;align-items:baseline}.edc .eic{font-weight:600;width:12px;flex:none}.edc.ok .eic{color:var(--ok,#3b8a5a)}.edc.no .eic{color:var(--wait)}.edc.na{color:var(--muted)}.ddiff{font:12px/1.5 var(--mono);background:var(--soft);border-radius:6px;padding:6px 8px;margin:0 0 8px;white-space:pre-wrap;word-break:break-word}.ddiff .add{color:var(--ok,#3b8a5a)}.ddiff .del{color:var(--wait)}.ddiff button{font:12px var(--font)}.ddiff{position:relative}.ddiff .cpy{position:absolute;top:4px;right:4px}.ddiff .cpy:hover{background:var(--bg)}
-.dwarn{font-size:12px;color:var(--wait);margin:-4px 0 8px 2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dwarn button{font-size:12px}.dnote{font-size:11.5px;color:var(--muted);margin:2px 0 6px;cursor:pointer;display:flex;gap:5px;align-items:center}.dnote svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;flex:none}.dview .dfoot{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.dview>.hint{padding:12px 16px}.enc{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:12px;line-height:1.6;white-space:nowrap}.enc.no{border-color:color-mix(in srgb,var(--wait) 45%,transparent)}.enc.weak{border-style:dashed;border-color:var(--wait)}.enum.weak{border-bottom:1.5px dashed var(--wait)}.epill.weak{border:1px dashed var(--wait);color:var(--wait)}.efile{margin-top:4px}
+.edc{display:flex;gap:6px;align-items:baseline}.edc .eic{font-weight:600;width:12px;flex:none}.edc.ok .eic{color:var(--ok,#3b8a5a)}.edc.no .eic{color:var(--wait)}.edc.na{color:var(--muted)}.ddiff{font:12px/1.5 var(--mono);background:var(--soft);border-radius:6px;padding:6px 8px;margin:0 0 8px;white-space:pre-wrap;word-break:break-word}.ddiff .add{color:var(--ok,#3b8a5a)}.ddiff .del{color:var(--wait)}.ddiff button{font:12px var(--font)}.ddiff{position:relative}.ddiff .cpy{position:absolute;top:4px;right:4px}.ddiff .cpy:hover{background:var(--bg)}
+.dwarn{font-size:12px;color:var(--wait);margin:-4px 0 8px 2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dwarn button{font-size:12px}.dnote{font-size:11.5px;color:var(--muted);margin:2px 0 6px;cursor:pointer;display:flex;gap:5px;align-items:center}.dnote svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;flex:none}.dview .dfoot{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}.dview>.hint{padding:12px 16px}
 .erow.eh{border-top:none;color:var(--muted)}.ebox .esec{padding:6px 10px;border-top:1px solid var(--line);line-height:1.7}.ebox .esec b{font-weight:600}
 .ebox .eact{display:flex;gap:8px;justify-content:flex-end}.ebox .mono{font-family:var(--mono,ui-monospace,Consolas,monospace)}
 pre.evraw{max-height:260px;overflow:auto;font-size:11.5px;background:var(--bg2,rgba(0,0,0,.03));padding:8px;border-radius:6px;white-space:pre-wrap}
@@ -666,7 +665,7 @@ function chatModel(c){
     else if(e.kind==="memory") push({k:"mem",act:e.act,id:e.id,t:e.text});
     else if(e.kind==="defs_note"){if(!e.empty)push({k:"dnote"})}   // 비어 있는 정의의 틀만 보낸 것은 대화에 알리지 않는다
     else if(e.kind==="defs_change"){items.forEach(x=>{if(x.k==="dchg")x.last=false});push({k:"dchg",added:e.added||[],removed:e.removed||[],more:e.more||0,noTable:!!e.no_table,last:true})}
-    else if(e.kind==="evidence"){let lu=-1;items.forEach((x,j)=>{if(x.k==="user")lu=j});items.slice(lu+1).forEach(x=>{if(x.k==="text")x.ev=e});push({k:"ev",ev:e})}
+    else if(e.kind==="evidence"){if((e.calls||[]).length)push({k:"ev",ev:e})}   // 예전 기록의 조회 없는 근거(숫자만 있던 것)는 보이지 않는다
     else if(e.kind==="ref_block") push({k:"sys",warn:true,t:`참고 폴더의 파일을 고치려는 요청을 거절했습니다: ${e.path}`});
     else if(e.kind==="ref_touch") push({k:"sys",warn:true,t:`${e.by} 대화가 참고 폴더의 파일을 고쳤습니다: ${e.path}. 원본이 바뀌지 않았는지 확인하세요`});
     else if(e.kind==="update"&&(e.update||{}).toolCallId&&(cmpIds.has(e.update.toolCallId)||isCompact(e.update))){cmpIds.add(e.update.toolCallId)}   // 대화 요약 호출은 도구 줄로 보이지 않는다(요약이 끝나면 한 줄로 알린다)
@@ -1454,9 +1453,8 @@ function renderChat(c){
   });
   function itemHtml(it,i){
     if(it.k==="user")return it.from?`<div class="u fw"><div class="from">${esc(it.from)}에서 ${it.byAgent?"맡긴 일":"넘어온 글"}${it.note?" · 요청: "+esc(it.note):""}</div><div class="md">${md(it.t.replace(/^\[[^\]]*\]\n(요청: [^\n]*\n)?\n?/,"").replace(/\n\n\[(내부 작업|검토) 안내\][\s\S]*$/,""))}</div></div>`:`<div class="uw ${i===lastUser?"last":""}">${c._editing===it.at&&!it.old?`<div class="uedit"><textarea data-etext="1" rows="3">${esc(c._editInit??it.t)}</textarea><div class="ueb"><button data-ecancel="1">취소</button><button class="primary" data-esend="${it.at}">보내기</button></div></div>`:`<div class="u">${esc(it.t)}</div>`}${it.files&&it.files.length?`<div class="ufiles">${it.files.map(f=>`<button class="file" data-art="${esc(f)}" title="${esc(f)}"><span class="ext">${esc(extOf(f).toUpperCase()||"파일")}</span><span class="fn">${esc(String(f).split("/").pop())}</span></button>`).join("")}</div>`:""}${c._editing===it.at&&!it.old?"":`<div class="uacts"><span class="ago" title="${esc(new Date((it.time||0)*1000).toLocaleString())}">${ago(it.time)}</span>${it.nver>1?`<span class="ver"><button class="ib" data-ver="${it.at}:-1" ${it.cur<=1?"disabled":""} title="앞의 시도">‹</button>${it.cur}/${it.nver}<button class="ib" data-ver="${it.at}:1" ${it.cur>=it.nver?"disabled":""} title="다음 시도">›</button></span>`:""}${it.old?"":`<button class="ib" data-retry="${it.at}" title="다시 시도: 이 글부터 새로 답하게 합니다">${IC.retry}</button><button class="ib" data-edit="${i}" title="고쳐 보내기">${IC.edit}</button>`}<button class="ib" data-ucopy="${i}" title="복사">${IC.copy}</button><button class="ib" data-urule="${i}" title="지침에 더하기: 이 글(고른 부분이 있으면 그 부분)을 모든 대화에 적용할 지침으로 남깁니다">${IC.rule}</button></div>`}</div>`;
-    if(it.k==="text"){const j=it.ev?items.findIndex(x=>x.k==="ev"&&x.ev===it.ev):-1;   // 이 답의 근거를 펼쳤으면 일치한 숫자에도 밑줄을 보인다
-      return `<div class="a md ${j>=0&&open["ev"+j]?"evon":""}">${markNums(md(it.t),it.ev)}</div>`}
-    if(it.k==="ev")return `<div class="evid ${it.ev.calls.length||(it.ev.prior||[]).length||(it.ev.files||[]).length?"":"none"}"><div class="evl" data-open="ev${i}">${evLine(it.ev)}<span class="evc">${open["ev"+i]?"▴":"▾"}</span></div>${open["ev"+i]?evBody(it.ev,(S.projects.find(p=>p.id===c.project)||{}).kind==="chats"):""}</div>`;
+    if(it.k==="text")return `<div class="a md">${md(it.t)}</div>`;
+    if(it.k==="ev")return `<div class="evid"><div class="evl" data-open="ev${i}">${evLine(it.ev)}<span class="evc">${open["ev"+i]?"▴":"▾"}</span></div>${open["ev"+i]?evBody(it.ev,(S.projects.find(p=>p.id===c.project)||{}).kind==="chats"):""}</div>`;
     if(it.k==="think")return `<div class="think ${open["th"+i]?"open":""}" data-open="th${i}">생각 ${open["th"+i]?"▾":"▸"}<div class="body">${esc(it.t)}</div></div>`;
     if(it.k==="tool")return `<div class="tool"><div class="h" data-open="tl${i}"><span class="tt">${open["tl"+i]?"▾":"▸"} ${esc(shortTitle(it.title))}</span><span class="st">${TOOLST[it.status]||esc(it.status)}</span></div>${open["tl"+i]?`<pre>${esc(toolText(it))}</pre>`:""}</div>`;
     if(it.k==="plan")return `<div class="plan">${(it.entries||[]).map(e=>`${e.status==="completed"?"☑":"☐"} ${esc(e.content)}`).join("<br>")}</div>`;
@@ -1750,61 +1748,14 @@ function csvTable(txt){const rows=parseCsv(txt,501);if(!rows.length)return "";
   const num=c=>/^[-+]?[\d,]+(\.\d+)?%?$/.test(c.trim()),w=Math.max(...rows.map(r=>r.length)),pad=r=>r.concat(Array(w-r.length).fill(""));
   return "<table><thead><tr>"+pad(rows[0]).map(h=>`<th>${esc(h)}</th>`).join("")+"</tr></thead><tbody>"+
     rows.slice(1,501).map(r=>"<tr>"+pad(r).map(c=>`<td${num(c)?' class="num"':""}>${esc(c).replace(/\n/g,"<br>")}</td>`).join("")+"</tr>").join("")+"</tbody></table>"}
-/* ---------- 근거 한 줄: 답의 숫자 표시와 근거 줄 ---------- */
-const NUM_RX_JS=/(?<![A-Za-z0-9_.,\/:=?&#])(?<![A-Za-z0-9_.,)\]%][-−–+])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9])(?![-:\/]\d)(?:\s*(조|억|천만|백만|만|천))?(?:\s*(%p|%))?/g;
-function evSrc(m){return m.call!=null?`호출 ${m.call+1}`:m.prior!=null?`앞선 조회 ${m.prior+1}`:m.doc?"설명 자료":""}
-function evTip(m){   // 숫자에 마우스를 올리면 보이는 설명: 어느 호출의 어느 칸(행 이름 · 시점)과 맞았는지
-  if(m.doc)return T(`설명 자료의 글에 있음: ${m.doc}${m.call!=null?` (호출 ${m.call+1})`:""} 「${m.from}」`);
-  const at=`${evSrc(m)}: ${m.ref?m.ref+" = ":""}${m.from}`;
-  if(m.weak)return T(`값만 같음: ${at} (${m.weak==="시점"?"답이 가리키는 시점과 다름":"답이 가리키는 항목과 다름"})`);
-  return m.ok?T(at):T("조회 결과에 없는 숫자(직접 계산했거나 써 넣은 값)")}
-function markNums(html,ev){   // 렌더한 답(HTML)의 글 부분에서 대조한 숫자에 표시를 붙인다(코드·링크 안은 건드리지 않는다)
-  // 찾지 못한 숫자와 값만 같은 숫자는 늘 보이게 표시하고, 일치한 숫자는 근거를 펼쳤을 때만 밑줄이 보인다(.evon). 표는 표 아래에 한 줄로 요약한다
-  if(!ev||!((ev.calls||[]).length||(ev.prior||[]).length)||!(ev.nums||[]).length)return html;
-  const map={},seen={};ev.nums.forEach(m=>map[m.key]=m);let skip=0,tb=null;
-  const tabSum=t=>{const n=t.ok+t.weak+t.no;if(!n)return "";const ord=x=>(x.startsWith("호출")?0:x.startsWith("앞선")?1e3:2e3)+(parseInt(x.replace(/\D+/g,""))||0);const cs=[...t.src].sort((a,b)=>ord(a)-ord(b)).join(", ");
-    const msg=`이 표의 숫자 ${n}개: `+[t.ok?`일치 ${t.ok}(${cs})`:"",t.weak?`값만 같음 ${t.weak}`:"",t.no?`찾지 못함 ${t.no}`:""].filter(Boolean).join(" · ");
-    return `<div class="etab ${t.no||t.weak?"no":""}">${esc(T(msg))}</div>`};
-  return html.split(/(<[^>]+>)/).map(part=>{
-    if(part.startsWith("<")){
-      if(/^<table\b/i.test(part))tb={ok:0,weak:0,no:0,src:new Set()};
-      else if(/^<\/table>/i.test(part)&&tb){const t=tb;tb=null;return part+tabSum(t)}
-      if(/^<(code|pre|a)\b/i.test(part))skip++;else if(/^<\/(code|pre|a)>/i.test(part))skip=Math.max(0,skip-1);return part}
-    if(skip)return part;
-    return part.replace(NUM_RX_JS,(s,...a)=>{const off=a[a.length-2],whole=a[a.length-1],neg=off>0&&"-−".includes(whole[off-1]);
-      const k=(neg?"-":"")+s.replace(/\s+/g,""),m=map[k];if(!m)return s;
-      const n=seen[k]=(seen[k]||0)+1;if(m.occ&&!m.occ.includes(n-1))return s;   // 같은 숫자라도 대조에서 뺀 자리(「100명당」 등)는 표시하지 않는다
-      if(tb){if(m.ok){tb.ok++;tb.src.add(evSrc(m))}else if(m.weak)tb.weak++;else tb.no++}
-      return `<span class="enum ${m.ok?"ok":m.weak?"weak":"no"}" title="${esc(evTip(m))}">${s}</span>`})}).join("");
-}
-function evLine(ev){
-  const pri=ev.prior||[],ps=ev.psources||[],fl=ev.files||[];
-  if(!ev.calls.length&&!pri.length&&!fl.length)return `<i class="evi">${IC.db}</i><span>자료 조회 없이 쓴 숫자 ${ev.nums.length}개</span>`;
-  const when=(ev.time||"").replace(/^\d{4}-/,""),fbad=fl.reduce((s,f)=>s+f.weak+f.no,0);
-  const head=ev.calls.length?`출처: ${esc(ev.sources.join("; "))}${when?` · 조회 ${esc(when)}`:""} · 호출 ${ev.calls.length}건${ps.length?` · 앞선 조회: ${esc(ps.join("; "))}`:""}`
-    :ps.length?`출처: ${esc(ps.join("; "))} · 앞선 조회`:`이번 답에는 자료 조회가 없습니다`;
-  return `<i class="evi">${IC.db}</i><span>${head}${fl.length?` · 파일 ${fl.length}개 대조`:""}</span>`+
-    (ev.matched?`<span class="epill ok">자료와 일치 ${ev.matched}</span>`:"")+(ev.weak?`<span class="epill weak">값만 같음 ${ev.weak}</span>`:"")+
-    (ev.unmatched?`<span class="epill no">자료에서 찾지 못함 ${ev.unmatched}</span>`:"")+(fbad?`<span class="epill no">파일에서 확인할 숫자 ${fbad}</span>`:"")+
+/* ---------- 근거 한 줄: 답 아래 출처 줄과 펼친 내용 ---------- */
+function evLine(ev){   // 답 아래 근거 한 줄: 출처(자료 이름과 표 번호), 조회 시각, 호출 수. 과제 자료 정의와 다르면 알린다
+  const when=(ev.time||"").replace(/^\d{4}-/,"");
+  return `<i class="evi">${IC.db}</i><span>출처: ${esc(ev.sources.join("; "))}${when?` · 조회 ${esc(when)}`:""} · 호출 ${ev.calls.length}건</span>`+
     (ev.defs&&ev.defs.checks.some(k=>k.ok===false)?`<span class="epill no">과제 자료와 다름 ${ev.defs.checks.filter(k=>k.ok===false).length}</span>`:"");
 }
-function evNumGroups(list,ev){   // 숫자 대조: 찾지 못함, 값만 같음, 일치(호출·앞선 조회별로 묶는다). 적힌 꼴과 결과의 값이 다르면 괄호로 값을 붙인다
-  const num=x=>parseFloat(String(x).replace(/[,\s−]/g,"").replace(/^-/,"-")),no=list.filter(m=>!m.ok&&!m.weak),weak=list.filter(m=>m.weak),by={};
-  list.forEach(m=>{if(m.ok){const k=m.call!=null?"c"+m.call:m.prior!=null?"p"+m.prior:"d";(by[k]=by[k]||[]).push(m)}});
-  const chip=m=>`<span class="enc" title="${esc(evTip(m))}">${esc(m.text)}${/[조억만천]/.test(m.text)||Math.abs(num(m.text))!==Math.abs(num(m.from))?` <span class="muted">(${esc(m.from)})</span>`:""}</span>`;
-  const gname=k=>{const i=+k.slice(1);if(k==="d")return "이 대화의 앞선 설명 자료";if(k[0]==="c")return `호출 ${i+1} · ${esc(ev.calls[i]?ev.calls[i].tool||ev.calls[i].server:"")}`;
-    const p=(ev.prior||[])[i]||{};return `앞선 조회 ${i+1} · ${esc(p.tool||p.server||"")}${p.time?` · ${esc(p.time.replace(/^\d{4}-/,""))}`:""}`};
-  return (no.length?`<div class="eng"><span class="epill no">찾지 못함</span> ${no.map(m=>`<span class="enc no">${esc(m.text)}</span>`).join(" ")}<div class="muted">찾지 못한 숫자는 조회 결과에 그대로 있는 값이 아닙니다. 직접 계산했거나 써 넣은 값일 수 있습니다.</div></div>`:"")+
-    (weak.length?`<div class="eng"><span class="epill weak">값만 같음</span> ${weak.map(m=>`<span class="enc weak" title="${esc(evTip(m))}">${esc(m.text)} <span class="muted">(${esc(m.ref||m.from)})</span></span>`).join(" ")}<div class="muted">조회 결과에 같은 값은 있지만, 답이 가리키는 시점이나 항목과 다른 칸의 값입니다. 우연히 같거나 직접 계산한 값일 수 있습니다.</div></div>`:"")+
-    Object.keys(by).sort().map(k=>`<div class="eng"><span class="epill ok">일치</span> <span class="muted">${gname(k)}</span> ${by[k].map(chip).join(" ")}</div>`).join("");
-}
 function evBody(ev,gen){
-  const pri=ev.prior||[],fl=ev.files||[];
-  if(!ev.calls.length&&!pri.length&&!fl.length)return `<div class="ebox"><div class="esec">이번 답에는 자료 도구를 부르지 않고 쓴 숫자가 있습니다. 출처를 확인하려면 자료를 조회해 달라고 하세요.<br>${ev.nums.map(m=>`<span class="epill no">${esc(m.text)}</span>`).join(" ")}</div></div>`;
-  const rows=ev.calls.map((c,i)=>`<div class="erow"><span>${i+1}</span><span><span class="mono">${esc(c.tool||c.server)}</span>${c.gate?"":` <span class="muted">(${esc(c.server)})</span>`}<br>${esc(c.cond||"")}</span><span>${esc(c.result||"")}</span><span>${esc(c.version||"")}${c.time?`<br><span class="muted">조회 ${esc(c.time)}</span>`:""}</span></div>`).join("")+
-    pri.map((c,i)=>`<div class="erow"><span class="muted" title="앞선 조회">앞${i+1}</span><span><span class="mono">${esc(c.tool||c.server)}</span> <span class="muted">(${esc(c.server)})</span><br>${esc(c.cond||"")}</span><span>${esc(c.source||"")}${c.table?` [${esc(c.table)}]`:""}<br><span class="muted">${c.chat?`다른 대화: ${esc(c.chat)}`:"이 대화의 앞선 차례"}</span></span><span>${c.time?`<span class="muted">조회 ${esc(c.time)}</span>`:""}</span></div>`).join("");
-  const nums=ev.nums.length?`<div class="esec"><b>숫자 대조</b>${evNumGroups(ev.nums,ev)}</div>`:"";
-  const files=fl.map(f=>`<div class="esec efile"><b>파일 숫자 대조</b> <span class="mono">${esc(f.path)}</span> <span class="muted">· 일치 ${f.ok} · 값만 같음 ${f.weak} · 찾지 못함 ${f.no}</span>${evNumGroups(f.nums,ev)}</div>`).join("");
+  const rows=ev.calls.map((c,i)=>`<div class="erow"><span>${i+1}</span><span><span class="mono">${esc(c.tool||c.server)}</span>${c.gate?"":` <span class="muted">(${esc(c.server)})</span>`}<br>${esc(c.cond||"")}</span><span>${esc(c.result||"")}</span><span>${esc(c.version||"")}${c.time?`<br><span class="muted">조회 ${esc(c.time)}</span>`:""}</span></div>`).join("");
   const notes=[...new Set(ev.calls.flatMap(c=>c.notes||[]))],dv=ev.defs;
   // 과제 자료와 대조: ✓ 맞음, ! 다름, · 확인하지 못함(조회 결과에 버전 정보가 없음). 더하기는 목록에 없는 자료나 표가 있을 때, 다시 확인은 다른 곳이 있을 때만 보인다
   const dif=dv?dv.checks.some(k=>k.ok===false):false,canAdd=dv&&dv.add.length&&!dv._added;
@@ -1812,11 +1763,11 @@ function evBody(ev,gen){
     ${!dv.has?`<div class="muted">이 과제에는 아직 자료 정의가 없습니다</div>`:""}
     ${canAdd||dif?`<div class="eact" style="margin-top:4px">${canAdd?`<button class="ghost sm" data-defadd="1" title="${esc(dv.add.map(a=>a.name+(a.tables.length?" ("+a.tables.join(", ")+")":"")).join(", "))}">이 자료를 과제 자료에 더하기</button>`:""}${dif?`<button class="ghost sm" data-defre="1" title="입력 칸에 요청을 넣습니다. 보내기 전에 고칠 수 있습니다">정의대로 다시 확인</button>`:""}</div>`:""}</div>`
     :gen?`<div class="esec muted">자료 정의는 과제에서 쓸 수 있습니다. 이 대화를 과제로 옮기면 쓸 수 있습니다</div>`:"";
-  return `<div class="ebox"><div class="erow eh"><span></span><span>호출과 조건</span><span>결과</span><span>버전</span></div>${rows}${nums}${files}
+  return `<div class="ebox"><div class="erow eh"><span></span><span>호출과 조건</span><span>결과</span><span>버전</span></div>${rows}
     ${notes.length?`<div class="esec"><b>유의사항</b><br>${notes.map(n=>esc(n)).join("<br>")}</div>`:""}${defs}
     <div class="esec eact"><button class="ghost sm" data-evraw="1">기록 원문 보기</button><button class="ghost sm" data-evcopy="1" title="보고서의 출처 줄 모양으로 복사합니다">근거 복사</button></div></div>`;
 }
-function evCopyText(ev){const d=(ev.time||"").slice(0,10);return `출처: ${ev.sources.concat(ev.psources||[]).join("; ")}${d?`, ${d} 조회`:""}`}
+function evCopyText(ev){const d=(ev.time||"").slice(0,10);return `출처: ${ev.sources.join("; ")}${d?`, ${d} 조회`:""}`}
 function dlgEvRaw(c,ev){   // 근거에 든 호출마다 도구가 돌려준 원래 글을 보여 준다
   const raw=id=>{let t="";for(const e of c.events){const u=e.kind==="update"&&e.update||{};if(u.toolCallId===id&&(u.content||[]).length)t=(u.content||[]).map(x=>x.content&&x.content.text||"").join("\n")}
     try{return JSON.stringify(JSON.parse(t),null,1)}catch(e){return t}};
