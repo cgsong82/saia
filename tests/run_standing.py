@@ -120,15 +120,56 @@ for bad in ("../x", ""):
         raise AssertionError(bad)
     except ValueError:
         pass
-for bad in ("P-1", "X-20261220-001", "../P-20261220-001"):
+for good in ("/api/whoami", "/api/projects", "/api/projects/demo", "/api/projects/demo/proposals/P-20261220-001/decide",
+             "/api/projects/demo/tables/ind/preview", "/api/projects/demo/runs?job=watch", "/api/projects/demo/issues/2027-1/tables/ind"):
+    assert saia.standing_path(good) == good
+for bad in ("/api/health/../../x", "/admin", "/api/projects/demo/../../etc", "/api/projects/Demo", "http://x/api/whoami",
+            "/api/projects/demo/a/b/c/d/e", "/api/projects/demo?x=1", "/api/projects/demo/runs?job=../x"):
     try:
-        saia.standing_rec(bad)
+        saia.standing_path(bad)
         raise AssertionError(bad)
     except ValueError:
         pass
 print("결정: 관할 밖 거절, 승인, 두 번째 결정 거절")
 
-# 6. 잇기를 끊으면 도구가 사라지고, 연결을 끊으면 도구도 상태도 비운다
+# 6. 관리 표: 에이전트가 표를 보고 표 변경을 실은 제안을 올리며, 사람은 엑셀로 내보낸다
+R.create_table("demo", R.member_by_key(k_admin), "ind", title="지표 표", key="지표", columns=["지표", "값", "기준"], area="소득",
+               notes={"값": "공표 값(%)"})
+(R.ROOT / "projects/demo/tables/ind.csv").write_text("\ufeff지표,값,기준\nA,\"1,234.5\",2024\nB,3.1,2024\nC,-,2024\n", encoding="utf-8")
+call_tool = lambda name, args: saia.mcp_handle(chat, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": name, "arguments": args}})["result"]
+r = call_tool("standing_tables", {})
+assert "ind: 지표 표 (키 열 지표, 영역 소득, 3행)" in r["content"][0]["text"] and "값(공표 값(%))" in r["content"][0]["text"], r
+r = call_tool("standing_tables", {"name": "ind.csv"})
+assert "```csv" in r["content"][0]["text"] and "B,3.1,2024" in r["content"][0]["text"]
+assert call_tool("standing_tables", {"name": "../x"})["isError"]
+r = call_tool("propose_change", {"title": "B 갱신", "body": "근거", "table_patch": {"table": "ind", "upsert": [{"지표": "B", "값": "3.4"}]}})
+assert "승인되면 ind 표에 바로 반영됩니다" in r["content"][0]["text"] and "관할: 가람" in r["content"][0]["text"], r
+r = call_tool("propose_change", {"title": "잘못", "body": "x", "table_patch": {"table": "ind", "upsert": [{"없음": "1"}]}})
+assert r["isError"] and "키 열(지표)의 값이 비어 있습니다" in r["content"][0]["text"], r
+assert saia.standing_msg("unknown columns: x, y") == "표에 없는 열입니다: x, y"
+assert saia.standing_msg("only the owners can decide (owners: 가람)", 403) == "이 일은 관할자만 할 수 있습니다(관할: 가람)"
+assert saia.standing_msg("only leads can freeze an issue", 403) == "리드만 할 수 있습니다"
+assert saia.standing_msg("something new") == "상시 서버: something new"
+x = saia.standing_export("demo", "ind")
+assert x["project"] == "p1" and x["path"].startswith(str(tmp / "p1" / "results")) and x["name"].endswith(".xlsx"), x
+import openpyxl  # noqa: E402
+wb = openpyxl.load_workbook(x["path"])
+assert wb.sheetnames == ["지표 표", "열 설명", "표 정보"], wb.sheetnames
+ws = wb["지표 표"]
+assert [c.value for c in ws[1]] == ["지표", "값", "기준"] and ws["B2"].value == 1234.5 and ws["B3"].value == 3.1 and ws["B4"].value == "-"
+assert ws["C2"].value == 2024 and ws.freeze_panes == "A2" and ws["A1"].font.b
+assert [c.value for c in wb["열 설명"][3]] == ["값", "공표 값(%)"]
+c = saia.standing_export("demo", "ind", "csv")
+assert Path(c["path"]).read_bytes().startswith(b"\xef\xbb\xbf") and "1,234.5" in Path(c["path"]).read_text(encoding="utf-8-sig")
+for bad in ("../x", "IND"):
+    try:
+        saia.standing_export("demo", bad)
+        raise AssertionError(bad)
+    except ValueError:
+        pass
+print("관리 표: 에이전트의 표 보기와 표 변경 제안, 엑셀과 CSV 내보내기")
+
+# 7. 잇기를 끊으면 도구가 사라지고, 연결을 끊으면 도구도 상태도 비운다
 saia.standing_link("p1", "")
 assert "standing" not in saia.project_by_id("p1") and "propose_change" not in names()
 saia.standing_link("p1", "demo")

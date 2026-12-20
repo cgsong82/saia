@@ -13,10 +13,12 @@
   python saia.py --install  Claude·Codex 연결 프로그램(ACP 어댑터)과 OpenCode 설치 후 점검
 """
 import base64
+import csv
 import difflib
 import hashlib
 import json
 import html as html_lib
+import io
 import mimetypes
 import os
 import queue
@@ -4682,7 +4684,8 @@ def chat_instructions(chat):
                  "그때 「쓰는 자료와 버전」의 자료는 그 아래 표(머리 줄 「| 자료 | 버전 | 표 |」, 영어 과제는 「| Data | Version | Tables |」)에 한 줄씩 적는다. 답에 맞추려고 스스로 고치지 않는다.")
     if chat_standing(chat):
         text += (" 이 과제는 상시 과제와 이어져 있다. 관리 표(정본)를 바꾸거나 자료를 갱신하거나 업무 방식을 고치려면 직접 고치지 말고 "
-                 "propose_change로 제안하고, 관할자의 승인을 기다린다. 일하다 부족하다고 본 자료, 검사, 정의는 add_backlog로 필요 목록에 보탠다.")
+                 "propose_change로 제안하고, 관할자의 승인을 기다린다. 관리 표는 standing_tables로 보고, 표를 고치는 제안에는 table_patch를 넣는다. "
+                 "일하다 부족하다고 본 자료, 검사, 정의는 add_backlog로 필요 목록에 보탠다.")
     if chat.refs:
         text += (" 참고 폴더: " + ", ".join(chat.refs) + ". 참고 폴더의 파일은 읽기만 하고 고치거나 지우지 않는다. "
                  "만든 결과는 과제 폴더에 저장한다.")
@@ -4953,7 +4956,7 @@ def mcp_handle(chat, m):
                 text = tool_add_worklog(chat, args)
             elif name in ("remember", "update_memory", "forget"):
                 text = tool_memory(chat, name, args)
-            elif name in ("propose_change", "add_backlog"):
+            elif name in ("propose_change", "add_backlog", "standing_tables"):
                 text = tool_standing(chat, name, args)
             elif name == "chat_view_guide":
                 text = view_guide()
@@ -4997,17 +5000,52 @@ def standing_call(path, body=None, conf=None, timeout=10):
             msg = ""
         if e.code == 401:
             raise ValueError("상시 서버가 이 키를 모릅니다. 키를 다시 넣어 주세요") from None
-        if e.code == 403:
-            raise ValueError("이 일은 관할자만 할 수 있습니다" + (f"({msg})" if msg else "")) from None
-        if e.code == 404:
+        if e.code == 404 and not msg.startswith("no such table"):
             raise ValueError("상시 서버에서 찾지 못했습니다") from None
-        if msg.startswith("already "):
-            raise ValueError("이미 결정한 제안입니다") from None
-        if msg.endswith(" is empty"):
-            raise ValueError("제목이 비어 있습니다") from None
-        raise ValueError(f"상시 서버: {msg or e.code}") from None
+        raise ValueError(standing_msg(msg, e.code)) from None
     except (urllib.error.URLError, OSError) as e:
         raise ValueError(f"상시 서버에 닿지 않습니다({getattr(e, 'reason', e)})") from None
+
+
+RUNNER_MSG = [   # 상시 서버의 영어 오류를 화면 글로
+    (r"only the owners can (?:decide|close it) \((?:owners|leads): (.+)\)", r"이 일은 관할자만 할 수 있습니다(관할: \1)"),
+    (r"only leads can .+", "리드만 할 수 있습니다"),
+    (r"only the person who raised it can withdraw it", "올린 사람만 거둘 수 있습니다"),
+    (r"only the owners of this stage or a lead can change it", "이 단계의 관할자나 리드만 바꿀 수 있습니다"),
+    (r"only a lead or the owners of the job's area can run it", "리드나 이 작업 영역의 관할자만 실행할 수 있습니다"),
+    (r"already (?:approved|rejected|done|failed|withdrawn)", "이미 결정한 제안입니다"),
+    (r"already frozen", "이미 고정한 호입니다"),
+    (r"title is empty|text is empty", "제목이 비어 있습니다"),
+    (r"comment is empty", "의견이 비어 있습니다"),
+    (r"comment is too long", "의견은 4,000자까지 쓸 수 있습니다"),
+    (r"issue already exists", "같은 ID의 호가 이미 있습니다"),
+    (r"table already exists", "같은 이름의 표가 이미 있습니다"),
+    (r"bad (?:table name|issue id)", "ID는 영문 소문자, 숫자, -, _로 씁니다"),
+    (r"unknown columns: (.+)", r"표에 없는 열입니다: \1"),
+    (r"no such table: (.+)", r"없는 표입니다: \1"),
+    (r"the patch changes nothing", "바뀌는 내용이 없습니다"),
+    (r"a table needs columns", "열을 하나 이상 넣어 주세요"),
+    (r"column names repeat", "열 이름이 겹칩니다"),
+    (r"the key column is not among the columns", "키 열이 열 목록에 없습니다"),
+    (r"an upsert row has no value in the key column (.+)", r"키 열(\1)의 값이 비어 있습니다"),
+    (r"dates are YYYY-MM-DD", "날짜는 2027-02-28처럼 씁니다"),
+    (r"the job is already running", "이 작업은 이미 실행 중입니다"),
+    (r"only a pending proposal can be withdrawn", "승인 대기 중인 제안만 거둘 수 있습니다"),
+    (r"only an approved proposal that is not being applied can be closed", "승인했고 반영 중이 아닌 제안만 닫을 수 있습니다"),
+    (r"you cannot remove yourself from the leads", "자기 자신을 리드에서 뺄 수 없습니다"),
+    (r"the issue has no copy of this table", "이 호에는 그 표의 고정본이 없습니다"),
+    (r"no such stage", "없는 단계입니다"),
+]
+
+
+def standing_msg(msg, code=400):
+    for rx, ko in RUNNER_MSG:
+        m = re.fullmatch(rx, msg or "")
+        if m:
+            return m.expand(ko)
+    if code == 403:
+        return "이 일은 관할자만 할 수 있습니다" + (f"({msg})" if msg else "")
+    return f"상시 서버: {msg or code}"
 
 
 def standing_state(force=False):
@@ -5047,16 +5085,126 @@ def standing_id(sid):
     return sid
 
 
-def standing_rec(rid):
-    if not re.fullmatch(r"[PDB]-\d{8}-\d{3}", rid or ""):
-        raise ValueError("항목 번호가 맞지 않습니다")
-    return rid
-
-
 def standing_after(res):
     STANDING_CACHE.update(t=0, data=None)
     BUS.emit({"kind": "standing", "t": time.time()})
     return res
+
+
+STANDING_PATH = re.compile(r"^/api/(?:whoami|members|projects(?:/[a-z0-9][a-z0-9_-]{0,40}(?:/[A-Za-z0-9가-힣_.-]{1,80}){0,4})?)(?:\?job=[a-z0-9_-]{1,41})?$")
+
+
+def standing_path(path):
+    """화면이 상시 서버에 묻는 주소. /api/ 아래의 정해진 모양만 넘긴다(상시 서버가 권한을 다시 확인한다)."""
+    if not STANDING_PATH.match(path or "") or ".." in path:
+        raise ValueError("상시 서버 주소가 맞지 않습니다")
+    return path
+
+
+def xlsx_col(i):
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+XLSX_NUM = re.compile(r"^-?(?:\d{1,15}|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$")
+
+
+def xlsx_sheet(rows, widths, freeze=True):
+    out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+           '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">']
+    if freeze and rows:
+        out.append('<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>')
+    out.append("<cols>" + "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"/>' for i, w in enumerate(widths)) + "</cols><sheetData>")
+    for r, row in enumerate(rows):
+        cells = []
+        for c, v in enumerate(row):
+            ref, v, style = f"{xlsx_col(c)}{r + 1}", str(v if v is not None else ""), ' s="1"' if r == 0 and freeze else ""
+            if r and XLSX_NUM.match(v):   # 숫자는 숫자로(쉼표는 빼고). 첫 줄(머리)은 늘 글자
+                cells.append(f'<c r="{ref}"{style}><v>{v.replace(",", "")}</v></c>')
+            elif v:
+                cells.append(f'<c r="{ref}" t="inlineStr"{style}><is><t xml:space="preserve">{html_lib.escape(v, quote=False)}</t></is></c>')
+        out.append(f'<row r="{r + 1}">{"".join(cells)}</row>')
+    out.append("</sheetData></worksheet>")
+    return "".join(out)
+
+
+def xlsx_bytes(sheets):
+    """표준 라이브러리만으로 만드는 엑셀 파일. sheets: [(시트 이름, 행 목록, 첫 줄을 머리로 고정할지)]"""
+    import zipfile
+    wb = "".join(f'<sheet name="{html_lib.escape(n[:31])}" sheetId="{i + 1}" r:id="rId{i + 1}"/>' for i, (n, _, _) in enumerate(sheets))
+    rels = "".join(f'<Relationship Id="rId{i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+                   f'Target="worksheets/sheet{i + 1}.xml"/>' for i in range(len(sheets)))
+    rels += (f'<Relationship Id="rId{len(sheets) + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" '
+             'Target="styles.xml"/>')
+    ct = "".join(f'<Override PartName="/xl/worksheets/sheet{i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                 for i in range(len(sheets)))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
+                   '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                   '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + ct + "</Types>")
+        z.writestr("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                   'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + wb + "</sheets></workbook>")
+        z.writestr("xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + rels + "</Relationships>")
+        z.writestr("xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                   '<fonts count="2"><font><sz val="10"/><name val="맑은 고딕"/></font><font><b/><sz val="10"/><name val="맑은 고딕"/></font></fonts>'
+                   '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+                   '<fill><patternFill patternType="solid"><fgColor rgb="FFEEF1F5"/><bgColor indexed="64"/></patternFill></fill></fills>'
+                   '<borders count="2"><border/><border><bottom style="thin"><color rgb="FF9AA3AE"/></bottom></border></borders>'
+                   '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+                   '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+                   '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/></cellXfs>'
+                   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+        for i, (_, rows, freeze) in enumerate(sheets):
+            ncol = max((len(r) for r in rows), default=0)
+            widths = [min(max([sum(2 if ord(ch) > 0x2E80 else 1 for ch in str(r[c])) for r in rows if c < len(r)] + [6]) + 2, 60) for c in range(ncol)]
+            z.writestr(f"xl/worksheets/sheet{i + 1}.xml", xlsx_sheet(rows, widths, freeze))
+    return buf.getvalue()
+
+
+def safe_file_name(s):
+    s = re.sub(r"[^\w가-힣 .-]", "", s or "").strip(" .")
+    return s[:80] or "table"
+
+
+def standing_export(sid, table, fmt="xlsx", issue="", open_it=False):
+    """관리 표를 이 PC에 엑셀(또는 CSV)로 내보낸다. 이은 PC 과제가 있으면 그 결과 폴더, 없으면 내려받기 폴더에 둔다."""
+    sid = standing_id(sid)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", table or "") or (issue and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", issue)):
+        raise ValueError("표 이름이 맞지 않습니다")
+    t = standing_call(f"/api/projects/{sid}/tables/{table}")
+    if issue:
+        frozen = standing_call(f"/api/projects/{sid}/issues/{issue}/tables/{table}")
+        t["header"], t["data"] = frozen["header"], frozen["data"]
+    proj = next((p for p in load_projects() if p.get("standing") == sid and p.get("kind") != "chats"), None)
+    folder = Path(proj["path"]) / NAMES["results"] if proj else (Path.home() / "Downloads" if (Path.home() / "Downloads").is_dir() else Path.home())
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d")
+    base = safe_file_name(t.get("title") or table) + (f"_{issue}" if issue else "") + f"_{stamp}"
+    if fmt == "csv":
+        f = folder / f"{base}.csv"
+        buf = io.StringIO()
+        csv.writer(buf, lineterminator="\r\n").writerows([t["header"]] + t["data"])
+        f.write_text(buf.getvalue(), encoding="utf-8-sig")
+    else:
+        f = folder / f"{base}.xlsx"
+        notes = [["열", "설명"]] + [[c["name"], c.get("note", "")] for c in t.get("columns", [])]
+        about = [["항목", "내용"], ["표", t.get("title", table)], ["파일 이름", f"{table}.csv"], ["키 열", t.get("key", "")],
+                 ["영역", t.get("area", "")], ["설명", t.get("description", "")], ["상시 과제", sid], ["고정본", issue or "지금 표"],
+                 ["내보낸 때", time.strftime("%Y-%m-%d %H:%M")], ["행 수", str(len(t["data"]))]]
+        f.write_bytes(xlsx_bytes([(t.get("title") or table, [t["header"]] + t["data"], True), ("열 설명", notes, True), ("표 정보", about, True)]))
+    if open_it and IS_WIN:
+        before = top_windows()
+        os.startfile(str(f))  # noqa: S606  엑셀로 연다
+        threading.Thread(target=front_opened, args=(before, f.stem), daemon=True).start()
+    return {"ok": True, "path": str(f), "project": proj["id"] if proj else "", "name": f.name}
 
 
 def standing_link(pid, sid):
@@ -5084,8 +5232,18 @@ STANDING_TOOLS = [
          "kind": {"type": "string", "enum": list(STANDING_KINDS), "description": "update=자료 갱신, improve=업무 개선, change=정본 변경, other=기타"},
          "area": {"type": "string", "description": "영역(관할자를 정하는 데 쓴다). 모르면 비운다"},
          "target": {"type": "string", "description": "바꿀 대상(예: tables/indicators.csv의 행 이름)"},
-         "body": {"type": "string", "description": "Markdown. 「바꾸려는 것」(바뀌기 전과 뒤의 값), 「근거」(자료 이름, 표 번호, 조회 날짜), 「승인하면 할 일」을 적는다"}},
+         "body": {"type": "string", "description": "Markdown. 「바꾸려는 것」(바뀌기 전과 뒤의 값), 「근거」(자료 이름, 표 번호, 조회 날짜), 「승인하면 할 일」을 적는다"},
+         "table_patch": {"type": "object", "description": (
+             "관리 표를 바꾸는 제안이면 넣는다. 승인되면 상시 서버가 이대로 표를 고친다. "
+             "{\"table\": 표 이름, \"upsert\": [{키 열: 값, 바꿀 열: 새 값, ...}], \"delete\": [지울 행의 키 값], \"add_columns\": [새 열 이름]}. "
+             "upsert의 행은 키 열 값으로 찾아 적은 열만 바꾸고, 없는 키면 새 행으로 더한다. 먼저 standing_tables로 표와 키 열을 확인한다"),
+             "properties": {"table": {"type": "string"}, "upsert": {"type": "array", "items": {"type": "object"}},
+                            "delete": {"type": "array", "items": {"type": "string"}}, "add_columns": {"type": "array", "items": {"type": "string"}}}}},
          "required": ["title", "body"]}},
+    {"name": "standing_tables", "description": (
+        "이 과제와 이어진 상시 과제의 관리 표(정본)를 본다. name 없이 부르면 표 목록(제목, 키 열, 영역, 행 수, 열 설명)을, "
+        "name을 주면 그 표의 내용(CSV)과 열 설명, 이 표를 바꾸려고 승인을 기다리는 제안 번호를 준다. 표를 고치려면 propose_change의 table_patch를 쓴다."),
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string", "description": "표 이름(파일 이름에서 .csv를 뺀 것). 비우면 목록"}}}},
     {"name": "add_backlog", "description": (
         "이 과제와 이어진 상시 과제의 필요 목록에 한 줄을 보탠다. 일하다 부족하다고 본 자료, 검사, 정의를 적는다. 승인은 필요 없다."),
      "inputSchema": {"type": "object", "properties": {
@@ -5108,13 +5266,31 @@ def tool_standing(chat, name, args):
     if not sid:
         raise ValueError("이 과제는 상시 과제와 이어져 있지 않습니다")
     by = f"{agent_label(chat.agent_id)} · {chat.name()}"
+    if name == "standing_tables":
+        nm = (args.get("name") or "").strip().removesuffix(".csv")
+        if not nm:
+            ts = standing_call(f"/api/projects/{standing_id(sid)}/tables")["tables"]
+            if not ts:
+                return "이 상시 과제에는 아직 관리 표가 없습니다."
+            return "\n".join(f"- {t['name']}: {t['title']} (키 열 {t['key']}, 영역 {t['area'] or '없음'}, {t['rows']}행) 열: "
+                             + ", ".join(c["name"] + (f"({c['note']})" if c["note"] else "") for c in t["columns"]) for t in ts)
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", nm):
+            raise ValueError("표 이름이 맞지 않습니다")
+        t = standing_call(f"/api/projects/{standing_id(sid)}/tables/{nm}")
+        cols = "\n".join(f"- {c['name']}: {c['note']}" for c in t["columns"] if c["note"])
+        pend = f"\n이 표를 바꾸려고 승인을 기다리는 제안: {', '.join(t['pending'])}" if t.get("pending") else ""
+        body = t["csv"] if len(t["csv"]) <= 40000 else t["csv"][:40000] + "\n…(뒤는 줄임)"
+        return f"{t['title']} ({nm}.csv, 키 열 {t['key']}, {t['rows']}행){pend}\n{cols}\n\n```csv\n{body}\n```"
     if name == "propose_change":
-        r = standing_call(f"/api/projects/{standing_id(sid)}/proposals",
-                          {"title": args.get("title", ""), "body": args.get("body", ""), "kind": args.get("kind", "other"),
-                           "area": args.get("area", ""), "target": args.get("target", ""), "by": by})
+        req = {"title": args.get("title", ""), "body": args.get("body", ""), "kind": args.get("kind", "other"),
+               "area": args.get("area", ""), "target": args.get("target", ""), "by": by}
+        if args.get("table_patch"):
+            req["patch"] = args["table_patch"]
+        r = standing_call(f"/api/projects/{standing_id(sid)}/proposals", req)
         standing_after(r)
         own = f" 관할: {r['owners']}." if r.get("owners") else ""
-        return f"제안 {r['id']}을 올렸습니다. 승인을 기다립니다.{own} 승인 전에는 그 내용을 정본에 반영하지 않습니다."
+        tab = f" 승인되면 {r['table']} 표에 바로 반영됩니다." if r.get("table") else " 승인 전에는 그 내용을 정본에 반영하지 않습니다."
+        return f"제안 {r['id']}을 올렸습니다. 승인을 기다립니다.{own}{tab}"
     r = standing_call(f"/api/projects/{standing_id(sid)}/backlog",
                       {"title": args.get("title", ""), "why": args.get("why", ""), "area": args.get("area", ""), "by": by})
     standing_after(r)
@@ -5265,13 +5441,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
             elif u.path == "/api/standing":
                 self._json(standing_state(force=q.get("force", [""])[0] == "1"))
-            elif u.path == "/api/standing/board":
-                self._json(standing_call(f"/api/projects/{standing_id(q.get('id', [''])[0])}"))
-            elif u.path == "/api/standing/item":
-                kind = q.get("kind", ["proposals"])[0]
-                if kind not in ("proposals", "decisions"):
-                    raise ValueError("항목 종류가 맞지 않습니다")
-                self._json(standing_call(f"/api/projects/{standing_id(q.get('id', [''])[0])}/{kind}/{standing_rec(q.get('rid', [''])[0])}"))
+            elif u.path == "/api/standing/get":   # 상시 서버에 묻기(키는 이 앱이 붙인다)
+                self._json(standing_call(standing_path(q.get("path", [""])[0]), timeout=15))
             elif u.path == "/api/events":
                 self._sse()
             else:
@@ -5470,18 +5641,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(standing_after(standing_save(b.get("url", ""), b.get("key", ""))))
             elif u.path == "/api/standing/link":
                 self._json(standing_link(b.get("project"), b.get("standing", "")))
-            elif u.path == "/api/standing/decide":
-                self._json(standing_after(standing_call(f"/api/projects/{standing_id(b.get('id'))}/proposals/{standing_rec(b.get('rid'))}/decide",
-                                                        {"decision": b.get("decision", ""), "note": b.get("note", "")})))
-            elif u.path == "/api/standing/propose":
-                self._json(standing_after(standing_call(f"/api/projects/{standing_id(b.get('id'))}/proposals",
-                                                        {k: b.get(k, "") for k in ("title", "body", "kind", "area", "target")})))
-            elif u.path == "/api/standing/backlog":
-                self._json(standing_after(standing_call(f"/api/projects/{standing_id(b.get('id'))}/backlog",
-                                                        {k: b.get(k, "") for k in ("title", "why", "area")})))
-            elif u.path == "/api/standing/backlog/status":
-                self._json(standing_after(standing_call(f"/api/projects/{standing_id(b.get('id'))}/backlog/{standing_rec(b.get('rid'))}",
-                                                        {"status": b.get("status", "")})))
+            elif u.path == "/api/standing/post":   # 상시 서버에 보내기(승인, 제안, 의견, 표, 호, 작업 실행)
+                self._json(standing_after(standing_call(standing_path(b.get("path", "")), b.get("body") or {}, timeout=20)))
+            elif u.path == "/api/standing/export":
+                self._json(standing_export(b.get("id", ""), b.get("table", ""), b.get("format", "xlsx"), b.get("issue", ""), bool(b.get("open"))))
             elif u.path == "/api/chat/auth":
                 CHATS[b["id"]].choose_login(b.get("method"))
                 self._json({"ok": True})
