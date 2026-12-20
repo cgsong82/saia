@@ -96,6 +96,40 @@ New settings apply to chats that you open after saving. When you open a local mo
 - Chats that you did not close come back after you restart SAIA. When you send a message, the chat starts again and continues the earlier conversation.
 - "한 / EN" at the top right switches the screen between Korean and English and keeps the chat you are in and the text you are typing. At first, SAIA follows the browser language. Projects created on the English screen get English rule files (`templates\project-en`).
 
+## Standing projects
+
+A standing project keeps long-running work, such as a report updated on a regular cycle, on an always-on Linux server instead of one PC. The server keeps proposals that wait for approval, a decision log and a backlog of things found missing, and each person on the team connects to it from SAIA with their own key. Every record is one Markdown file with a short header, and the server keeps the history in git.
+
+Set up the server with `saia_runner.py` from this repository (Python 3.9 or later, standard library only; git is optional):
+
+```sh
+mkdir -p /srv/saia && cp saia_runner.py /srv/saia/
+python3 /srv/saia/saia_runner.py --root /srv/saia add-member Song --admin     # prints the key once
+python3 /srv/saia/saia_runner.py --root /srv/saia add-member Kim
+python3 /srv/saia/saia_runner.py --root /srv/saia new-project indicators --name "Indicator review" --purpose "Regular indicator review" --leads Song
+python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 0.0.0.0 --port 8790
+```
+
+The server keeps only a hash of each key. Area owners are set in `projects/<id>/project.json`, for example `"areas": {"Income support": ["Kim"]}`. A proposal in an area waits for its owners; without owners, the project leads decide; admins can always decide. To keep the server running, register it as a systemd service, with `User` set to the account that owns `/srv/saia`. The API has no TLS, so keep it on an internal network or put it behind a reverse proxy with HTTPS.
+
+```ini
+[Unit]
+Description=SAIA standing server
+After=network.target
+
+[Service]
+User=saia
+ExecStart=/usr/bin/python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 0.0.0.0 --port 8790
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+In SAIA, choose "New", then "Connect to a standing server", and enter the server address and your key. The key stays in the `runtime` folder on your PC. Standing projects appear at the top of the sidebar with the number of proposals awaiting approval, and each has the tabs Awaiting approval, Approved (not yet applied), Past proposals, Backlog and Decision log. Click a proposal to read it in full; its owners approve or reject it with an optional note that goes to the decision log.
+
+"Link projects on this PC" gives the agents in a project on your PC two tools: `propose_change` for changes to managed records, data updates and improvements to the work, and `add_backlog` for missing data, checks or definitions. They are told to propose such changes instead of making them. Agents on the server can raise a proposal or a backlog item by writing a Markdown file to `projects/<id>/inbox/proposals/` or `projects/<id>/inbox/backlog/` (a header with `title`, and `kind`, `area`, `target` and `by` when known); the server checks the inbox every 15 seconds.
+
 ## Settings
 
 Settings are applied in three layers. SAIA starts from the defaults in the code, applies the settings bundle (the `profile` folder), and then applies your personal settings (`saia.json`). `saia.example.json` shows an example of personal settings.
@@ -112,6 +146,7 @@ Settings are applied in three layers. SAIA starts from the defaults in the code,
 | `gate_url`, `gates` | Address and names of the MCP servers (gates) attached to every chat |
 | `api_key_env`, `api_key_file` | Name of the environment variable and the file that hold the key sent to the local model server and the gates |
 | `relay_limit`, `role_limits` | How many times a chat can pass work to other chats or roles for one question from a person |
+| `standing_url` | Address of the standing server to show in the connection window (each person still enters their own key) |
 
 ### Settings bundle (for organizations)
 
@@ -142,6 +177,7 @@ An organization can also build its own Windows program from SAIA with the settin
 |---|---|
 | `saia.py` | Screen server and agent connection (ACP) |
 | `saia_bridge.py` | Relay that connects the gates and the chat tool to agents without HTTP support (Gemini) |
+| `saia_runner.py` | Standing server for standing projects, run on an always-on Linux server (standard library only) |
 | `web\index.html`, `web\saia-mark.svg`, `web\saia-mark-dark.svg` | Screen and default symbol (light and dark screens) |
 | `web\saia-icon.svg`, `web\saia-icon-*.png`, `web\saia.ico` | App icon (PNG in several sizes for the app window and browser tab, ICO for shortcuts) |
 | `web\i18n.js`, `web\i18n-en.js` | Code that switches the screen to English, and the English dictionary |

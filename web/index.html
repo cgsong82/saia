@@ -50,6 +50,33 @@ body.resizing{cursor:col-resize;user-select:none}
 .ssec .sc{font-size:9px;opacity:0;margin-left:-2px}.ssec:hover .sc{opacity:1}
 .ssec .sadd{margin-left:auto;padding:0 6px;font-size:13px;line-height:18px;border:0;color:var(--muted)}.ssec .sadd:hover{background:var(--soft);color:var(--text)}
 .plist{padding:0}
+.ssec[hidden]{display:none}
+.stitem{padding:7px 8px 7px 33px;border-radius:var(--r);cursor:pointer;display:flex;align-items:center;gap:8px}
+.stitem:hover{background:var(--soft)}.stitem.on{background:var(--accent-soft)}
+.stitem .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stb{flex:none;font-size:10.5px;font-weight:600;background:var(--wait);color:var(--panel);border-radius:9px;padding:0 6px;line-height:1.5}
+.sterr{font-size:12px;color:var(--bad);padding:4px 8px 4px 33px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.stv .stpurp{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.stv .stme{font-size:12px;color:var(--muted);white-space:nowrap}
+.stv .tabs .kc,.stv .pbar .kc{font-size:10.5px;color:var(--muted);border:1px solid var(--line2);border-radius:8px;padding:0 5px;line-height:1.4;margin-left:4px}
+.stlist{flex:1;min-height:0;overflow:auto;padding:12px 16px 24px}
+.stcard{border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-bottom:8px}
+.stcard .h{display:flex;gap:8px;align-items:center;cursor:pointer}
+.stcard .tt,.strow .tt{font-weight:600;flex:1;min-width:0;overflow-wrap:anywhere}
+.stkind{flex:none;font-size:11px;border:1px solid var(--line2);border-radius:4px;padding:0 5px;color:var(--muted)}
+.stkind.k-change{border-color:var(--wait);color:var(--wait)}
+.stst{flex:none;font-size:11px;border-radius:4px;padding:0 5px;background:var(--soft);color:var(--muted)}
+.stst.s-pending{color:var(--wait)}.stst.s-approved,.stst.s-done{color:var(--ok)}.stst.s-rejected,.stst.s-failed{color:var(--bad)}
+.stmeta{font-size:12px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+.stsum{font-size:12.5px;margin-top:4px;color:var(--text)}
+.stbody{margin-top:8px;border-top:1px solid var(--line);padding-top:6px;font-size:13px}
+.stact{display:flex;gap:6px;align-items:center;margin-top:8px}.stact input{flex:1;padding:4px 8px;font-size:12.5px}
+.stwait{font-size:12px;color:var(--muted);margin-top:6px}
+.strow{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start;padding:8px 4px;border-top:1px solid var(--line)}
+.strow .stbtns{display:flex;gap:4px}
+.stadd{display:flex;gap:6px;margin-bottom:10px}.stadd input{padding:5px 8px;font-size:12.5px}.stadd #stBTitle{flex:1.2}.stadd #stBWhy{flex:1}
+.stempty{color:var(--muted);font-size:12.5px;padding:18px 4px}
+.stlinks{max-height:300px;overflow:auto;margin-top:6px}
 .rci{display:flex;align-items:center;gap:8px;padding:5px 8px 5px 33px;border-radius:var(--r);cursor:pointer;font-size:12.5px;color:var(--text)}
 .rci:hover{background:var(--soft)}.rci.on{background:var(--accent-soft)}.rci.blocked{color:var(--muted)}
 .rci .ct{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -411,6 +438,8 @@ html[lang=en] .dlg .hint{word-break:normal;overflow-wrap:anywhere}
   <div class="snav"><button class="ghost srow" id="btnCreate" title="새 대화나 새 과제를 만듭니다"><span class="si" data-ic="plus"></span>새로 만들기</button>
     <button class="ghost srow" id="btnSearch" title="모든 과제의 대화에서 찾습니다 (Ctrl+K)"><span class="si" data-ic="search"></span>검색<kbd>Ctrl+K</kbd></button></div>
   <div class="sscroll">
+    <div class="ssec" data-sec="stand" id="stSec" hidden><span class="si" data-ic="stand"></span><span>상시 과제</span><span class="sc" id="scStand"></span></div>
+    <div class="plist" id="stlist"></div>
     <div class="ssec" data-sec="proj"><span class="si" data-ic="proj"></span><span>과제</span><span class="sc" id="scProj"></span></div>
     <div class="plist" id="plist"></div>
     <div class="ssec" data-sec="recent"><span class="si" data-ic="chat"></span><span>최근 대화</span><span class="sc" id="scRecent"></span></div>
@@ -1034,7 +1063,7 @@ async function loadRecent(){try{S.recent=await api("/api/chats/recent")}catch(e)
   const home=S.projects.find(p=>p.kind==="chats");if(home)try{S.trash[home.id]=await api("/api/project/trash?id="+home.id)}catch(e){}
   renderRecent()}
 function scheduleRecent(){clearTimeout(recentT);recentT=setTimeout(loadRecent,1500)}
-function createMenu(btn){ouiMenu(btn,[["새 대화",newChat,false,"Ctrl+N"],["새 과제",dlgNew]])}
+function createMenu(btn){ouiMenu(btn,[["새 대화",newChat,false,"Ctrl+N"],["새 과제",dlgNew],[S.st.conf&&S.st.conf.configured?"상시 서버 연결 설정":"상시 서버 연결",dlgStanding]])}
 async function chatHome(){const p=await api("/api/chats/home",{lang:I18N.lang});if(!S.projects.find(x=>x.id===p.id))await loadState();return S.projects.find(x=>x.id===p.id)}
 async function parkGeneral(keep){   // 일반 대화는 쉬고 있는 것을 둘까지만 켜 두고 오래된 것부터 끈다(다시 누르면 이어서 연다)
   const home=S.projects.find(p=>p.kind==="chats");if(!home)return;
@@ -1071,6 +1100,7 @@ function dlgSearch(){
   q.onkeydown=e=>{if(e.key==="Enter"&&rows.length){e.preventDefault();go(rows[0])}if(e.key==="Escape")d.remove()};
 }
 function renderSide(){
+  renderStandSide();
   const tab=S.cur?S.tab[S.cur]:null;
   const fold=sideFold();$("#scProj").textContent=fold.proj?"▸":"▾";
   if(fold.proj){$("#plist").innerHTML="";renderRecent();return}
@@ -1159,6 +1189,119 @@ function dlgTrash(p){
       <div class="foot"><button data-cancel>취소</button><button class="primary danger" data-ok>완전히 지우기</button></div>`,
       async()=>{await api("/api/chat/purge",{project:p.id,file:b.dataset.purge});toast("완전히 지웠습니다");
         b.closest(".mrow").remove();await after()})});
+}
+/* ---------- 상시 과제: 늘 켜져 있는 서버(saia_runner.py)의 제안, 결정, 필요 목록 ---------- */
+const ST_KIND={update:"자료 갱신",improve:"업무 개선",change:"정본 변경",other:"기타"};
+const ST_STAT={pending:"승인 대기",approved:"승인됨",rejected:"거절함",done:"반영함",failed:"반영 실패"},BL_STAT={open:"열림",done:"해결함",dropped:"접음"};
+S.st={conf:null,board:{},tab:{},open:{},items:{},err:null};
+function stCur(){return S.cur&&String(S.cur).startsWith("st:")?S.cur.slice(3):null}
+async function loadStanding(force){
+  try{S.st.conf=await api("/api/standing"+(force?"?force=1":""))}catch(e){S.st.conf=null}
+  renderStandSide();const id=stCur();if(id){await loadBoard(id);if(stCur()===id)renderMain()}}
+async function loadBoard(id){try{S.st.board[id]=await api("/api/standing/board?id="+encodeURIComponent(id));S.st.err=null}catch(e){S.st.err=e.message}}
+function renderStandSide(){
+  const c=S.st.conf,sec=$("#stSec"),el=$("#stlist");if(!sec||!el)return;
+  const on=!!(c&&c.configured);sec.hidden=!on;if(!on){el.innerHTML="";return}
+  const fold=sideFold();$("#scStand").textContent=fold.stand?"▸":"▾";if(fold.stand){el.innerHTML="";return}
+  if(c.error){el.innerHTML=`<div class="sterr" title="${esc(c.error)}">${esc(c.error)}</div>`;return}
+  el.innerHTML=c.projects.length?c.projects.map(p=>{const n=(p.counts||{}).pending||0;
+      return `<div class="stitem ${S.cur==="st:"+p.id?"on":""}" data-st="${esc(p.id)}" title="${esc(p.purpose||p.name||p.id)}"><span class="nm" data-notr>${esc(p.name||p.id)}</span>${n?`<span class="stb" title="승인 대기 ${n}건">${n}</span>`:""}</div>`}).join("")
+    :'<div class="muted" style="padding:4px 8px 4px 33px;font-size:12px">서버에 상시 과제가 없습니다</div>';
+  el.querySelectorAll("[data-st]").forEach(d=>d.onclick=()=>openStanding(d.dataset.st));
+}
+async function openStanding(id){S.cur="st:"+id;S.viewFile=null;render();await loadBoard(id);if(stCur()===id)renderMain()}
+function stCanDecide(p,x){const c=S.st.conf||{};if(c.admin)return true;
+  const me=c.name,own=String(x.owners||"").split(",").map(s=>s.trim()).filter(Boolean),leads=p.leads||[];
+  if(own.length)return own.includes(me)||leads.includes(me);if(leads.length)return leads.includes(me);return true}
+function stWho(s){return `<span data-notr>${esc(s)}</span>`}
+function stBy(x){return x.by==="agent on server"?"<span>서버 에이전트</span>":stWho(x.by||x.sent_by||"")}   // 서버의 에이전트가 inbox에 둔 것
+function stCard(p,x){
+  const open=!!S.st.open[x.id],item=S.st.items[x.id],can=x.status==="pending"&&stCanDecide(p,x);
+  const meta=[`<span data-notr>${esc(x.id)}</span>`,`<span>${esc(x.created||"")}</span>`,`<span>올린 이</span> ${stBy(x)}`];
+  if(x.area)meta.push(`<span>영역</span> ${stWho(x.area)}`);
+  if(x.owners)meta.push(`<span>관할</span> ${stWho(x.owners)}`);
+  if(x.target)meta.push(`<span>대상</span> ${stWho(x.target)}`);
+  let foot="";
+  if(x.status==="pending")foot=can?`<div class="stact"><input data-note placeholder="메모(선택, 결정 기록에 남습니다)"><button class="primary sm" data-dec="approve">승인</button><button class="sm" data-dec="reject">거절</button></div>`
+    :`<div class="stwait">${x.owners?`<span>관할자의 결정을 기다립니다</span> (${stWho(x.owners)})`:"<span>리드의 결정을 기다립니다</span>"}</div>`;
+  else if(x.decided_by)foot=`<div class="stwait"><span>${esc(ST_STAT[x.status==="approved"||x.status==="rejected"?x.status:"approved"])}</span> · ${stWho(x.decided_by)} · <span>${esc(x.decided_at||"")}</span>${x.note?` · ${stWho(x.note)}`:""}${x.result?` · <span>결과</span> ${stWho(x.result)}`:""}</div>`;
+  const body=open?(item?`<div class="stbody md">${md(item.body||"")}</div>`:'<div class="stbody muted">불러오는 중</div>'):(x.summary?`<div class="stsum" data-notr>${esc(x.summary)}</div>`:"");
+  return `<div class="stcard" data-rid="${esc(x.id)}"><div class="h" data-tog="1" title="${open?"접기":"펴서 본문 보기"}"><span class="stkind k-${esc(x.kind)}">${esc(ST_KIND[x.kind]||"기타")}</span><span class="tt" data-notr>${esc(x.title)}</span><span class="stst s-${esc(x.status)}">${esc(ST_STAT[x.status]||x.status)}</span></div>
+    <div class="stmeta">${meta.join(" · ")}</div>${body}${foot}</div>`}
+function stBacklog(b){
+  const open=b.backlog.filter(x=>x.status==="open").reverse(),past=b.backlog.filter(x=>x.status!=="open").reverse();
+  const row=x=>`<div class="strow" data-bid="${esc(x.id)}"><div><div class="tt" data-notr>${esc(x.title)}</div>${x.summary?`<div class="stsum" data-notr>${esc(x.summary)}</div>`:""}
+      <div class="stmeta"><span data-notr>${esc(x.id)}</span> · <span>${esc(x.created||"")}</span> · <span>올린 이</span> ${stBy(x)}${x.area?` · <span>영역</span> ${stWho(x.area)}`:""}${x.changed_by?` · <span>${esc(BL_STAT[x.status]||x.status)}</span> ${stWho(x.changed_by)}`:""}</div></div>
+      <div class="stbtns">${x.status==="open"?'<button class="sm" data-bst="done">해결함</button><button class="sm ghost" data-bst="dropped">접기</button>':'<button class="sm ghost" data-bst="open">다시 열기</button>'}</div></div>`;
+  return `<div class="stadd"><input id="stBTitle" placeholder="필요한 자료, 검사, 정의를 한 줄로"><input id="stBWhy" placeholder="왜 필요한지, 어디에 쓰는지(선택)"><button class="primary sm" id="stBAdd">보태기</button></div>
+    ${open.length?open.map(row).join(""):'<div class="stempty">열린 항목이 없습니다</div>'}
+    ${past.length?`<div class="tsec">해결했거나 접은 항목</div>${past.map(row).join("")}`:""}`}
+function stDecisions(b){
+  return b.decisions.length?b.decisions.map(x=>`<div class="strow"><div><div class="tt"><span class="stst s-${esc(x.decision)}">${esc(ST_STAT[x.decision]||x.decision)}</span> <span data-notr>${esc(x.title||x.proposal)}</span></div>
+      ${x.summary?`<div class="stsum" data-notr>${esc(x.summary)}</div>`:""}<div class="stmeta"><span data-notr>${esc(x.id)}</span> · <span data-notr>${esc(x.proposal)}</span> · ${stWho(x.by)} · <span>${esc(x.at||"")}</span>${x.area?` · <span>영역</span> ${stWho(x.area)}`:""}</div></div></div>`).join("")
+    :'<div class="stempty">아직 결정한 제안이 없습니다</div>'}
+function renderStanding(){
+  const id=stCur(),m=$("#main"),b=S.st.board[id],c=S.st.conf||{};
+  if(!b){m.innerHTML=`<div class="view"><div class="empty">${S.st.err?esc(S.st.err):"불러오는 중"}</div></div>`;return}
+  const p=b.project,tab=S.st.tab[id]||"pending",props=b.proposals.slice().reverse();
+  const g={pending:props.filter(x=>x.status==="pending"),approved:props.filter(x=>x.status==="approved"),past:props.filter(x=>!["pending","approved"].includes(x.status))};
+  const nb=b.backlog.filter(x=>x.status==="open").length,linked=S.projects.filter(x=>x.standing===id);
+  const tabs=[["pending","승인 대기",g.pending.length],["approved","반영 기다림",g.approved.length],["past","지난 제안",0],["backlog","필요 목록",nb],["decisions","결정 기록",0]];
+  const empty={pending:"승인을 기다리는 제안이 없습니다",approved:"승인했지만 아직 반영하지 않은 제안이 없습니다",past:"지난 제안이 없습니다"};
+  const body=tab==="backlog"?stBacklog(b):tab==="decisions"?stDecisions(b):(g[tab].length?g[tab].map(x=>stCard(p,x)).join(""):`<div class="stempty">${empty[tab]}</div>`);
+  m.innerHTML=`<div class="view stv"><div class="pbar gen"><span class="title" data-notr>${esc(p.name||id)}</span><span class="stpurp" data-notr title="${esc(p.purpose||"")}">${esc(p.purpose||"")}</span><span class="sp"></span>
+      <span class="stme" title="상시 서버에 연결한 이름">${stWho(c.name||"")}${c.admin?" · <span>관리자</span>":""}</span>
+      <button class="ghost" id="stLink" title="이 PC의 과제와 이으면 그 과제의 에이전트가 이 상시 과제에 제안과 필요 항목을 올릴 수 있습니다">이 PC 과제와 잇기${linked.length?` <span class="kc">${linked.length}</span>`:""}</button>
+      <button class="ghost" id="stPropose">제안 올리기</button><button class="ghost" id="stRefresh" title="서버에서 다시 받습니다">새로 고침</button></div>
+    <div class="tabs">${tabs.map(([k,l,n])=>`<div class="tab ${k===tab?"on":""}" data-sttab="${k}">${l}${n?`<span class="kc">${n}</span>`:""}</div>`).join("")}<span class="sp"></span></div>
+    <div class="stlist">${body}</div></div>`;
+  m.querySelectorAll("[data-sttab]").forEach(d=>d.onclick=()=>{S.st.tab[id]=d.dataset.sttab;renderStanding()});
+  $("#stRefresh").onclick=()=>loadStanding(true);$("#stPropose").onclick=()=>dlgStPropose(id,p);$("#stLink").onclick=()=>dlgStLink(id,p);
+  m.querySelectorAll(".stcard [data-tog]").forEach(h=>h.onclick=async()=>{const rid=h.closest(".stcard").dataset.rid;S.st.open[rid]=!S.st.open[rid];renderStanding();
+    if(S.st.open[rid]&&!S.st.items[rid]){try{S.st.items[rid]=await api(`/api/standing/item?id=${encodeURIComponent(id)}&rid=${encodeURIComponent(rid)}`)}catch(e){toast(e.message);S.st.open[rid]=false}if(stCur()===id)renderStanding()}});
+  m.querySelectorAll(".stcard [data-dec]").forEach(btn=>btn.onclick=async()=>{const card=btn.closest(".stcard"),rid=card.dataset.rid,note=card.querySelector("[data-note]").value.trim(),dec=btn.dataset.dec;
+    if(dec==="reject"&&!note&&!confirm(T("메모 없이 거절합니다. 올린 사람에게 까닭이 남지 않습니다. 그래도 거절할까요?")))return;
+    card.querySelectorAll("button").forEach(x=>x.disabled=true);
+    try{await api("/api/standing/decide",{id,rid,decision:dec,note});toast(dec==="approve"?"승인했습니다":"거절했습니다");await loadStanding(true)}catch(e){toast(e.message);card.querySelectorAll("button").forEach(x=>x.disabled=false)}});
+  const add=$("#stBAdd");if(add)add.onclick=async()=>{const title=$("#stBTitle").value.trim();if(!title){$("#stBTitle").focus();return}
+    try{await api("/api/standing/backlog",{id,title,why:$("#stBWhy").value.trim()});await loadStanding(true)}catch(e){toast(e.message)}};
+  m.querySelectorAll(".strow [data-bst]").forEach(btn=>btn.onclick=async()=>{try{await api("/api/standing/backlog/status",{id,rid:btn.closest(".strow").dataset.bid,status:btn.dataset.bst});await loadStanding(true)}catch(e){toast(e.message)}});
+}
+function dlgStanding(){
+  const c=S.st.conf||{};
+  const d=dialog(`<h4>상시 서버 연결</h4>
+    <div class="hint" style="margin-top:0">늘 켜져 있는 서버(saia_runner.py)가 상시 과제의 제안, 결정 기록, 필요 목록을 보관합니다. 서버 관리자에게 받은 주소와 내 키를 넣으세요.</div>
+    <label>서버 주소</label><input id="stUrl" placeholder="http://서버:8790" value="${esc(c.url||"")}">
+    <label>내 키</label><input id="stKey" type="password" placeholder="${c.configured?"바꿀 때만 넣으세요":"saia_로 시작하는 키"}">
+    <div class="hint"><span>키는 이 PC의 runtime 폴더에만 저장하고 화면으로 다시 보내지 않습니다.</span>${c.name?` <span>지금 연결한 이름:</span> <span data-notr>${esc(c.name)}</span>`:""}</div>
+    <div class="foot">${c.configured?'<button id="stOff" style="margin-right:auto">연결 끊기</button>':""}<button data-cancel>취소</button><button class="primary" data-ok>연결</button></div>`,
+    async dd=>{const url=dd.querySelector("#stUrl").value.trim();if(!url)throw new Error("서버 주소를 넣어 주세요");
+      const r=await api("/api/standing/settings",{url,key:dd.querySelector("#stKey").value.trim()});toast(`${r.name} 이름으로 연결했습니다`);await loadStanding(true)});
+  const off=d.querySelector("#stOff");if(off)off.onclick=async()=>{await api("/api/standing/settings",{url:""});d.remove();if(stCur())S.cur=null;await loadStanding(true);render()};
+}
+function dlgStPropose(id,p){
+  const areas=Object.keys(p.areas||{});
+  dialog(`<h4>제안 올리기</h4>
+    <label>제목</label><input id="spTitle" placeholder="무엇을 바꾸는지 한 줄로">
+    <label>종류</label><select id="spKind">${Object.entries(ST_KIND).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("")}</select>
+    <label>영역</label><input id="spArea" list="spAreas" placeholder="관할자를 정합니다(모르면 비웁니다)"><datalist id="spAreas">${areas.map(a=>`<option value="${esc(a)}">`).join("")}</datalist>
+    <label>대상</label><input id="spTarget" placeholder="예: tables/indicators.csv의 행 이름(선택)">
+    <label>내용</label><textarea id="spBody" rows="7" placeholder="바꾸려는 것(바뀌기 전과 뒤), 근거(자료 이름, 표 번호, 조회 날짜), 승인하면 할 일"></textarea>
+    <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>올리기</button></div>`,
+    async dd=>{const v=s=>dd.querySelector(s).value.trim(),title=v("#spTitle");if(!title)throw new Error("제목을 넣어 주세요");
+      const r=await api("/api/standing/propose",{id,title,kind:v("#spKind"),area:v("#spArea"),target:v("#spTarget"),body:v("#spBody")});
+      toast(`제안 ${r.id}을 올렸습니다`);S.st.tab[id]="pending";await loadStanding(true)}).querySelector(".dlg").classList.add("wide");
+}
+function dlgStLink(id,p){
+  const projs=S.projects.filter(x=>x.kind!=="chats");
+  if(!projs.length){toast("이 PC에 과제가 없습니다. 먼저 과제를 만드세요");return}
+  dialog(`<h4>이 PC 과제와 잇기</h4>
+    <div class="hint" style="margin-top:0">이은 과제의 에이전트는 정본을 직접 고치지 않고 이 상시 과제에 제안을 올리고, 부족한 자료를 필요 목록에 보탭니다. 이미 열려 있는 대화는 다시 열면 도구가 보입니다.</div>
+    <div class="stlinks">${projs.map(x=>`<label class="chk"><input type="checkbox" value="${esc(x.id)}" ${x.standing===id?"checked":""}><span data-notr>${esc(x.name)}</span>${x.standing&&x.standing!==id?` <span class="muted">(다른 상시 과제와 이어져 있음)</span>`:""}</label>`).join("")}</div>
+    <div class="foot"><button data-cancel>취소</button><button class="primary" data-ok>저장</button></div>`,
+    async dd=>{for(const box of dd.querySelectorAll(".stlinks input")){const x=projs.find(y=>y.id===box.value),was=x.standing===id;
+        if(box.checked!==was)await api("/api/standing/link",{project:x.id,standing:box.checked?id:""})}
+      await loadState();render()});
 }
 function render(){renderSide();renderMain()}
 function renderGeneral(p){   // 일반 대화(대화 공간): 탭 줄과 작업 현황 없이 대화 하나만 크게
@@ -1261,6 +1404,7 @@ function dlgMoveChat(c){
       toast(`「${p.name}」 과제로 옮겼습니다`+(res.moved.length?` (파일 ${res.moved.length}개)`:""));loadRecent();await reopenChat(p,res.file)});
 }
 function renderMain(){
+  if(stCur()){renderStanding();return}
   const p=curProject(),m=$("#main");
   if(p&&p.kind==="chats"){renderGeneral(p);return}
   if(!p&&S.booting){m.innerHTML="";return}   // 켜는 중: 새 대화 화면이 곧 열린다
@@ -1389,6 +1533,7 @@ const IC={retry:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4.6M4 5
   plus:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>',
   search:'<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>',
   proj:'<svg viewBox="0 0 24 24"><path d="M3.5 9.5h17v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M5.5 6.5h13M8 3.5h8"/></svg>',
+  stand:'<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3.5h6v1M8.5 12.5l2.2 2.2 4.8-4.7"/></svg>',
   chat:'<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 0-6.9 12.1L4 20l4-1.1A8 8 0 1 0 12 4z"/></svg>',
   folder:'<svg viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>',
   rule:'<svg viewBox="0 0 24 24"><path d="M6.5 4h11v16l-5.5-3.8L6.5 20z"/><path d="M12 7.5v5M9.5 10h5"/></svg>',
@@ -1922,13 +2067,14 @@ async function resync(){   // 연결이 돌아오면 대화 기록을 새로 받
   const keep={};for(const [id,c] of Object.entries(S.chats))keep[id]={_draft:c._draft,_atts:c._atts,_open:c._open};
   S.chats={};
   try{await loadState();for(const id in keep)if(S.chats[id])for(const k in keep[id])if(keep[id][k]!==undefined)S.chats[id][k]=keep[id][k];
-    if(S.cur&&!S.projects.find(p=>p.id===S.cur))S.cur=firstProject();render()}catch(e){}
+    if(S.cur&&!stCur()&&!S.projects.find(p=>p.id===S.cur))S.cur=firstProject();render();loadStanding()}catch(e){}
 }
 function listen(){
   const es=new EventSource("/api/events");let lost=false;
   es.onerror=()=>{lost=true};
   es.onopen=async()=>{if(!lost)return;lost=false;await resync()};
   es.onmessage=m=>{const e=JSON.parse(m.data);
+    if(e.kind==="standing"){loadStanding();return}   // 상시 과제에 제안이나 결정이 생겼다
     if(e.kind==="agent_options"){S.agentOpts[e.agent]=e.options;refreshHome();return}   // 서버가 미리 받은 설정 목록
     if(e.kind==="app_update"){const was=S.upd&&S.upd.newer;S.upd=e.info;renderVer();if(!was)toast(`새 버전 ${e.info.latest}이(가) 나왔습니다. 왼쪽 아래 버전에서 업데이트할 수 있습니다`);return}
     let c=S.chats[e.chat];
@@ -1975,6 +2121,7 @@ window.I18N_KEEP=()=>{   // 한/EN을 바꾸면 화면을 새로 고치므로, �
 (async()=>{try{S.open=JSON.parse(localStorage.getItem("__LSP__-open")||"{}")}catch(e){S.open={}}
   let keep=null;try{keep=JSON.parse(sessionStorage.getItem("__LSP__-keep")||"null");sessionStorage.removeItem("__LSP__-keep")}catch(e){}
   await loadState();S.cur=null;S.booting=true;render();listen();runCheck();loadTools();loadUpdate();loadRecent();loadRules();
+  loadStanding();setInterval(()=>{if(S.st.conf&&S.st.conf.configured)loadStanding()},60000);   // 상시 과제의 승인 대기 수는 1분마다 새로
   const kp=keep&&keep.cur&&S.projects.find(p=>p.id===keep.cur);
   if(kp){   // 한/EN을 바꾸고 새로 고친 경우: 보던 화면으로 돌아간다
     S.booting=false;S.cur=kp.id;if(keep.tab)S.tab[kp.id]=keep.tab;Object.assign(S.shown,keep.shown||{});S.gdraft=keep.gdraft||"";
@@ -1983,6 +2130,7 @@ window.I18N_KEEP=()=>{   // 한/EN을 바꾸면 화면을 새로 고치므로, �
     render();if(keep.art)openArt(kp,keep.art);
     requestAnimationFrame(()=>{const box=$("#view .msgs");if(box&&!keep.bottom&&keep.top!=null)box.scrollTop=keep.top;
       const ta=$("#view .composer textarea")||$("#gq");if(ta&&ta.value)ta.dispatchEvent(new Event("input"))})}
+  else if(keep&&keep.cur&&String(keep.cur).startsWith("st:")){S.booting=false;openStanding(keep.cur.slice(3))}
   else newChat(true);   // 앱을 켜면 새 대화 화면에서 시작한다(과제는 왼쪽에서 고른다)
   Object.keys(S.open).filter(id=>S.open[id]&&S.projects.find(p=>p.id===id)).forEach(loadPast)})();
 </script>

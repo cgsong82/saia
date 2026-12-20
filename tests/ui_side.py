@@ -79,7 +79,7 @@ try:
 
         # 1) 맨 위 줄과 구역 머리, 버전 번호가 붙은 번역 사전(업데이트 뒤 옛 사본을 쓰지 않게)
         assert pg.locator("#btnCreate svg").count() == 1 and pg.locator("#btnSearch svg").count() == 1
-        heads = pg.locator("aside .ssec").all_inner_texts()
+        heads = pg.locator("aside .ssec:not([hidden])").all_inner_texts()   # 상시 과제 구역은 연결 전에는 숨는다
         assert heads[0].startswith("과제") and "최근 대화" in heads[1] and pg.locator("#btnNew").count() == 0, heads
         assert pg.evaluate("()=>!!document.querySelector('script[src^=\"/i18n-en.js?v=\"]')")
         assert "아직 대화가 없습니다" in pg.locator("#rlist").inner_text()

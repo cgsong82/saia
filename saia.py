@@ -37,7 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-APP_VERSION = "0.7.0"
+APP_VERSION = "0.8.0"
 FROZEN = bool(getattr(sys, "frozen", False))   # PyInstaller로 묶은 SAIA.exe로 실행 중인지
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))   # 프로그램과 함께 묶인 파일(web, templates, 다리)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent   # 설정과 기록을 두는 폴더(exe는 exe 옆)
@@ -63,6 +63,7 @@ USAGE_FILE = ROOT / "runtime" / "usage.json"   # 에이전트별로 마지막에
 USE_FILE = ROOT / "runtime" / "agent_use.json"   # 모델 상태 창에서 '쓰지 않음'으로 둔 모델
 OPTIONS_FILE = ROOT / "runtime" / "agent_options.json"   # 에이전트별로 마지막에 받은 설정 목록(이름 표시용)
 KEY_FILE = ROOT / "runtime" / "api_key.txt"   # 설정 창에서 넣은 키(설정 파일에는 키를 적지 않는다)
+STANDING_FILE = ROOT / "runtime" / "standing.json"   # 상시 서버 주소와 내 키(배포할 때 넣지 않는 runtime 안)
 IS_WIN = os.name == "nt"
 HIDE = 0x08000000 if IS_WIN else 0   # CREATE_NO_WINDOW: 검은 창 없이 켠 앱에서 명령 창이 번쩍이지 않게 한다
 RULE_FILES = {"claude.md", "agents.md", "gemini.md", "purpose.md", "definitions.md"}
@@ -118,6 +119,7 @@ DEFAULT_CONFIG = {
     "touch_window": 600,   # 다른 대화가 이 시간(초) 안에 같은 파일을 고쳤으면 알린다
     "background_max": 1800,   # '하위 에이전트 작업 중'을 이 시간(초)보다 오래 두지 않는다
     "agents": {},
+    "standing_url": "",   # 상시 서버(saia_runner.py) 주소. 비우면 화면에서 넣는다(설정 묶음에서 미리 줄 수 있다)
 }
 
 
@@ -4639,6 +4641,8 @@ def chat_tools(chat):
     tools = list(CHAT_TOOLS)
     if chat.role == "main" and load_memory()["enabled"]:
         tools += MEMORY_TOOLS
+    if chat_standing(chat):
+        tools += STANDING_TOOLS
     if chat.role == "main":
         r = chat.team_roles()
         tools.insert(2, {"name": "ask_role", "description": (
@@ -4676,6 +4680,9 @@ def chat_instructions(chat):
         text += (f" 과제 폴더에 {DEFS_NAME}(자료 정의)가 있으면 쓰는 자료와 버전, 용어, 단위와 표기는 그 파일을 따르고, "
                  "정의와 다르게 조회하거나 계산해야 하면 답에서 밝힌다. 자료 정의는 사람이 정한다. 사람이 고쳐 달라고 할 때만 고치고, "
                  "그때 「쓰는 자료와 버전」의 자료는 그 아래 표(머리 줄 「| 자료 | 버전 | 표 |」, 영어 과제는 「| Data | Version | Tables |」)에 한 줄씩 적는다. 답에 맞추려고 스스로 고치지 않는다.")
+    if chat_standing(chat):
+        text += (" 이 과제는 상시 과제와 이어져 있다. 관리 표(정본)를 바꾸거나 자료를 갱신하거나 업무 방식을 고치려면 직접 고치지 말고 "
+                 "propose_change로 제안하고, 관할자의 승인을 기다린다. 일하다 부족하다고 본 자료, 검사, 정의는 add_backlog로 필요 목록에 보탠다.")
     if chat.refs:
         text += (" 참고 폴더: " + ", ".join(chat.refs) + ". 참고 폴더의 파일은 읽기만 하고 고치거나 지우지 않는다. "
                  "만든 결과는 과제 폴더에 저장한다.")
@@ -4946,6 +4953,8 @@ def mcp_handle(chat, m):
                 text = tool_add_worklog(chat, args)
             elif name in ("remember", "update_memory", "forget"):
                 text = tool_memory(chat, name, args)
+            elif name in ("propose_change", "add_backlog"):
+                text = tool_standing(chat, name, args)
             elif name == "chat_view_guide":
                 text = view_guide()
                 if chat is not None:
@@ -4956,6 +4965,160 @@ def mcp_handle(chat, m):
         except Exception as e:  # noqa: BLE001
             return ok({"content": [{"type": "text", "text": str(e)}], "isError": True})
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"지원하지 않는 요청: {method}"}}
+
+
+# ------------------------------------------------------------------------------------------ 상시 과제(상시 서버)
+# 상시 과제의 기록(제안, 결정, 필요 목록, 관리 표)은 늘 켜져 있는 서버(saia_runner.py)에 있다. 이 앱은 사람별 키로 그 서버에
+# 묻고 승인한다. 키는 화면 밖(브라우저)으로 내보내지 않고 이 앱이 대신 부른다.
+STANDING_CACHE = {"t": 0, "data": None}
+STANDING_KINDS = {"update": "자료 갱신", "improve": "업무 개선", "change": "정본 변경", "other": "기타"}
+
+
+def standing_conf():
+    st = _read_json(STANDING_FILE, {})
+    url = (st.get("url") or CFG.get("standing_url") or "").strip().rstrip("/")
+    return {"url": url, "key": (st.get("key") or "").strip()}
+
+
+def standing_call(path, body=None, conf=None, timeout=10):
+    c = conf or standing_conf()
+    if not c["url"] or not c["key"]:
+        raise ValueError("상시 서버에 연결하지 않았습니다")
+    req = urllib.request.Request(c["url"] + path, method="POST" if body is not None else "GET",
+                                 data=json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None,
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {c['key']}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310  사람이 넣은 상시 서버 주소
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read().decode("utf-8")).get("error", "")
+        except ValueError:
+            msg = ""
+        if e.code == 401:
+            raise ValueError("상시 서버가 이 키를 모릅니다. 키를 다시 넣어 주세요") from None
+        if e.code == 403:
+            raise ValueError("이 일은 관할자만 할 수 있습니다" + (f"({msg})" if msg else "")) from None
+        if e.code == 404:
+            raise ValueError("상시 서버에서 찾지 못했습니다") from None
+        if msg.startswith("already "):
+            raise ValueError("이미 결정한 제안입니다") from None
+        if msg.endswith(" is empty"):
+            raise ValueError("제목이 비어 있습니다") from None
+        raise ValueError(f"상시 서버: {msg or e.code}") from None
+    except (urllib.error.URLError, OSError) as e:
+        raise ValueError(f"상시 서버에 닿지 않습니다({getattr(e, 'reason', e)})") from None
+
+
+def standing_state(force=False):
+    """화면 왼쪽 「상시 과제」 목록: 연결 여부, 내 이름, 과제별 승인 대기 수. 20초 동안은 받은 것을 다시 쓴다."""
+    c = standing_conf()
+    if not c["url"] or not c["key"]:
+        return {"configured": False, "url": c["url"], "projects": []}
+    if not force and STANDING_CACHE["data"] and time.time() - STANDING_CACHE["t"] < 20:
+        return STANDING_CACHE["data"]
+    try:
+        me = standing_call("/api/whoami", conf=c, timeout=6)
+        data = {"configured": True, "url": c["url"], "name": me.get("name", ""), "admin": bool(me.get("admin")),
+                "version": me.get("version", ""), "projects": standing_call("/api/projects", conf=c, timeout=8)["projects"]}
+    except ValueError as e:
+        data = {"configured": True, "url": c["url"], "error": str(e), "projects": []}
+    STANDING_CACHE.update(t=time.time(), data=data)
+    return data
+
+
+def standing_save(url, key=""):
+    url = (url or "").strip().rstrip("/")
+    if url and not re.match(r"^https?://", url):
+        raise ValueError("주소는 http:// 또는 https://로 시작해야 합니다")
+    old = standing_conf()
+    conf = {"url": url, "key": (key or "").strip() or old["key"]}
+    if url:
+        me = standing_call("/api/whoami", conf=conf, timeout=8)   # 맞는 주소와 키인지 먼저 확인
+    STANDING_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STANDING_FILE.write_text(json.dumps(conf if url else {}, ensure_ascii=False), encoding="utf-8")
+    STANDING_CACHE.update(t=0, data=None)
+    return {"ok": True, "name": me.get("name", "") if url else ""}
+
+
+def standing_id(sid):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", sid or ""):
+        raise ValueError("상시 과제를 찾지 못했습니다")
+    return sid
+
+
+def standing_rec(rid):
+    if not re.fullmatch(r"[PDB]-\d{8}-\d{3}", rid or ""):
+        raise ValueError("항목 번호가 맞지 않습니다")
+    return rid
+
+
+def standing_after(res):
+    STANDING_CACHE.update(t=0, data=None)
+    BUS.emit({"kind": "standing", "t": time.time()})
+    return res
+
+
+def standing_link(pid, sid):
+    """이 PC의 과제를 상시 과제와 잇는다. 이은 과제의 대화는 제안과 필요 목록 도구를 받는다. sid가 비면 끊는다."""
+    with PROJ_LOCK:
+        items = load_projects()
+        p = next((x for x in items if x["id"] == pid), None)
+        if p is None:
+            raise ValueError("과제를 찾지 못했습니다")
+        if sid:
+            p["standing"] = standing_id(sid)
+        else:
+            p.pop("standing", None)
+        save_projects(items)
+    BUS.emit({"kind": "standing", "t": time.time()})
+    return {"ok": True}
+
+
+STANDING_TOOLS = [
+    {"name": "propose_change", "description": (
+        "이 과제와 이어진 상시 과제에 제안을 올린다. 관리 표(정본)를 바꾸거나 자료를 갱신하거나 업무 방식을 고치려면 직접 고치지 말고 "
+        "이 도구로 제안한다. 관할자가 승인하면 그때 처리한다. 제안 하나에는 한 가지 일만 담는다."),
+     "inputSchema": {"type": "object", "properties": {
+         "title": {"type": "string", "description": "한 줄 제목(무엇을 바꾸는지)"},
+         "kind": {"type": "string", "enum": list(STANDING_KINDS), "description": "update=자료 갱신, improve=업무 개선, change=정본 변경, other=기타"},
+         "area": {"type": "string", "description": "영역(관할자를 정하는 데 쓴다). 모르면 비운다"},
+         "target": {"type": "string", "description": "바꿀 대상(예: tables/indicators.csv의 행 이름)"},
+         "body": {"type": "string", "description": "Markdown. 「바꾸려는 것」(바뀌기 전과 뒤의 값), 「근거」(자료 이름, 표 번호, 조회 날짜), 「승인하면 할 일」을 적는다"}},
+         "required": ["title", "body"]}},
+    {"name": "add_backlog", "description": (
+        "이 과제와 이어진 상시 과제의 필요 목록에 한 줄을 보탠다. 일하다 부족하다고 본 자료, 검사, 정의를 적는다. 승인은 필요 없다."),
+     "inputSchema": {"type": "object", "properties": {
+         "title": {"type": "string", "description": "필요한 것 한 줄"},
+         "why": {"type": "string", "description": "왜 필요한지, 어디에 쓰는지"},
+         "area": {"type": "string", "description": "영역(선택)"}},
+         "required": ["title"]}},
+]
+
+
+def chat_standing(chat):
+    """이 대화의 과제가 이어진 상시 과제 ID. 대화를 연 뒤에 이을 수도 있으므로 과제 목록에서 새로 읽는다."""
+    if chat is None or not chat.project or not standing_conf()["key"]:
+        return ""
+    return (project_by_id(chat.project.get("id")) or {}).get("standing", "")
+
+
+def tool_standing(chat, name, args):
+    sid = chat_standing(chat)
+    if not sid:
+        raise ValueError("이 과제는 상시 과제와 이어져 있지 않습니다")
+    by = f"{agent_label(chat.agent_id)} · {chat.name()}"
+    if name == "propose_change":
+        r = standing_call(f"/api/projects/{standing_id(sid)}/proposals",
+                          {"title": args.get("title", ""), "body": args.get("body", ""), "kind": args.get("kind", "other"),
+                           "area": args.get("area", ""), "target": args.get("target", ""), "by": by})
+        standing_after(r)
+        own = f" 관할: {r['owners']}." if r.get("owners") else ""
+        return f"제안 {r['id']}을 올렸습니다. 승인을 기다립니다.{own} 승인 전에는 그 내용을 정본에 반영하지 않습니다."
+    r = standing_call(f"/api/projects/{standing_id(sid)}/backlog",
+                      {"title": args.get("title", ""), "why": args.get("why", ""), "area": args.get("area", ""), "by": by})
+    standing_after(r)
+    return f"필요 목록에 {r['id']}로 보탰습니다."
 
 
 # ------------------------------------------------------------------------------------------ 웹 서버
@@ -5100,6 +5263,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Allow", "POST")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
+            elif u.path == "/api/standing":
+                self._json(standing_state(force=q.get("force", [""])[0] == "1"))
+            elif u.path == "/api/standing/board":
+                self._json(standing_call(f"/api/projects/{standing_id(q.get('id', [''])[0])}"))
+            elif u.path == "/api/standing/item":
+                kind = q.get("kind", ["proposals"])[0]
+                if kind not in ("proposals", "decisions"):
+                    raise ValueError("항목 종류가 맞지 않습니다")
+                self._json(standing_call(f"/api/projects/{standing_id(q.get('id', [''])[0])}/{kind}/{standing_rec(q.get('rid', [''])[0])}"))
             elif u.path == "/api/events":
                 self._sse()
             else:
@@ -5294,6 +5466,22 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("보낼 글이 없습니다")
                 CHATS[b["id"]].prompt(text, meta={"files": files} if files else None)
                 self._json({"ok": True})
+            elif u.path == "/api/standing/settings":
+                self._json(standing_after(standing_save(b.get("url", ""), b.get("key", ""))))
+            elif u.path == "/api/standing/link":
+                self._json(standing_link(b.get("project"), b.get("standing", "")))
+            elif u.path == "/api/standing/decide":
+                self._json(standing_after(standing_call(f"/api/projects/{standing_id(b.get('id'))}/proposals/{standing_rec(b.get('rid'))}/decide",
+                                                        {"decision": b.get("decision", ""), "note": b.get("note", "")})))
+            elif u.path == "/api/standing/propose":
+                self._json(standing_after(standing_call(f"/api/projects/{standing_id(b.get('id'))}/proposals",
+                                                        {k: b.get(k, "") for k in ("title", "body", "kind", "area", "target")})))
+            elif u.path == "/api/standing/backlog":
+                self._json(standing_after(standing_call(f"/api/projects/{standing_id(b.get('id'))}/backlog",
+                                                        {k: b.get(k, "") for k in ("title", "why", "area")})))
+            elif u.path == "/api/standing/backlog/status":
+                self._json(standing_after(standing_call(f"/api/projects/{standing_id(b.get('id'))}/backlog/{standing_rec(b.get('rid'))}",
+                                                        {"status": b.get("status", "")})))
             elif u.path == "/api/chat/auth":
                 CHATS[b["id"]].choose_login(b.get("method"))
                 self._json({"ok": True})

@@ -96,6 +96,40 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 - 프로그램을 종료했다가 다시 실행해도 닫지 않은 대화는 다시 나타나며, 글을 보내면 이전 대화에 이어서 다시 실행됩니다.
 - 화면 오른쪽 위의 "한 / EN"을 누르면 화면의 글을 한국어와 영어로 바꿀 수 있습니다. 언어를 바꾸어도 보던 대화와 입력 중인 글은 그대로 남습니다. 처음에는 브라우저의 언어 설정을 따릅니다. 영어 화면에서 만든 과제에는 영어 규칙 파일(`templates\project-en`)이 들어갑니다.
 
+## 상시 과제
+
+상시 과제는 주기적으로 갱신하는 보고서처럼 오래 이어지는 일을 PC 한 대가 아닌 늘 켜져 있는 리눅스 서버에 둡니다. 서버는 승인을 기다리는 제안, 결정 기록, 일하다 부족하다고 본 것을 적는 필요 목록을 보관하고, 팀원은 각자의 키로 SAIA에서 서버에 연결합니다. 기록은 하나마다 짧은 머리말이 붙은 Markdown 파일 하나이고, 서버가 git으로 이력을 남깁니다.
+
+서버에는 이 저장소의 `saia_runner.py`를 둡니다(Python 3.9 이상, 표준 라이브러리만 씁니다. git은 있으면 씁니다).
+
+```sh
+mkdir -p /srv/saia && cp saia_runner.py /srv/saia/
+python3 /srv/saia/saia_runner.py --root /srv/saia add-member Song --admin     # 키를 한 번만 보여 줍니다
+python3 /srv/saia/saia_runner.py --root /srv/saia add-member Kim
+python3 /srv/saia/saia_runner.py --root /srv/saia new-project indicators --name "지표 점검" --purpose "정기 지표 점검" --leads Song
+python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 0.0.0.0 --port 8790
+```
+
+서버는 키의 해시만 저장합니다. 영역별 관할자는 `projects/<ID>/project.json`에 `"areas": {"소득보장": ["Kim"]}`처럼 적습니다. 영역이 있는 제안은 그 영역의 관할자가 결정하고, 관할자가 없으면 과제 리드가 결정하며, 관리자는 언제나 결정할 수 있습니다. 서버를 계속 켜 두려면 systemd 서비스로 등록하고, `User`에는 `/srv/saia`를 가진 계정을 적습니다. API에는 TLS가 없으므로 내부망에만 두거나 HTTPS를 쓰는 역방향 프록시 뒤에 둡니다.
+
+```ini
+[Unit]
+Description=SAIA standing server
+After=network.target
+
+[Service]
+User=saia
+ExecStart=/usr/bin/python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 0.0.0.0 --port 8790
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+SAIA에서는 "새로 만들기"의 "상시 서버 연결"을 고르고 서버 주소와 내 키를 넣습니다. 키는 내 PC의 `runtime` 폴더에만 저장합니다. 연결하면 왼쪽 맨 위에 상시 과제가 승인 대기 수와 함께 보이고, 상시 과제마다 승인 대기, 반영 기다림, 지난 제안, 필요 목록, 결정 기록 탭이 있습니다. 제안을 누르면 본문 전체가 펼쳐지고, 관할자는 메모를 남겨 승인하거나 거절할 수 있으며 메모는 결정 기록에 남습니다.
+
+"이 PC 과제와 잇기"로 내 PC의 과제를 이으면 그 과제의 에이전트는 두 도구를 받습니다. 관리 표(정본) 변경, 자료 갱신, 업무 개선은 `propose_change`로 제안하고, 부족한 자료, 검사, 정의는 `add_backlog`로 필요 목록에 보탭니다. 에이전트는 이런 변경을 직접 하지 않고 제안하도록 안내받습니다. 서버에서 일하는 에이전트는 `projects/<ID>/inbox/proposals/`나 `projects/<ID>/inbox/backlog/`에 Markdown 파일(머리말에 `title`, 알면 `kind`, `area`, `target`, `by`)을 두어 제안이나 필요 항목을 올릴 수 있고, 서버는 15초마다 inbox를 확인합니다.
+
 ## 설정
 
 설정은 세 단계로 적용됩니다. 코드에 정한 기본값에 설정 묶음(`profile` 폴더)을 먼저 적용하고, 그 위에 개인 설정(`saia.json`)을 적용합니다. 개인 설정의 예는 `saia.example.json`에 있습니다.
@@ -112,6 +146,7 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 | `gate_url`, `gates` | 모든 대화에 연결할 MCP 서버(게이트)의 주소와 이름 |
 | `api_key_env`, `api_key_file` | 로컬 모델 서버와 게이트에 보낼 키를 담은 환경 변수의 이름과 파일 |
 | `relay_limit`, `role_limits` | 사람의 질문 하나에 대해 다른 대화나 역할에 일을 맡길 수 있는 횟수 |
+| `standing_url` | 연결 창에 미리 넣어 둘 상시 서버 주소(키는 사람마다 직접 넣습니다) |
 
 ### 설정 묶음(기관에서 사용할 때)
 
@@ -142,6 +177,7 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 |---|---|
 | `saia.py` | 화면 서버와 에이전트 연결(ACP) |
 | `saia_bridge.py` | http 연결을 지원하지 않는 에이전트(Gemini)에 게이트와 대화 연결 도구를 연결하는 중계 프로그램 |
+| `saia_runner.py` | 상시 과제를 보관하는 상시 서버. 늘 켜져 있는 리눅스 서버에서 실행합니다(표준 라이브러리만 사용) |
 | `web\index.html`, `web\saia-mark.svg`, `web\saia-mark-dark.svg` | 화면과 기본 심볼(밝은 화면용, 어두운 화면용) |
 | `web\saia-icon.svg`, `web\saia-icon-*.png`, `web\saia.ico` | 앱 아이콘(앱 창과 브라우저 탭에는 크기별 PNG, 바로가기에는 ICO) |
 | `web\i18n.js`, `web\i18n-en.js` | 화면의 글을 영어로 바꾸는 코드와 영어 사전 |
