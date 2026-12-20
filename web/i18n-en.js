@@ -551,6 +551,7 @@ window.I18N_EN = {
   "같은 과제 안의 대화에만 보낼 수 있습니다": "You can only send to chats in the same project",
   "자기 자신에게는 보낼 수 없습니다": "A chat cannot send to itself",
   // 상시 과제
+  "이 대화와, 이 대화가 일을 맡긴 대화가 만들거나 고친 파일이 여기에 보입니다.": "Files made or changed by this chat and the chats it handed work to appear here.",
   "이 과제의 에이전트는 이 상시 과제에 제안을 올립니다. 누르면 상시 과제를 엽니다": "Agents in this project raise proposals in this standing project. Click to open it",
   "제안함": "Proposed",
   "필요 항목 보탬": "Backlog item added",
@@ -920,7 +921,7 @@ window.I18N_RX = [
   [String.raw`(.+?) 사용량 (\d+)%`, (m, w) => `${w(m[1])} usage ${m[2]}%`],
   [String.raw`(\d+)월 (\d+)일 (\d+:\d+)에 초기화`, "Resets $1/$2 $3"],
   [String.raw`(\d+)월 (\d+)일 (\d+:\d+) 기준 계정 전체 사용량입니다\({APP} 밖에서 쓴 것도 포함\)`, "Account-wide usage as of $1/$2 $3 (includes use outside {APP})"],
-  [String.raw`사용량은 계정 전체 기준이며, 그 모델로 대화할 때마다 새로 받습니다\. 사용량을 알려 주지 않는 모델: (.+)\.`, "Usage is for the whole account and is updated each time you chat with that model. Models that do not report usage: $1."],
+  [String.raw`사용량은 계정 전체 기준이며, 그 모델로 대화할 때마다 새로 받습니다\. 사용량을 알려 주지 않는 모델: (.+)\.`, (m, w) => `Usage is for the whole account and is updated each time you chat with that model. Models that do not report usage: ${m[1].split(", ").map(x => w(x)).join(", ")}.`],
   [String.raw`새 채팅 설정: (.+)`, "New chat settings: $1"],
   [String.raw`새 대화 설정: (.+)`, (m, w) => "New chat settings: " + w(m[1])],
   [String.raw`(.+) 서버에 키로 접속합니다`, "Connects to $1 with a key"],

@@ -90,7 +90,11 @@
     if (root.nodeType !== 1 || skipped(root)) return;
     doAttrs(root);
     const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode: n => (n.nodeType === 1 && n.matches(SKIP)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+      acceptNode: n => {
+        if (n.nodeType !== 1 || !n.matches(SKIP)) return NodeFilter.FILTER_ACCEPT;
+        if (n.tagName === "TEXTAREA") doAttrs(n);   // 입력 칸 안의 글은 두되, 칸의 안내 글(placeholder)은 바꾼다
+        return NodeFilter.FILTER_REJECT;
+      },
     });
     let n;
     while ((n = w.nextNode())) n.nodeType === 3 ? doText(n) : doAttrs(n);

@@ -1,5 +1,10 @@
 ## What's new in {version}
 
+- In English, the hint in the new chat box (and in other boxes drawn with their screen) is now in English.
+- Two leftover Korean texts in English are translated: the empty Activity panel and the names in the model usage note.
+
+### Earlier in 0.8
+
 Standing projects: long-running work that a team and its agents keep up together on an always-on server, with every change to the shared tables going through the owner of its area.
 
 - **The server.** `saia_runner.py` in this repository runs on an always-on Linux server (Python standard library only). Each person has their own key, and the server keeps only its hash. Every record is a small file, and git keeps the history. The README explains how to set it up.
@@ -11,7 +16,3 @@ Standing projects: long-running work that a team and its agents keep up together
 - **The overview.** Counts, the current issue and its stages, the proposals you decide, owners and recent activity. The sidebar shows how many proposals each standing project has for you, and the app tells you when new ones arrive.
 - **Linked projects on this PC.** Agents in a linked project get `standing_tables` to read the managed tables, `propose_change` (with `table_patch` for a table change) and `add_backlog`, and are told to propose changes instead of making them. The project's header shows the standing project it is linked to.
 - Connect with "New", then "Connect to a standing server". The key is stored only in this PC's runtime folder and never sent back to the screen.
-
-### In 0.7
-
-- The number check under answers was removed. The line under an answer gives the source, the retrieval time and the number of calls; click it to see each call's conditions, result, data version, notes and raw record.

@@ -47,6 +47,8 @@ try:
         pg.click("#btnLang")   # 영어로 바꾸면 새로 그린다
         pg.wait_for_timeout(1200)
         assert pg.evaluate("I18N.lang") == "en" and "Recent chats" in pg.inner_text("aside") and "Search" in pg.inner_text("aside"), pg.inner_text("aside")
+        ph = pg.get_attribute("#gq", "placeholder")   # 새 대화 칸의 안내 글도 영어(칸 안의 글은 바꾸지 않는다)
+        assert ph.startswith("Ask anything"), ph
         pg.screenshot(path=str(OUT / "1_empty.png"))
         pg.evaluate("dlgNew()")
         pg.wait_for_timeout(300)
