@@ -192,6 +192,12 @@ try:
         ws = openpyxl.load_workbook(xl[0])["지표 표"]
         assert ws["A2"].value == "지표 A" and ws["B2"].value == 10.5
         print("잇기와 엑셀 내보내기:", pcid, xl[0].name)
+        pg.locator(".pitem", has_text="PC 분석").click()   # 이은 PC 과제의 머리에 상시 과제가 보이고, 누르면 그리로 간다
+        pg.wait_for_selector("#pStand", timeout=8000)
+        assert "시험 상시 과제" in pg.inner_text("#pStand")
+        pg.click("#pStand")
+        pg.wait_for_selector(".stv .tabs", timeout=8000)
+        print("PC 과제 머리의 상시 과제 표시")
 
         # 6) 필요 목록
         tab("backlog")

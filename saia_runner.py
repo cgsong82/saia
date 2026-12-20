@@ -364,14 +364,17 @@ def table_info(d, name):
     header, rows = read_csv(f)
     meta, cols, desc = table_note(d, name)
     key = meta.get("key") or (header[0] if header else "")
+    order = meta.get("order", "")
     return {"name": name, "title": meta.get("title") or name, "key": key, "area": meta.get("area", ""), "description": desc,
+            "order": int(order) if order.isdigit() else 999,
             "columns": [{"name": h, "note": cols.get(h, "")} for h in header], "rows": len(rows),
             "changed": datetime.fromtimestamp(f.stat().st_mtime, KST).strftime("%Y-%m-%d %H:%M")}
 
 
 def list_tables(pid):
     d = pdir(pid)
-    return [table_info(d, f.stem) for f in sorted((d / "tables").glob("*.csv")) if ID_RX.match(f.stem)]
+    ts = [table_info(d, f.stem) for f in sorted((d / "tables").glob("*.csv")) if ID_RX.match(f.stem)]
+    return sorted(ts, key=lambda t: (t["order"], t["name"]))   # 표 설명의 order 순서, 없으면 이름 순
 
 
 def read_table(pid, name):
@@ -407,7 +410,8 @@ def create_table(pid, member, name, title="", key="", columns=None, area="", des
             raise ValueError("table already exists")
         write_csv(f, columns, [])
         body = (description or "").strip() + "\n\n## Columns\n" + "\n".join(f"- {c}: {(notes or {}).get(c, '')}".rstrip(": ").rstrip() for c in columns)
-        write_record(d / "tables" / f"{name}.md", {"title": one_line(title) or name, "key": key, "area": one_line(area)}, body)
+        order = len(list((d / "tables").glob("*.csv")))
+        write_record(d / "tables" / f"{name}.md", {"title": one_line(title) or name, "key": key, "area": one_line(area), "order": order}, body)
         commit(d, f"table {name} created", member["name"])
     return table_info(pdir(pid), name)
 
@@ -1063,13 +1067,16 @@ def run_llm_job(pid, d, meta, body, timeout):
     out = parse_llm_json(answer)
     made, notes = [], [one_line(out.get("note", ""))]
     by = meta.get("title") or d.name
-    for p in out.get("proposals") or []:
+    props, backs = list(out.get("proposals") or []), list(out.get("backlog") or [])
+    if len(props) > 20 or len(backs) > 20:   # 한 번에 너무 많이 올리지 않는다
+        notes.append(f"kept the first 20 of {len(props)} proposals and {len(backs)} backlog items")
+    for p in props[:20]:
         try:
             made.append(create_proposal(pid, p.get("title", ""), p.get("body", ""), p.get("kind", "other"), p.get("area") or meta.get("area", ""),
                                         "", by, "job:" + meta["id"], patch=p.get("patch") or None)["id"])
         except (ValueError, TypeError) as e:
             notes.append(f"skipped a proposal ({one_line(p.get('title'))[:60]}): {e}")
-    for b in out.get("backlog") or []:
+    for b in backs[:20]:
         try:
             made.append(add_backlog(pid, b.get("title", ""), b.get("why", ""), b.get("area") or meta.get("area", ""), by, "job:" + meta["id"])["id"])
         except (ValueError, TypeError) as e:

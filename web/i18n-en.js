@@ -551,6 +551,7 @@ window.I18N_EN = {
   "같은 과제 안의 대화에만 보낼 수 있습니다": "You can only send to chats in the same project",
   "자기 자신에게는 보낼 수 없습니다": "A chat cannot send to itself",
   // 상시 과제
+  "이 과제의 에이전트는 이 상시 과제에 제안을 올립니다. 누르면 상시 과제를 엽니다": "Agents in this project raise proposals in this standing project. Click to open it",
   "제안함": "Proposed",
   "필요 항목 보탬": "Backlog item added",
   "호 고정함": "Issue frozen",
@@ -821,6 +822,7 @@ window.I18N_RX = [
   [String.raw`매월 (\d+)일 (\d\d:\d\d)`, "Monthly on day $1, $2"],
   [String.raw`예: (\d{4})년 1호\(봄호\)`, "e.g. $1 issue 1 (spring)"],
   [String.raw`예: (\d{4})-1 \(영문 소문자, 숫자, -\)`, "e.g. $1-1 (lowercase letters, digits, -)"],
+  [String.raw`(.+): 내가 결정할 제안이 (\d+)건 새로 올라왔습니다`, "$1: $2 new proposal(s) for you to decide"],
   [String.raw`(\d+)칸이 바뀝니다`, "$1 cell(s) change"],
   [String.raw`(.+) 이름으로 연결했습니다`, "Connected as $1"],
   [String.raw`제안 (P-\d{8}-\d{3})을 올렸습니다`, "Raised proposal $1"],

@@ -98,7 +98,18 @@ SAIA는 Windows 프로그램으로 설치하거나, 파이썬으로 소스를 �
 
 ## 상시 과제
 
-상시 과제는 주기적으로 갱신하는 보고서처럼 오래 이어지는 일을 PC 한 대가 아닌 늘 켜져 있는 리눅스 서버에 둡니다. 서버는 승인을 기다리는 제안, 결정 기록, 일하다 부족하다고 본 것을 적는 필요 목록을 보관하고, 팀원은 각자의 키로 SAIA에서 서버에 연결합니다. 기록은 하나마다 짧은 머리말이 붙은 Markdown 파일 하나이고, 서버가 git으로 이력을 남깁니다.
+상시 과제는 주기적으로 갱신하는 보고서처럼 오래 이어지는 일을 PC 한 대가 아닌 늘 켜져 있는 리눅스 서버에 둡니다. 여러 사람이 각자의 키로 함께 쓰고, 에이전트도 같은 과제에서 일합니다. 상시 과제에는 다음이 있습니다.
+
+- **관리 표**: 승인된 제안을 거쳐서만 바뀌는 CSV 표입니다. 표마다 제목, 키 열, 영역, 열마다의 뜻을 적은 설명이 붙습니다.
+- **제안**: 영역의 관할자가 결정할 변경입니다. 관리 표를 바꾸는 제안은 칸마다 지금 값과 바뀔 값을 보여 주고, 승인하면 표에 바로 반영합니다. 제안에 의견을 남길 수 있고, 올린 사람은 제안을 거둘 수 있습니다.
+- **결정 기록**: 누가 무엇을 승인하거나 거절했는지와 남긴 메모입니다.
+- **필요 목록**: 일하다 부족하다고 본 자료, 검사, 정의입니다. 승인은 필요 없습니다.
+- **호**: 보고서 한 회차처럼 일의 한 회차입니다. 자료 마감일, 발간일, 작업 단계를 두고, 호를 고정하면 그때의 관리 표를 고정본으로 남깁니다.
+- **정기 작업**: 정해진 때에 스크립트나 원내 모델이 실행되어 제안과 필요 항목을 스스로 올립니다. 올라온 제안도 승인을 거쳐야 반영됩니다.
+
+기록은 모두 작은 파일이고, 서버가 git으로 이력을 남깁니다.
+
+### 서버 설치
 
 서버에는 이 저장소의 `saia_runner.py`를 둡니다(Python 3.9 이상, 표준 라이브러리만 씁니다. git은 있으면 씁니다).
 
@@ -107,10 +118,10 @@ mkdir -p /srv/saia && cp saia_runner.py /srv/saia/
 python3 /srv/saia/saia_runner.py --root /srv/saia add-member Song --admin     # 키를 한 번만 보여 줍니다
 python3 /srv/saia/saia_runner.py --root /srv/saia add-member Kim
 python3 /srv/saia/saia_runner.py --root /srv/saia new-project indicators --name "지표 점검" --purpose "정기 지표 점검" --leads Song
-python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 0.0.0.0 --port 8790
+python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 127.0.0.1 --port 8790
 ```
 
-서버는 키의 해시만 저장합니다. 영역별 관할자는 `projects/<ID>/project.json`에 `"areas": {"소득보장": ["Kim"]}`처럼 적습니다. 영역이 있는 제안은 그 영역의 관할자가 결정하고, 관할자가 없으면 과제 리드가 결정하며, 관리자는 언제나 결정할 수 있습니다. 서버를 계속 켜 두려면 systemd 서비스로 등록하고, `User`에는 `/srv/saia`를 가진 계정을 적습니다. API에는 TLS가 없으므로 내부망에만 두거나 HTTPS를 쓰는 역방향 프록시 뒤에 둡니다.
+서버는 키의 해시만 저장하며, 같은 이름으로 다시 더하면 새 키가 나옵니다. `members`로 사람 목록을 보고 `remove-member`로 뺍니다. 영역이 있는 제안은 그 영역의 관할자가 결정하고, 관할자가 없으면 과제 리드가 결정하며, 관리자는 언제나 결정할 수 있습니다. 관할자, 호 단계, 관리 표는 리드가 앱에서 정합니다. 서버를 계속 켜 두려면 systemd 서비스로 등록하고, `User`에는 `/srv/saia`를 가진 계정을 적습니다. API에는 TLS가 없으므로 127.0.0.1에 두고 SSH 터널로 연결하거나, HTTPS를 쓰는 역방향 프록시 뒤에 둡니다.
 
 ```ini
 [Unit]
@@ -119,16 +130,35 @@ After=network.target
 
 [Service]
 User=saia
-ExecStart=/usr/bin/python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 0.0.0.0 --port 8790
+ExecStart=/usr/bin/python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 127.0.0.1 --port 8790
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-SAIA에서는 "새로 만들기"의 "상시 서버 연결"을 고르고 서버 주소와 내 키를 넣습니다. 키는 내 PC의 `runtime` 폴더에만 저장합니다. 연결하면 왼쪽 맨 위에 상시 과제가 승인 대기 수와 함께 보이고, 상시 과제마다 승인 대기, 반영 기다림, 지난 제안, 필요 목록, 결정 기록 탭이 있습니다. 제안을 누르면 본문 전체가 펼쳐지고, 관할자는 메모를 남겨 승인하거나 거절할 수 있으며 메모는 결정 기록에 남습니다.
+### 정기 작업
 
-"이 PC 과제와 잇기"로 내 PC의 과제를 이으면 그 과제의 에이전트는 두 도구를 받습니다. 관리 표(정본) 변경, 자료 갱신, 업무 개선은 `propose_change`로 제안하고, 부족한 자료, 검사, 정의는 `add_backlog`로 필요 목록에 보탭니다. 에이전트는 이런 변경을 직접 하지 않고 제안하도록 안내받습니다. 서버에서 일하는 에이전트는 `projects/<ID>/inbox/proposals/`나 `projects/<ID>/inbox/backlog/`에 Markdown 파일(머리말에 `title`, 알면 `kind`, `area`, `target`, `by`)을 두어 제안이나 필요 항목을 올릴 수 있고, 서버는 15초마다 inbox를 확인합니다.
+작업은 서버의 `projects/<ID>/jobs/<작업>.md` 파일 하나이며, 머리말과(원내 모델 작업이면) 본문의 지시로 이루어집니다.
+
+```text
+---
+title: 주간 공표 확인
+every: weekly mon 07:00     # manual, hourly, daily 07:00, weekly mon 07:00, monthly 1 07:00(한국 시각)
+kind: script                # script, 또는 원내 모델이면 llm
+run: watch.py               # script일 때 jobs/ 안의 파일(.py는 Python, .sh는 bash로 실행)
+area: 소득
+tables: indicators          # llm일 때 보낼 표(비우면 모두)
+---
+```
+
+스크립트 작업은 과제 폴더, 관리 표, inbox의 경로를 환경 변수(`SAIA_PROJECT_DIR`, `SAIA_TABLES`, `SAIA_INBOX_PROPOSALS`, `SAIA_INBOX_BACKLOG`)로 받고, inbox에 Markdown 파일을 써서 제안과 필요 항목을 올립니다. 원내 모델 작업은 지시, 관리 표, 열린 항목을 루트의 `runner.json`(`{"llm": {"base_url": "http://127.0.0.1:8000/v1", "model": "...", "api_key_env": "SAIA_RUNNER_LLM_KEY"}}`)에 적은 OpenAI 호환 서버에 보내고, 모델이 돌려준 제안과 필요 항목을 올립니다. `run-job <과제> <작업>`으로 명령줄에서 한 번 실행할 수 있습니다. 제안 머리말에 `apply: <스크립트>`를 적으면 승인될 때 그 스크립트를 실행합니다.
+
+### SAIA에서 쓰기
+
+SAIA에서는 "새로 만들기"의 "상시 서버 연결"을 고르고 서버 주소와 내 키를 넣습니다. 키는 내 PC의 `runtime` 폴더에만 저장합니다. 연결하면 왼쪽 맨 위에 상시 과제가 내가 결정할 제안 수와 함께 보입니다. 상시 과제마다 개요(수치, 이번 호와 단계, 내가 결정할 제안, 관할, 최근 활동), 제안, 관리 표(찾기, 정렬, 행을 눌러 고치기 제안, 엑셀로 내보내기), 필요 목록, 정기 작업(지금 실행, 실행 기록과 로그), 결정 기록(호 고정본 포함) 탭이 있습니다.
+
+설정의 "이 PC 과제와 잇기"로 내 PC의 과제를 이으면 그 과제의 에이전트는 세 도구를 받습니다. `standing_tables`로 관리 표를 보고, `propose_change`로 변경을 제안하며(표를 바꿀 때는 `table_patch`), `add_backlog`로 필요 목록에 보탭니다. 에이전트는 이런 변경을 직접 하지 않고 제안하도록 안내받습니다. 엑셀로 내보낸 표는 이은 과제의 `results` 폴더에 둡니다. 서버에서 일하는 에이전트는 `projects/<ID>/inbox/proposals/`나 `inbox/backlog/`에 Markdown 파일을 두어 제안이나 필요 항목을 올릴 수 있고, 표를 바꾸는 내용은 `saia-patch` 코드 블록에 적습니다(서버의 과제 README.md 참고).
 
 ## 설정
 

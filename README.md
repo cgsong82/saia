@@ -98,19 +98,30 @@ New settings apply to chats that you open after saving. When you open a local mo
 
 ## Standing projects
 
-A standing project keeps long-running work, such as a report updated on a regular cycle, on an always-on Linux server instead of one PC. The server keeps proposals that wait for approval, a decision log and a backlog of things found missing, and each person on the team connects to it from SAIA with their own key. Every record is one Markdown file with a short header, and the server keeps the history in git.
+A standing project keeps long-running work, such as a report updated on a regular cycle, on an always-on Linux server instead of one PC. Several people work on it, each with their own key, and agents can work on it too. It holds:
 
-Set up the server with `saia_runner.py` from this repository (Python 3.9 or later, standard library only; git is optional):
+- **Managed tables**: CSV files that change only through approved proposals. A note next to each table gives its title, key column, area and the meaning of each column.
+- **Proposals**: changes that wait for the owner of their area. A proposal can carry a table change, which is shown cell by cell (now and new value) and applied to the table when the proposal is approved. People can comment on a proposal, and the person who raised it can withdraw it.
+- **Decision log**: who approved or rejected what, with the note they left.
+- **Backlog**: data, checks and definitions found missing along the way. No approval needed.
+- **Issues**: rounds of the work (for example one report) with a data cutoff, a publication date and stages. Freezing an issue keeps a copy of every managed table as it was.
+- **Scheduled jobs**: scripts or a local model that run on a schedule and raise proposals and backlog items on their own. What they propose still waits for approval.
+
+Every record is a small file, and the server keeps the history in git.
+
+### Set up the server
+
+The server is `saia_runner.py` from this repository (Python 3.9 or later, standard library only; git is optional).
 
 ```sh
 mkdir -p /srv/saia && cp saia_runner.py /srv/saia/
 python3 /srv/saia/saia_runner.py --root /srv/saia add-member Song --admin     # prints the key once
 python3 /srv/saia/saia_runner.py --root /srv/saia add-member Kim
 python3 /srv/saia/saia_runner.py --root /srv/saia new-project indicators --name "Indicator review" --purpose "Regular indicator review" --leads Song
-python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 0.0.0.0 --port 8790
+python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 127.0.0.1 --port 8790
 ```
 
-The server keeps only a hash of each key. Area owners are set in `projects/<id>/project.json`, for example `"areas": {"Income support": ["Kim"]}`. A proposal in an area waits for its owners; without owners, the project leads decide; admins can always decide. To keep the server running, register it as a systemd service, with `User` set to the account that owns `/srv/saia`. The API has no TLS, so keep it on an internal network or put it behind a reverse proxy with HTTPS.
+The server keeps only a hash of each key; adding the same name again gives a new key. `members` lists people and `remove-member` removes one. A proposal in an area waits for that area's owners; without owners, the project leads decide; admins can always decide. Leads set the owners, stages and tables from the app. To keep the server running, register it as a systemd service, with `User` set to the account that owns `/srv/saia`. The API has no TLS: keep it on 127.0.0.1 and reach it through an SSH tunnel, or put it behind a reverse proxy with HTTPS.
 
 ```ini
 [Unit]
@@ -119,16 +130,35 @@ After=network.target
 
 [Service]
 User=saia
-ExecStart=/usr/bin/python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 0.0.0.0 --port 8790
+ExecStart=/usr/bin/python3 /srv/saia/saia_runner.py --root /srv/saia serve --host 127.0.0.1 --port 8790
 Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-In SAIA, choose "New", then "Connect to a standing server", and enter the server address and your key. The key stays in the `runtime` folder on your PC. Standing projects appear at the top of the sidebar with the number of proposals awaiting approval, and each has the tabs Awaiting approval, Approved (not yet applied), Past proposals, Backlog and Decision log. Click a proposal to read it in full; its owners approve or reject it with an optional note that goes to the decision log.
+### Scheduled jobs
 
-"Link projects on this PC" gives the agents in a project on your PC two tools: `propose_change` for changes to managed records, data updates and improvements to the work, and `add_backlog` for missing data, checks or definitions. They are told to propose such changes instead of making them. Agents on the server can raise a proposal or a backlog item by writing a Markdown file to `projects/<id>/inbox/proposals/` or `projects/<id>/inbox/backlog/` (a header with `title`, and `kind`, `area`, `target` and `by` when known); the server checks the inbox every 15 seconds.
+A job is a file `projects/<id>/jobs/<job>.md` on the server, with a header and, for a local model job, the instructions as its body:
+
+```text
+---
+title: Weekly release check
+every: weekly mon 07:00     # manual, hourly, daily 07:00, weekly mon 07:00 or monthly 1 07:00 (KST)
+kind: script                # script, or llm for the local model
+run: watch.py               # for a script: a file in jobs/ (.py runs with Python, .sh with bash)
+area: income
+tables: indicators          # for llm: the tables to send (all when empty)
+---
+```
+
+A script job gets the paths of the project, its tables and its inboxes in environment variables (`SAIA_PROJECT_DIR`, `SAIA_TABLES`, `SAIA_INBOX_PROPOSALS`, `SAIA_INBOX_BACKLOG`) and raises items by writing Markdown files to the inboxes. A local model job sends the instructions, the tables and the open items to an OpenAI-compatible server set in `runner.json` at the root (`{"llm": {"base_url": "http://127.0.0.1:8000/v1", "model": "...", "api_key_env": "SAIA_RUNNER_LLM_KEY"}}`) and files the proposals and backlog items the model returns. `run-job <project> <job>` runs a job once from the command line. A proposal can also name a script to run once it is approved (`apply: <script>` in its header).
+
+### Use it from SAIA
+
+In SAIA, choose "New", then "Connect to a standing server", and enter the server address and your key. The key stays in the `runtime` folder on your PC. Standing projects appear at the top of the sidebar with the number of proposals you decide. Each has the tabs Overview (counts, the current issue and its stages, proposals you decide, owners, recent activity), Proposals, Managed tables (search, sort, click a row to propose a change, export to Excel), Backlog, Scheduled jobs (run now, runs and their logs) and Decision log (with frozen copies of the tables).
+
+"Link projects on this PC" (under Settings) gives the agents in a project on your PC three tools: `standing_tables` to read the managed tables, `propose_change` for changes (with `table_patch` for a table change) and `add_backlog`. They are told to propose changes instead of making them. Tables exported to Excel go to the linked project's `results` folder. Agents on the server can also drop a proposal or a backlog item as a Markdown file into `projects/<id>/inbox/proposals/` or `inbox/backlog/`; a table change goes in a fenced `saia-patch` block (see the project's README.md on the server).
 
 ## Settings
 

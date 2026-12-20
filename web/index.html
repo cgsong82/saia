@@ -51,6 +51,8 @@ body.resizing{cursor:col-resize;user-select:none}
 .ssec .sadd{margin-left:auto;padding:0 6px;font-size:13px;line-height:18px;border:0;color:var(--muted)}.ssec .sadd:hover{background:var(--soft);color:var(--text)}
 .plist{padding:0}
 .ssec[hidden]{display:none}
+.stlinkchip{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:12px;padding:1px 9px 1px 6px;cursor:pointer;white-space:nowrap}
+.stlinkchip:hover{color:var(--text);border-color:var(--line2)}.stlinkchip .si{width:14px;height:14px}.stlinkchip .si svg{width:14px;height:14px}.stlinkchip b{background:var(--wait);color:var(--panel);border-radius:8px;padding:0 5px;font-size:10.5px}
 .stitem{padding:7px 8px 7px 33px;border-radius:var(--r);cursor:pointer;display:flex;align-items:center;gap:8px}
 .stitem:hover{background:var(--soft)}.stitem.on{background:var(--accent-soft)}
 .stitem .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1291,7 +1293,11 @@ function stEvery(e){const s=String(e||"manual").trim().toLowerCase(),W={mon:"월
   if((m=s.match(/^(?:weekly|매주)\s+(\S+)\s+(\d{1,2}):(\d{2})$/)))return `매주 ${W[m[1].slice(0,3)]||m[1].slice(0,1)}요일 ${m[2].padStart(2,"0")}:${m[3]}`;
   if((m=s.match(/^(?:monthly|매월)\s+(\d{1,2})\s+(\d{1,2}):(\d{2})$/)))return `매월 ${m[1]}일 ${m[2].padStart(2,"0")}:${m[3]}`;return e}
 async function loadStanding(force){
+  const before=Object.fromEntries(((S.st.conf||{}).projects||[]).map(p=>[p.id,p.mine||0]));
   try{S.st.conf=await api("/api/standing"+(force?"?force=1":""))}catch(e){S.st.conf=null}
+  if(S.st.seen){for(const p of (S.st.conf||{}).projects||[])if((p.mine||0)>(before[p.id]??p.mine)&&stCur()!==p.id)toast(`${p.name}: 내가 결정할 제안이 ${(p.mine||0)-before[p.id]}건 새로 올라왔습니다`)}
+  S.st.seen=true;const cp=curProject();if(cp&&cp.standing&&!stCur()){const x=((S.st.conf||{}).projects||[]).find(y=>y.id===cp.standing),sig=x?x.name+"/"+(x.mine||0):"";
+    if(sig!==S.st.chip){S.st.chip=sig;const dc=document.querySelector("#pStand");if(dc||x)renderMain()}}   // 과제 머리의 상시 과제 표시가 바뀔 때만 다시 그린다
   renderStandSide();const id=stCur();if(id){await loadBoard(id);if(stCur()===id)renderStandingSoft()}}
 async function loadBoard(id){try{S.st.board[id]=await stGet(stP(id));S.st.err=null}catch(e){S.st.err=e.message}}
 function renderStandingSoft(){   // 쓰는 중이면 다시 그리지 않는다(다음 새로 고침에 반영)
@@ -1812,8 +1818,9 @@ function renderMain(){
     <div style="margin-top:16px"><button class="primary" onclick="dlgNew()">새 과제</button></div></div></div>`;return}
   let tab=S.tab[p.id];const chats=projChats(p.id);if(!tab||tab==="logs"||(tab!=="home"&&!chats.find(c=>c.id===tab)))tab=((chats.find(c=>!isKid(c))||chats[0])||{}).id||"home";
   S.tab[p.id]=tab;if(!S.torder)loadOrder();const TL=tabList(p,tab);
+  const stp=p.standing&&S.st.conf&&S.st.conf.configured?(S.st.conf.projects||[]).find(x=>x.id===p.standing):null;S.st.chip=stp?stp.name+"/"+(stp.mine||0):"";
   m.innerHTML=`<div class="pbar"><span class="title">${esc(p.name)}</span>${p.grade==="비공개"?secretBadge():""}
-      <span class="fold" id="ppath" title="폴더 열기: ${esc(p.path)}">${IC.folder}</span></div>
+      <span class="fold" id="ppath" title="폴더 열기: ${esc(p.path)}">${IC.folder}</span>${stp?`<span class="stlinkchip" id="pStand" title="이 과제의 에이전트는 이 상시 과제에 제안을 올립니다. 누르면 상시 과제를 엽니다"><span class="si">${IC.stand}</span><span data-notr>${esc(stp.name)}</span>${stp.mine?`<b>${stp.mine}</b>`:""}</span>`:""}</div>
     <div class="tabs">${TL.out.map(x=>{const c=x.c,st=STATUS[c.status]||["",""];
       if(x.sub)return `<div class="tab sub ${tab===c.id?"on":""}" data-tab="${c.id}" title="${esc(c.title)}(메인이 맡긴 대화)">${chatDot({id:c.id,status:c.status})}<span class="rl">${esc(S.roleNames[c.role]||"작업자")}</span>${esc((S.agents[c.agent]||{}).name||c.title)}<span class="x" data-hide="${c.id}" title="탭 닫기(대화는 그대로 둡니다)">✕</span></div>`;
       return `<div class="tab ${tab===c.id?"on":""} ${x.fam?"fam":""}" data-tab="${c.id}" data-main="${c.id}" draggable="true" title="끌어서 순서를 바꿀 수 있습니다">
@@ -1822,6 +1829,7 @@ function renderMain(){
       <div class="sp"></div><div class="tab ${S.art[p.id]==="__data__"?"on":""}" data-dataart="1" title="이 과제가 쓰는 자료와 버전, 용어, 단위와 표기를 오른쪽에 열어 보고 고칩니다">자료</div><div class="tab ${S.art[p.id]&&!SIDE_ART(S.art[p.id])?"on":""}" data-arttoggle="1" title="지금 대화의 진행 상황, 입력, 출력을 오른쪽에 엽니다">작업 현황</div></div>
     <div class="work"><div class="view" id="view"></div><div class="art" id="art" hidden></div></div>`;
   $("#ppath").onclick=()=>api("/api/open-folder",{id:p.id}).catch(()=>{});
+  const pst=$("#pStand");if(pst)pst.onclick=()=>openStanding(p.standing);
   document.querySelectorAll(".tab").forEach(t=>t.onclick=ev=>{
     if(ev.target.dataset.close){closeChat(ev.target.dataset.close);return}
     if(ev.target.dataset.kc){const id=ev.target.dataset.kc,kids=projChats(p.id).filter(k=>isKid(k)&&k.parent===id),open=TL.out.some(x=>x.sub&&x.c.parent===id);
